@@ -10,7 +10,7 @@ const SKULL = /_(Head|Jaw|Eyes)$/;
 /** 骷髏戰士: horned helmet, fur collar, axe and a round wooden shield, all rust brown. */
 export const warrior1: EnemyLook = {
   base: 'Skeleton_Warrior',
-  sources: [{ file: 'Skeleton_Warrior', include: SKULL }, { file: 'Skeleton_Warrior', include: /Arm|Leg|Body/, look: { dye: 0xc05a1c, tint: 0xf0dccc, dyeFrom: 0.42, metal: 0.25 } }, { file: 'Skeleton_Warrior', include: /Helmet/, look: { dye: 0xf0dcb0, tint: 0xe8a070, dyeFrom: 0.42, metal: 0.3 } }],
+  sources: [{ file: 'Skeleton_Warrior', include: SKULL }, { file: 'Skeleton_Warrior', include: /Arm|Leg|Body/, look: { dye: 0xc05a1c, tint: 0xf0dccc, dyeFrom: 0.42, metal: 0.25 } }, { file: 'Skeleton_Warrior', include: /Helmet/, look: { dye: 0xf0dcb0, tint: 0xffc890, dyeFrom: 0.42, metal: 0.05 } }],
   look: { tint: 0xf4ecdc, sat: 0.7, rim: 0xff9a50, rimPower: 0.45 }, eyes: [5, 1.6, 0.2], scale: 1.22, head: 0.8, walk: 'Walking_B', height: 2.75, hold: [GUARD],
   attach: [
     { prop: 'Skeletons/Skeleton_Axe', bone: 'handslotr', scale: 1.2 },
@@ -72,7 +72,7 @@ export const warrior3: EnemyLook = {
     ], bone: 'head' },
     { shape: () => [
       ...of(COAL, STEEL, ...both(put(dome(0.38, 8, 3), [0.48, 0.12, 0], [0, 0, -0.35], [1.15, 0.85, 1.15]))),
-      ...of(0xd8c8a8, BONE, ...both(put(cone(0.1, 0.5, 5), [0.4, 0.56, 0], [0, 0, 0.05])), ...both(put(cone(0.1, 0.5, 5), [0.72, 0.44, 0.02], [0, 0, -0.7])), ...both(put(cone(0.08, 0.38, 5), [0.6, 0.42, 0.24], [0.8, 0, -0.35])), ...both(put(cone(0.08, 0.38, 5), [0.6, 0.42, -0.22], [-0.8, 0, -0.35]))),
+      ...of(0xd8c8a8, BONE, ...both(put(cone(0.1, 0.5, 5), [0.4, 0.56, 0], [0, 0, 0.05])), ...both(put(cone(0.1, 0.5, 5), [0.68, 0.48, 0], [0, 0, -0.55])), ...both(put(cone(0.09, 0.42, 5), [0.88, 0.24, 0], [0, 0, -1.15]))),
       ...of(0x3a2a20, WOOD, ...both(put(cyl(0.035, 0.035, 2.3, 5), [0.36, 0.75, -0.46], [-0.12, 0, -0.14])), ...both(put(cyl(0.025, 0.025, 0.62, 5), [0.52, 1.82, -0.6], [0, 0, Math.PI / 2]))),
       ...of(BLOOD, { ...CLOTH, wave: 0.12, glow: 0.12 }, ...both(put(strip(0.56, 0.5, 1.15, { cols: 4, rows: 4, rag: 0.35 }), [0.52, 1.8, -0.6]))),
       ...of(0x140e12, { ...CLOTH, wave: 0.05 }, ...both(put(gem(0.15, 1.4), [0.52, 1.36, -0.6], [0, 0, 0], [1, 1, 0.3]))),

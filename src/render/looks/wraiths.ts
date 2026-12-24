@@ -39,6 +39,7 @@ export const wraith1: EnemyLook = {
   aura: { color: [0.25, 0.8, 1.5], rate: 12, size: 0.5 },
 };
 
+/** The dark inside a skull is only the front half of a ball: seen through the back of a ghost's head, a whole one would look like a second head. */
 /** 怨靈: green, a howling skull with wild hair, long claws, iron cuffs with broken chains. */
 const GREEN = 0x58ff7a;
 export const wraith2: EnemyLook = {
@@ -46,7 +47,7 @@ export const wraith2: EnemyLook = {
   sources: [{ file: 'Skeleton_Rogue', include: /_Head$|Arm/, look: { tint: 0xa8ffb0, sat: 0.1 } }, { file: 'Skeleton_Rogue', include: /_Jaw$/, look: { tint: 0xa8ffb0, sat: 0.1 }, shift: [0, -0.2, 0.05] }, { file: 'Skeleton_Rogue', include: /_Eyes$/ }],
   look: { tint: 0xffffff, sat: 0.2, rim: 0x5fff8a, rimPower: 0.8, ghost: true }, eyes: [3, 8, 1], scale: 1.16, head: 0.95, walk: 'Walking_C', height: 2.75, hold: REACH,
   attach: [
-    { shape: () => of(0x020a04, CLOTH, put(ball(0.36), [0, 0.42, -0.03], [0, 0, 0], [0.92, 0.95, 0.75])), bone: 'head', look: SOLID },
+    { shape: () => of(0x020a04, CLOTH, put(dome(0.36, 12, 4), [0, 0.42, -0.03], [Math.PI / 2, 0, 0], [0.92, 0.95, 0.75])), bone: 'head', look: SOLID },
     { shape: () => of(GREEN, { ...CLOTH, wave: 0.16 }, ...[[-0.34, 0.62, 1.2], [-0.2, 0.86, 1.45], [0, 0.95, 1.6], [0.2, 0.86, 1.4], [0.34, 0.62, 1.15], [0, 0.55, 1.2]].map(([x, y, l], i) => put(streamer(0.34, 0.05, l, { drop: 0.35, twist: 0.5, rows: 5, split: 0 }), [x, y, -0.18], [-0.35 + (i % 2) * 0.35, -x * 1.1, 0]))), bone: 'head' },
     { shape: () => shroud(0x35d860, 0.44, 0.7, 0.8), bone: 'chest' },
     // a chain laid around neck and body like a sash, and one that hangs from each cuff
@@ -72,7 +73,7 @@ export const wraith3: EnemyLook = {
   look: { tint: 0xffffff, sat: 0.2, rim: 0xff50d0, rimPower: 0.9, ghost: true }, eyes: [9, 5, 0.6], scale: 1.3, head: 0.88, walk: 'Walking_C', height: 3.1, hold: [{ clip: 'Cheer', at: 0.4, bones: /(arm|wrist|hand|handslot)r$/ }, REACH[1]],
   attach: [
     { shape: () => [
-      ...of(0x0c0206, CLOTH, put(ball(0.36), [0, 0.42, -0.04], [0, 0, 0], [0.95, 1.1, 0.75])),
+      ...of(0x0c0206, CLOTH, put(dome(0.36, 12, 4), [0, 0.42, -0.04], [Math.PI / 2, 0, 0], [0.95, 1.1, 0.75])),
       ...of(0x2a0a26, { rough: 0.5, glow: 0.5 }, ...both(horn([[0.24, 0.78, 0.1], [0.38, 1.1, 0.02], [0.44, 1.5, -0.22], [0.62, 1.95, -0.62]], 0.14, { sides: 6, steps: 7 }))),
     ], bone: 'head', look: SOLID },
     { shape: () => shroud(HOT, 0.5, 1.1, 0.8), bone: 'chest' },
