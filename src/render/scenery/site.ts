@@ -8,6 +8,8 @@ import { rng } from '../rng';
 import type { Palette } from '../stage';
 
 type RGB = [number, number, number];
+/** colour of a flame: orange, green, violet, blue */
+export type FireKind = 'fire' | 'soul' | 'hex' | 'cold';
 export interface GroundLook {
   /** surfaces in public/textures (<name>_diff_1k.jpg, _nor_gl_1k.jpg, _arm_1k.jpg): the road, and everything beside it */
   road: string; wild: string;
@@ -18,13 +20,17 @@ export interface GroundLook {
   roadScale?: number; wildScale?: number;
   /** 0 = bone dry, 1 = the usual puddles */
   wet?: number;
+  /** the wild ground is at least this rough; for smooth textures that would mirror the moon */
+  matt?: number;
+  /** how frayed the edge of the road is: 1 = as usual, 0 = a clean line */
+  ragged?: number;
   /** the stone platforms towers are built on; they use the texture of the road */
   padTint?: RGB;
 }
 export interface Lanterns {
   /** the post, and the part of it (end of its name) whose middle holds the flame; without a part the flame sits at height y */
   prop: string; part?: string; y?: number; scale: number;
-  color: number; power?: number; kind: 'fire' | 'soul'; flame?: number;
+  color: number; power?: number; kind: FireKind; flame?: number;
   /** exactly six: x, z, rotation */
   at: [number, number, number][];
 }
@@ -39,6 +45,8 @@ export interface Scenery {
   low?: number[];
   /** extra height of the wild ground; the road and the build sites stay flat */
   relief?(x: number, z: number): number;
+  /** how much of the usual bumps and of the rising rim this place has; 1 when omitted, 0 = as flat as a floor */
+  bumps?: number;
   /** paving beside the road: distance to it (0 or less = paved) */
   paved?(x: number, z: number): number;
   /** how the props of an atlas (HalloweenBits, texture = dungeon, hexagons_medieval, …) are tinted and aged */
@@ -50,7 +58,7 @@ export interface Scenery {
 const perlin = new ImprovedNoise();
 /** Shape of the ground of one level. */
 export class Terrain {
-  constructor(readonly level: Level, private readonly relief: (x: number, z: number) => number = () => 0) {}
+  constructor(readonly level: Level, private readonly relief: (x: number, z: number) => number = () => 0, private readonly bumps = 1) {}
   height(x: number, z: number): number {
     const { path, altar, gate, pads } = this.level;
     const road = path.distanceTo(x, z);
@@ -59,7 +67,7 @@ export class Terrain {
     const k = Math.min(1, Math.max(0, (flat - 0.75) / 1.1));
     const rim = Math.max(0, Math.hypot(x * 0.82, z * 1.06) - 25) * 0.16;
     const bumps = 0.55 * perlin.noise(x * 0.13, z * 0.13, 4.2) + 0.22 * perlin.noise(x * 0.37, z * 0.37, 1.1);
-    return k * k * (3 - 2 * k) * (bumps + 0.18 + this.relief(x, z)) + rim * (1 + 0.5 * perlin.noise(x * 0.09, z * 0.09, 8)) - (road < ROAD ? 0.05 : 0);
+    return k * k * (3 - 2 * k) * ((bumps + 0.18) * this.bumps + this.relief(x, z)) + rim * this.bumps * (1 + 0.5 * perlin.noise(x * 0.09, z * 0.09, 8)) - (road < ROAD ? 0.05 : 0);
   }
 }
 
@@ -75,7 +83,7 @@ export class Site {
   /** always the same numbers, so that a place looks the same on every visit */
   readonly random: () => number;
   readonly frames: Frame[] = [];
-  readonly fires: { x: number; y: number; z: number; size: number; kind: 'fire' | 'soul' }[] = [];
+  readonly fires: { x: number; y: number; z: number; size: number; kind: FireKind }[] = [];
   constructor(readonly level: Level, readonly terrain: Terrain, readonly kit: Kit, readonly quality: Quality) {
     this.batch = new StaticBatch(kit);
     this.random = rng(20261224 + (level.id - 1) * 7919);
@@ -89,7 +97,7 @@ export class Site {
   /** Puts a prop on the ground. */
   put(name: string, x: number, z: number, o: Placing = {}): void { this.batch.add(name, x, z, { ...o, y: (o.y ?? 0) + this.terrain.height(x, z) }); }
   /** A small flame without a light of its own. */
-  fire(x: number, y: number, z: number, size = 0.4, kind: 'fire' | 'soul' = 'fire'): void { this.fires.push({ x, y, z, size, kind }); }
+  fire(x: number, y: number, z: number, size = 0.4, kind: FireKind = 'fire'): void { this.fires.push({ x, y, z, size, kind }); }
   /** Runs every frame: drifting leaves, bubbles, glints. dt is 0 while the game is paused. */
   everyFrame(f: Frame): void { this.frames.push(f); }
 }

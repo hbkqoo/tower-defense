@@ -6,16 +6,17 @@ import { StaticBatch, agedMaterial, type Kit } from './kit';
 import type { Particles } from './particles';
 import type { Quality } from './quality';
 import { SCENERY } from './scenery';
-import { Site, Terrain, type Lanterns, type Scenery } from './scenery/site';
+import { Site, Terrain, type FireKind, type Lanterns, type Scenery } from './scenery/site';
 import { VOLUME_LAYER } from './stage';
 
-interface Flame { x: number; y: number; z: number; size: number; rate: number; acc: number; light: THREE.PointLight | null; base: number; phase: number; kind: 'fire' | 'soul' }
+interface Flame { x: number; y: number; z: number; size: number; rate: number; acc: number; light: THREE.PointLight | null; base: number; phase: number; kind: FireKind }
 type Surface = [color: THREE.Texture, normal: THREE.Texture, arm: THREE.Texture];
 
 const FIRE_A = new THREE.Color(6.5, 2.6, 0.55);
 const FIRE_B = new THREE.Color(1.8, 0.12, 0.01);
 const SOUL_A = new THREE.Color(0.35, 3.6, 1.9);
 const SOUL_B = new THREE.Color(0.02, 0.5, 0.42);
+const FLAME: Record<FireKind, [THREE.Color, THREE.Color]> = { fire: [FIRE_A, FIRE_B], soul: [SOUL_A, SOUL_B], hex: [new THREE.Color(2.5, 0.75, 6), new THREE.Color(0.5, 0.05, 1.5)], cold: [new THREE.Color(0.6, 2.3, 5), new THREE.Color(0.04, 0.35, 1.3)] };
 const EMBER = new THREE.Color(5, 1.4, 0.2);
 const SMOKE = new THREE.Color(0.02, 0.018, 0.02);
 const ALTAR_POWER = 210;
@@ -84,7 +85,7 @@ export class World {
     this.clear();
     const level = (this.level = LEVELS[id]);
     this.scenery = scenery;
-    this.terrain = new Terrain(level, scenery.relief);
+    this.terrain = new Terrain(level, scenery.relief, scenery.bumps);
     const site = (this.site = new Site(level, this.terrain, this.kit, this.q));
     this.placeLights(site);
     this.placeLanterns(site, scenery.lanterns);
@@ -184,8 +185,8 @@ export class World {
     const inside = smoothstep(0.5, 0.49, p.x.div(area.x).abs()).mul(smoothstep(0.5, 0.49, p.z.div(area.z).abs()));
     const mk = texture(mask, vec2(p.x.div(area.x).add(0.5), p.z.div(area.z).add(0.5)));
     const rough = mx_noise_float(p.xz.mul(0.9)).mul(0.6).add(mx_noise_float(p.xz.mul(3.1)).mul(0.35));
-    const roadD = mk.r.mul(6).add(rough.mul(0.75));
-    const court = mk.g.mul(6).add(rough.mul(0.9));
+    const roadD = mk.r.mul(6).add(rough.mul(0.75 * (look.ragged ?? 1)));
+    const court = mk.g.mul(6).add(rough.mul(0.9 * (look.ragged ?? 1)));
     const stone = smoothstep(ROAD + 0.35, ROAD - 0.35, roadD).max(smoothstep(0.5, -0.2, court)).mul(inside);
     const uvS = vec2(p.x, p.z.negate()).mul(look.roadScale ?? 0.21);
     const uvE = vec2(p.x, p.z.negate()).mul(look.wildScale ?? 0.13);
@@ -197,7 +198,7 @@ export class World {
     m.colorNode = mix(earthCol, stoneCol, stone);
     // rain-slick cobbles: puddles between the stones catch the torches
     const puddle = smoothstep(0.1, 0.45, mx_noise_float(p.xz.mul(0.45).add(3.3))).mul(stone).mul(look.wet ?? 1);
-    m.roughnessNode = mix(armE.g, armS.g.mul(0.85), stone).mul(mix(float(1), float(0.38), puddle));
+    m.roughnessNode = mix(armE.g.max(look.matt ?? 0), armS.g.mul(0.85), stone).mul(mix(float(1), float(0.38), puddle));
     const nS = texture(road[1], uvS).rgb;
     const nE = texture(wild[1], uvE).rgb;
     m.normalNode = normalMap(mix(nE, mix(nS, vec3(0.5, 0.5, 1), puddle.mul(0.55)), stone), vec2(1.15));
@@ -259,7 +260,7 @@ export class World {
         f.light.intensity = f.base * flicker * strength;
       }
       f.acc += dt * f.rate * this.q.particles;
-      const [a, b] = f.kind === 'fire' ? [FIRE_A, FIRE_B] : [SOUL_A, SOUL_B];
+      const [a, b] = FLAME[f.kind];
       while (f.acc >= 1) {
         f.acc--;
         const s = f.size * strength;
