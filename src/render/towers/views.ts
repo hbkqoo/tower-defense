@@ -106,6 +106,8 @@ export class TowerViews {
       ...made, tower: t, recoil: 0, yaw: old?.yaw ?? Math.atan2(t.aimX - t.x, t.aimZ - t.z), memo: {}, built: how === 'new' ? 0 : how === 'upgraded' ? 0.55 : 1,
       heights: Object.fromEntries(Object.entries(made.parts).map(([n, o]) => [n, o.position.y])),
       muzzle: (i = t.shots) => {
+        const { muzzleParts: at } = made.model;
+        if (at) return made.parts[at[i % at.length]].getWorldPosition(new THREE.Vector3());
         const m = made.model.muzzles[i % made.model.muzzles.length];
         if (!made.parts.turret) return new THREE.Vector3(t.x + m.x, PAD_TOP + m.y, t.z + m.z);
         return new THREE.Vector3(t.x + m.x * Math.cos(v.yaw) + m.z * Math.sin(v.yaw), PAD_TOP + m.y, t.z - m.x * Math.sin(v.yaw) + m.z * Math.cos(v.yaw));

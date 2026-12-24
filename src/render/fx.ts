@@ -9,7 +9,7 @@ const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 export const COLORS = {
   fire: C(6, 2.3, 0.4), ember: C(2, 0.62, 0.09), fireEnd: C(1.4, 0.1, 0.01), ice: C(0.9, 2.6, 4.2), iceEnd: C(0.1, 0.5, 1.2), storm: C(2.4, 1.7, 6), stormEnd: C(0.5, 0.15, 1.6), spark: C(5, 3.4, 1.6),
   dust: C(0.11, 0.095, 0.085), smoke: C(0.03, 0.026, 0.028), soul: C(0.4, 3.8, 2), hell: C(5, 0.5, 0.1), gold: C(4, 2.6, 0.7),
-  venom: C(0.9, 3.2, 0.25), miasma: C(0.05, 0.1, 0.02), arcane: C(4.6, 1.1, 4), holy: C(5, 3.7, 1.5),
+  venom: C(0.9, 3.2, 0.25), miasma: C(0.2, 0.27, 0.04), arcane: C(4.6, 1.1, 4), holy: C(5, 3.7, 1.5),
 };
 
 interface Ring { mesh: THREE.Mesh; t: number; life: number; r0: number; r1: number; peak: number; data: THREE.Vector4 }
@@ -79,7 +79,7 @@ export class Fx {
     }
     const beamMat = this.beamMaterial();
     const strip = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0); // y = along the beam, 0..1
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 56; i++) { // 14 towers with three beams, and some to spare
       const mesh = new THREE.Mesh(strip, beamMat);
       const data = new THREE.Vector4();
       mesh.userData.fx = data;
@@ -101,7 +101,8 @@ export class Fx {
     const across = (uv() as any).x.sub(0.5).abs().mul(2);
     const along = (uv() as any).y;
     const flow = (mx_noise_float as any)(vec3(along.mul(7).sub(time.mul(5)), across, time)).mul(0.25).add(0.85);
-    m.colorNode = mix(d.xyz, d.xyz.add(vec3(3)), smoothstep(0.35, 0.05, across)) as any;
+    const white = (uniform(3) as any).onObjectUpdate(({ object }: any) => object.userData.white ?? 3);
+    m.colorNode = mix(d.xyz, d.xyz.add(vec3(white)), smoothstep(0.35, 0.05, across)) as any;
     m.opacityNode = smoothstep(1, 0.15, across).mul(flow).mul(d.w).mul(smoothstep(0, 0.04, along)) as any;
     return m;
   }
@@ -183,12 +184,13 @@ export class Fx {
     b.mesh.visible = true;
   }
 
-  /** A steady ray. Lasts for one frame: whoever holds it calls this again in every frame. */
-  beam(from: THREE.Vector3, to: THREE.Vector3, width: number, strength: number, color: THREE.Color): void {
+  /** A steady ray. Lasts for one frame: whoever holds it calls this again in every frame. white = how much brighter its middle is than its colour. */
+  beam(from: THREE.Vector3, to: THREE.Vector3, width: number, strength: number, color: THREE.Color, white = 3): void {
     const b = this.beams[this.beamCount];
     if (!b) return;
     this.beamCount++;
     b.data.set(color.r, color.g, color.b, strength);
+    b.mesh.userData.white = white;
     const dir = new THREE.Vector3().subVectors(to, from);
     const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3().subVectors(this.eye, from)).normalize().multiplyScalar(width * 2);
     b.mesh.matrix.makeBasis(side, dir, new THREE.Vector3(0, 0, 1)).setPosition(from);
