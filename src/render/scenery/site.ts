@@ -25,6 +25,8 @@ export interface Lanterns {
   /** the post, and the part of it (end of its name) whose middle holds the flame; without a part the flame sits at height y */
   prop: string; part?: string; y?: number; scale: number;
   color: number; power?: number; kind: 'fire' | 'soul'; flame?: number;
+  /** they stand this much out of true, to one side and the other in turn */
+  lean?: number;
   /** exactly six: x, z, rotation */
   at: [number, number, number][];
 }
@@ -37,8 +39,8 @@ export interface Scenery {
   gate: { color: number; power: number };
   /** which corners of the altar (0..3, starting at +x +z, then clockwise from above) have candles instead of a pillar, because a pillar would hide a build site */
   low?: number[];
-  /** extra height of the wild ground; the road and the build sites stay flat */
-  relief?(x: number, z: number): number;
+  /** extra height of the wild ground; the road and the build sites stay flat. free = how much of it counts there: 0 beside them, 1 in the open */
+  relief?(x: number, z: number, free: number): number;
   /** paving beside the road: distance to it (0 or less = paved) */
   paved?(x: number, z: number): number;
   /** how the props of an atlas (HalloweenBits, texture = dungeon, hexagons_medieval, …) are tinted and aged */
@@ -50,7 +52,7 @@ export interface Scenery {
 const perlin = new ImprovedNoise();
 /** Shape of the ground of one level. */
 export class Terrain {
-  constructor(readonly level: Level, private readonly relief: (x: number, z: number) => number = () => 0) {}
+  constructor(readonly level: Level, private readonly relief: (x: number, z: number, free: number) => number = () => 0) {}
   height(x: number, z: number): number {
     const { path, altar, gate, pads } = this.level;
     const road = path.distanceTo(x, z);
@@ -59,7 +61,8 @@ export class Terrain {
     const k = Math.min(1, Math.max(0, (flat - 0.75) / 1.1));
     const rim = Math.max(0, Math.hypot(x * 0.82, z * 1.06) - 25) * 0.16;
     const bumps = 0.55 * perlin.noise(x * 0.13, z * 0.13, 4.2) + 0.22 * perlin.noise(x * 0.37, z * 0.37, 1.1);
-    return k * k * (3 - 2 * k) * (bumps + 0.18 + this.relief(x, z)) + rim * (1 + 0.5 * perlin.noise(x * 0.09, z * 0.09, 8)) - (road < ROAD ? 0.05 : 0);
+    const free = k * k * (3 - 2 * k);
+    return free * (bumps + 0.18 + this.relief(x, z, free)) + rim * (1 + 0.5 * perlin.noise(x * 0.09, z * 0.09, 8)) - (road < ROAD ? 0.05 : 0);
   }
 }
 
