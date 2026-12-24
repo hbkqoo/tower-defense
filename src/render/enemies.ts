@@ -14,8 +14,8 @@ const FROST = new THREE.Color(0.5, 1.4, 2.2);
 const FIRE = new THREE.Color(4.5, 1.5, 0.25);
 const EMBER = new THREE.Color(2.2, 0.7, 0.1);
 const FIRE_END = new THREE.Color(1.2, 0.08, 0.01);
-const GHOST = new THREE.Color(0.25, 0.9, 1.3);
-const HELL = new THREE.Color(3.6, 0.45, 0.08);
+/** colours of the sparks they leave behind */
+const AURA = new Map(Object.entries(ENEMY_LOOKS).map(([id, l]) => [id, new THREE.Color(...(l.aura?.color ?? [0, 0, 0]))]));
 const VENOM = new THREE.Color(0.5, 2.2, 0.12);
 
 export class EnemyViews {
@@ -140,7 +140,7 @@ export class EnemyViews {
         rig.head.scale.setScalar(rig.headScale);
         if (d > 0 && d < 1 && Math.random() < dt * (kind === 'boss' ? 160 : 26)) {
           const r = kind === 'boss' ? 2 : 0.8;
-          glow.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.2 + Math.random() * r, z: v.z + (Math.random() - 0.5) * r * 2, vy: 1 + Math.random() * 1.6, life: 0.9, size: 0.16, endSize: 0.02, color: kind === 'wraith' ? GHOST : FIRE, drag: 0.6 });
+          glow.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.2 + Math.random() * r, z: v.z + (Math.random() - 0.5) * r * 2, vy: 1 + Math.random() * 1.6, life: 0.9, size: 0.16, endSize: 0.02, color: kind === 'wraith' ? AURA.get(e.def.id)! : FIRE, drag: 0.6 });
         }
         if (d >= 1) this.release(id);
         continue;
@@ -156,11 +156,11 @@ export class EnemyViews {
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
       rig.mixer.update(halted ? 0 : dt);
+      if (!halted) for (const s of look.spin ?? []) rig.parts[s.part].rotation[s.axis] += s.speed * dt;
       rig.head.scale.setScalar(rig.headScale);
       if (kind === 'wraith') {
         rig.model.position.y = 0.45 + 0.16 * Math.sin(now * 2.4 + v.bob);
         rig.model.rotation.x = 0.16;
-        if (Math.random() < dt * 16) glow.spawn({ x: v.x - e.dx * 0.4 + (Math.random() - 0.5) * 0.6, y: 0.3 + Math.random() * 1.2, z: v.z - e.dz * 0.4 + (Math.random() - 0.5) * 0.6, vy: 0.35, life: 0.9, size: 0.6, endSize: 0.1, color: GHOST, alpha: 0.12, fadeIn: 0.2 });
       }
       rig.fx.set(v.flash, v.ice, tinge, rising && kind === 'wraith' ? Math.max(0.002, e.emerge / e.emergeTotal) : 0);
       if (rising && kind !== 'wraith' && Math.random() < dt * (kind === 'boss' ? 60 : 22)) {
@@ -170,7 +170,12 @@ export class EnemyViews {
       if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * look.height * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });
       if (v.ice > 0.2 && Math.random() < dt * 9) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.3 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vy: -0.4, life: 0.8, size: 0.1, endSize: 0.02, color: FROST });
       if (v.poison > 0.2 && Math.random() < dt * (3 + 9 * v.poison)) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.8, y: 0.5 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.8, vy: 0.7, life: 0.9, size: 0.13, endSize: 0.22, color: VENOM, alpha: 0.5, fadeIn: 0.1 });
-      if (kind === 'boss' && Math.random() < dt * 46) glow.spawn({ x: v.x + (Math.random() - 0.5) * 2, y: Math.random() * 4.2, z: v.z + (Math.random() - 0.5) * 2, vx: -e.dx * 0.7, vy: 1.1 + Math.random(), vz: -e.dz * 0.7, life: 1.3, size: 0.15, endSize: 0.03, color: HELL, drag: 0.4 });
+      if (look.aura && Math.random() < dt * look.aura.rate) {
+        const { size } = look.aura;
+        const color = AURA.get(e.def.id)!;
+        if (kind === 'boss') glow.spawn({ x: v.x + (Math.random() - 0.5) * 2, y: Math.random() * 4.2, z: v.z + (Math.random() - 0.5) * 2, vx: -e.dx * 0.7, vy: 1.1 + Math.random(), vz: -e.dz * 0.7, life: 1.3, size, endSize: 0.03, color, drag: 0.4 });
+        else glow.spawn({ x: v.x - e.dx * 0.4 + (Math.random() - 0.5) * 0.6, y: 0.3 + Math.random() * 1.2, z: v.z - e.dz * 0.4 + (Math.random() - 0.5) * 0.6, vy: 0.35, life: 0.9, size, endSize: 0.1, color, alpha: 0.14, fadeIn: 0.2 });
+      }
       if (!rising && (e.hp < e.maxHp || e.shield < e.maxShield) && kind !== 'boss') this.bars.add(v.x, look.height + 0.35 + (kind === 'wraith' ? 0.3 : 0), v.z, 1.15 + Math.min(0.9, e.def.hp / 400), e.hp / e.maxHp, e.maxShield ? e.shield / e.maxShield : 0);
     }
     this.bars.end();

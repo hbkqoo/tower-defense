@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, float, mix, mx_noise_float, normalView, normalWorld, positionViewDirection, positionWorld, saturation, smoothstep, step, texture, uniform, vec3,
+  Fn, attribute, cos, float, mix, modelPosition, mx_noise_float, normalView, normalWorld, positionLocal, positionViewDirection, positionWorld, saturation, sin, smoothstep, step, texture, time, uniform, vec3,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -12,7 +12,7 @@ const FILES = ['Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Warrior', 'Skeleto
 export type BodyFile = (typeof FILES)[number];
 export type Bone = 'handslotr' | 'handslotl' | 'handr' | 'handl' | 'lowerarmr' | 'lowerarml' | 'upperarmr' | 'upperarml' | 'head' | 'chest' | 'spine' | 'hips' | 'upperlegr' | 'upperlegl' | 'lowerlegr' | 'lowerlegl';
 
-/** What a surface looks like. All of it is passed per object, so any number of looks shares the same few shaders. */
+/** What a surface looks like. Everything but the rim travels with the vertices, so parts with different looks share one mesh and all of them the same few shaders. */
 export interface Look {
   /** multiplies the painted colours */
   tint: number;
@@ -22,16 +22,21 @@ export interface Look {
   dye?: number;
   /** 0..1, how much of the dye to use (1) and how colourful a texel must be to take it (0.3) */
   dyeAmount?: number; dyeFrom?: number;
-  /** light along the outline; it is what keeps enemies readable in the dark */
+  /** the dye follows the brightness of the original paint; above 1 it lightens dark cloth */
+  dyeGain?: number;
+  /** light along the outline; it is what keeps enemies readable in the dark. One for the whole character */
   rim: number; rimPower: number;
   metal?: number;
-  /** see-through and glowing */
+  /** see-through, shining in its own colour */
   ghost?: boolean;
   /** the head becomes a black hole under its hood */
   blackFace?: boolean;
 }
 /** Something modelled in code instead of taken from a kit. */
-export interface Shape { geometry: THREE.BufferGeometry; color: number; rough?: number; metal?: number; /** shines by itself: 1 = as bright as its colour */ glow?: number }
+export interface Shape {
+  geometry: THREE.BufferGeometry; color: number; rough?: number; metal?: number; /** shines by itself: 1 = as bright as its colour */ glow?: number;
+  /** how far loose cloth swings, in units; the geometry says where (attribute `bend`, 0 = held tight, 1 = free end) */ wave?: number;
+}
 export interface Attachment {
   /** a prop from the kit (kit.ts) … */
   prop?: string;
@@ -42,7 +47,12 @@ export interface Attachment {
   /** a named attachment stays an object of its own, so that it can be hidden or moved ('shield' vanishes when it breaks) */
   name?: string;
 }
-export interface Source { file: BodyFile; /** which meshes of the file to take, by name */ include: RegExp; look?: Partial<Look> }
+export interface Source {
+  file: BodyFile; /** which meshes of the file to take, by name */ include: RegExp; look?: Partial<Look>;
+  /** makes torso, arms or legs thicker without making them longer */ thick?: number; /** moves the part away from its usual place */ shift?: [number, number, number];
+}
+/** Limbs that keep a pose of another clip while the rest walks: staffs stay upright, shields in front. */
+export interface Hold { clip: string; at: number; bones: RegExp }
 export interface Recipe {
   base: BodyFile; sources: Source[]; look: Look;
   /** colour of glowing eyes; values above 1 bloom */
@@ -51,13 +61,13 @@ export interface Recipe {
   /** size of the head: the originals have toy-like big ones */
   head: number;
   attach: Attachment[];
+  hold?: Hold[];
+  /** turns bones while walking (radians): a hunch, a lean */
+  bend?: Partial<Record<Bone, [number, number, number]>>;
+  /** proportions: scale of single bones and everything that hangs on them */
+  bones?: Partial<Record<Bone, number>>;
 }
 
-interface LookData { tint: THREE.Color; dye: THREE.Color; rim: THREE.Color; /** sat, dyeAmount, dyeFrom, metal */ k: THREE.Vector4 }
-const dataOf = (l: Look): LookData => ({
-  tint: new THREE.Color(l.tint), dye: new THREE.Color(l.dye ?? 0xffffff), rim: new THREE.Color(l.rim).multiplyScalar(l.rimPower * 1.9),
-  k: new THREE.Vector4(l.sat, l.dye === undefined ? 0 : l.dyeAmount ?? 1, l.dyeFrom ?? 0.3, l.metal ?? 0),
-});
 const perObject = (initial: any, copy: (value: any, data: any) => void): any => (uniform(initial) as any).onObjectUpdate(({ object }: any, self: any) => { copy(self.value, object.userData); });
 
 /** map: a texture atlas, or null for shapes that carry their colours with them. */
@@ -65,40 +75,44 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   const m = new THREE.MeshStandardNodeMaterial();
   /** x = hit flash, y = ice, z = burning (above 0) or poisoned (below 0), w = dissolve */
   const fx = perObject(new THREE.Vector4(), (v, d) => { if (d.fx) v.copy(d.fx); });
-  const tint = perObject(new THREE.Color(), (v, d) => { v.copy(d.look.tint); });
-  const dye = perObject(new THREE.Color(), (v, d) => { v.copy(d.look.dye); });
-  const rim = perObject(new THREE.Color(), (v, d) => { v.copy(d.look.rim); });
-  const k = perObject(new THREE.Vector4(), (v, d) => { v.copy(d.look.k); });
+  const rim = perObject(new THREE.Color(), (v, d) => { v.copy(d.rim); });
+  // tone = tint and saturation, dye = colour and amount, k = how colourful a texel must be to take the dye, metal
+  const [tone, dye, k] = map ? [attribute('tone', 'vec4') as any, attribute('dye', 'vec4') as any, attribute('k', 'vec2') as any] : [];
   const surf = map ? null : (attribute('surf', 'vec3') as any);
   const raw = (map ? (texture(map) as any).rgb : attribute('color', 'vec3')) as any;
   const high = raw.r.max(raw.g).max(raw.b);
   const chroma = high.sub(raw.r.min(raw.g).min(raw.b)).div(high.add(0.001));
   const luma = raw.dot(vec3(0.3, 0.59, 0.11));
-  const dyed = map ? mix(raw, dye.mul(luma.mul(1.7).add(0.03)), smoothstep(k.z, k.z.add(0.18), chroma).mul(k.y)) : raw;
-  let base = map ? (saturation(dyed, mix(k.x, float(1), k.y.mul(0.6))) as any).mul(tint) : dyed;
+  const dyed = map ? mix(raw, dye.xyz.mul(luma.mul(1.7).add(0.03)), smoothstep(k.x, k.x.add(0.18), chroma).mul(dye.w)) : raw;
+  const own = map ? (saturation(dyed, mix(tone.w, float(1), dye.w.mul(0.6))) as any).mul(tone.xyz) : dyed;
+  const base = ghost ? own.mul(0.4) : own;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
-  if (ghost) base = base.mul(0.35).add(vec3(0.02, 0.07, 0.11));
   const burn = fx.z.max(0);
   const poison = fx.z.negate().max(0);
   m.colorNode = mix(mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.45, 0.28, 0.2)), burn.mul(0.45)), base.mul(vec3(0.42, 1.1, 0.25)), poison.mul(0.7));
-  const rough = surf ? surf.x : mix(float(0.78), float(0.5), step(0.01, k.w));
+  const rough = surf ? surf.x : mix(float(0.78), float(0.5), step(0.01, k.y));
   m.roughnessNode = mix(rough, float(0.18), fx.y);
-  m.metalnessNode = surf ? surf.y : k.w;
+  m.metalnessNode = surf ? surf.y : k.y;
   const fresnel = (normalView as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(2.6);
   const upper = smoothstep(-0.5, 0.7, normalWorld.y);
   const edge = smoothstep(fx.w.add(0.13), fx.w, n).mul(step(0.001, fx.w));
   // a little self-light and a strong rim keep the enemies readable in the darkest corners
-  m.emissiveNode = fresnel.mul(upper).mul(rim).add(base.mul(ghost ? 0 : 0.13).mul(vec3(0.85, 0.95, 1.2)))
+  m.emissiveNode = fresnel.mul(upper).mul(rim).add(ghost ? own.mul(0.42) : base.mul(0.19).mul(vec3(0.85, 0.95, 1.2)))
     .add(surf ? raw.mul(surf.z) : vec3(0))
     .add(base.mul(1.1).add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)) // hit flash: lit edges, so that the model stays readable
     .add(vec3(0.1, 0.35, 0.6).mul(fx.y).mul(fresnel.add(0.12)))
     .add(vec3(1.5, 0.32, 0.03).mul(burn).mul(smoothstep(0.62, 0.95, n)))
     .add(vec3(0.12, 0.62, 0.04).mul(poison).mul(fresnel.mul(0.8).add(0.06)))
-    .add(mix(vec3(6, 1.6, 0.25), vec3(0.6, 4, 5.5), ghost ? 1 : 0).mul(edge)) as any;
+    .add((ghost ? rim.mul(1.6).add(own) : vec3(6, 1.6, 0.25)).mul(edge)) as any;
+  if (!map) { // loose cloth: every character swings in its own rhythm
+    const p = positionLocal as any;
+    const beat = (time as any).mul(4.2).add((modelPosition as any).x.mul(1.7)).add((modelPosition as any).z).sub(p.y.mul(2.6)).add(p.z.mul(2.2));
+    m.positionNode = p.add((vec3 as any)(sin(beat), sin(beat.mul(1.31)).mul(0.35), cos(beat.mul(0.83))).mul(attribute('wave', 'float')));
+  }
   m.maskNode = (Fn(() => n.greaterThan(fx.w.mul(1.05)).or(fx.w.lessThan(0.001))) as any)();
   if (ghost) {
     m.transparent = true;
-    m.opacityNode = fresnel.mul(0.75).add(0.3).mul(smoothstep(0.15, 1.5, positionWorld.y));
+    m.opacityNode = fresnel.mul(0.5).add(0.5).mul(smoothstep(-0.45, 0.75, (positionLocal as any).y));
   }
   return m;
 }
@@ -127,7 +141,11 @@ export class CharacterFactory {
     const [anims, ...models] = await Promise.all([loader.loadAsync('./models/anims.glb'), ...FILES.map((f) => loader.loadAsync(`./models/${f}.glb`))]);
     const factory = new CharacterFactory(kit, new Map(FILES.map((f, i) => [f, models[i].scene as THREE.Object3D])));
     for (const s of factory.scenes.values()) s.updateMatrixWorld(true);
-    for (const c of anims.animations) factory.clips.set(c.name, c);
+    for (const c of anims.animations) {
+      // helper bones move nothing, and without scale tracks every character keeps its own proportions
+      c.tracks = c.tracks.filter((t) => !/IK|^control|\.scale$/.test(t.name));
+      factory.clips.set(c.name, c);
+    }
     factory.measureStrides(anims.scene);
     return factory;
   }
@@ -161,15 +179,20 @@ export class CharacterFactory {
     const root = new THREE.Group();
     root.add(model);
     const fx = new THREE.Vector4();
+    const rim = new THREE.Color(recipe.look.rim).multiplyScalar(recipe.look.rimPower * 1.9);
     const parts: Record<string, THREE.Object3D> = {};
+    let shared: THREE.Skeleton | null = null;
     model.traverse((o) => {
-      const { look, eyes, part } = o.userData; // cloning copies these as plain data, so take the originals
-      if (part) parts[part] = o;
-      o.userData = { fx, look: look && this.looks.get(look), eyes };
+      if (o.userData.part) parts[o.userData.part] = o;
+      o.userData = { fx, rim };
       if (!(o as THREE.Mesh).isMesh) return;
-      // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
-      if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
-      o.castShadow = o.receiveShadow = !recipe.look.ghost && ((o as THREE.Mesh).material as THREE.Material).type !== 'MeshBasicNodeMaterial';
+      const skin = o as THREE.SkinnedMesh;
+      if (skin.isSkinnedMesh) {
+        skin.skeleton = shared ??= skin.skeleton; // cloning gives every mesh its own, and each would be computed and uploaded
+        skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3); // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
+      }
+      const material = (o as THREE.Mesh).material as THREE.Material;
+      o.castShadow = o.receiveShadow = !material.transparent && material.type !== 'MeshBasicNodeMaterial';
     });
     return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, head: model.getObjectByName('head')!, headScale: recipe.head, recipe, parts };
   }
@@ -179,16 +202,38 @@ export class CharacterFactory {
     if (!a) {
       const c = this.clips.get(clip);
       if (!c) throw new Error(`unknown clip "${clip}"`);
-      rig.actions.set(clip, (a = rig.mixer.clipAction(c)));
+      rig.actions.set(clip, (a = rig.mixer.clipAction(WALKS.includes(clip) ? this.gait(rig.recipe, c) : c)));
     }
     return a;
   }
 
-  // ---- templates ---------------------------------------------------------
-  private readonly looks = new Map<string, LookData>();
-  /** Objects refer to their look by key, because cloning an object would copy the data itself. */
-  private keyOf(look: Look): string { const key = JSON.stringify(look); if (!this.looks.has(key)) this.looks.set(key, dataOf(look)); return key; }
+  private readonly gaits = new Map<Recipe, Map<string, THREE.AnimationClip>>();
+  /** A walking clip with the held limbs and the posture of this character built in. */
+  private gait(recipe: Recipe, walk: THREE.AnimationClip): THREE.AnimationClip {
+    if (!recipe.hold && !recipe.bend) return walk;
+    const mine = this.gaits.get(recipe) ?? new Map<string, THREE.AnimationClip>();
+    this.gaits.set(recipe, mine);
+    let clip = mine.get(walk.name);
+    if (clip) return clip;
+    const q = new THREE.Quaternion();
+    clip = new THREE.AnimationClip(walk.name, walk.duration, walk.tracks.map((track) => {
+      const [bone, property] = track.name.split('.');
+      let t = track.clone();
+      const hold = recipe.hold?.find((h) => h.bones.test(bone));
+      const held = hold && this.clips.get(hold.clip)?.tracks.find((o) => o.name === track.name);
+      if (held) t = new (track.constructor as typeof THREE.KeyframeTrack)(track.name, [0], [...(held as any).createInterpolant().evaluate(hold.at)]);
+      const bend = property === 'quaternion' && recipe.bend?.[bone as Bone];
+      if (bend) {
+        const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...bend));
+        for (let i = 0; i < t.values.length; i += 4) q.fromArray(t.values, i).premultiply(turn).toArray(t.values, i);
+      }
+      return t;
+    }));
+    mine.set(walk.name, clip);
+    return clip;
+  }
 
+  // ---- templates ---------------------------------------------------------
   private material(kind: string, make: () => THREE.Material): THREE.Material {
     let m = this.materials.get(kind);
     if (!m) this.materials.set(kind, (m = make()));
@@ -204,48 +249,46 @@ export class CharacterFactory {
     if (!skeleton) throw new Error(`${recipe.base} has no skeleton`);
     const armature = skeleton.bones[0].parent!;
     const boneIndex = new Map(skeleton.bones.map((b, i) => [b.name, i]));
-    // one mesh for everything with the same material and look
-    const slots = new Map<string, { geometries: THREE.BufferGeometry[]; material: THREE.Material; look: string }>();
-    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, look: string): void => {
-      const key = `${material.uuid}/${look}`;
-      const slot = slots.get(key) ?? { geometries: [], material, look };
-      slot.geometries.push(geometry);
-      slots.set(key, slot);
+    // one mesh for everything with the same material
+    const slots = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material, look: Look): void => {
+      slots.set(material, [...(slots.get(material) ?? []), dressed(geometry, look)]);
     };
     const body = (map: THREE.Texture | null, look: Look) => this.material(`${map ? map.uuid : 'paint'}/${!!look.ghost}`, () => bodyMaterial(map, !!look.ghost));
 
     for (const src of recipe.sources) {
       const look = { ...recipe.look, ...src.look };
-      const key = this.keyOf(look);
       this.scenes.get(src.file)!.traverse((o) => {
         const mesh = o as THREE.SkinnedMesh;
         if (!mesh.isMesh || !src.include.test(mesh.name)) return;
         const orig = mesh.material as THREE.MeshStandardMaterial;
-        const material = orig.name === 'Glow' ? this.material('eyes', eyeMaterial)
+        const eyes = orig.name === 'Glow';
+        const material = eyes ? body(null, { ...look, ghost: false })
           : look.blackFace && /_Head/.test(mesh.name) ? this.material('black', () => new THREE.MeshBasicNodeMaterial({ color: 0x010203 }))
           : body(this.mapOf(src.file, orig), look);
-        if (mesh.isSkinnedMesh) add(remapped(mesh, boneIndex), material, key);
-        else { mesh.updateMatrix(); add(rigid(clean(mesh.geometry), skeleton, boneIndex.get(mesh.parent!.name)!, mesh.matrix), material, key); }
+        mesh.updateMatrix();
+        const g = mesh.isSkinnedMesh ? thicker(remapped(mesh, boneIndex), mesh.name, src.thick).translate(...(src.shift ?? [0, 0, 0]))
+          : rigid(clean(mesh.geometry), skeleton, boneIndex.get(mesh.parent!.name)!, mesh.matrix);
+        add(eyes ? shining(g, recipe.eyes) : g, material, look);
       });
     }
     const separate: { mesh: THREE.Mesh; bone: string }[] = [];
     for (const a of recipe.attach) {
       const look = { ...recipe.look, metal: 0.45, ...a.look };
-      const key = this.keyOf(look);
       const place = new THREE.Matrix4().compose(
         new THREE.Vector3(...(a.at ?? [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(a.turn ?? [0, 0, 0]))),
         typeof a.scale === 'object' ? new THREE.Vector3(...a.scale) : new THREE.Vector3().setScalar(a.scale ?? 1),
       );
       const pieces: { geometry: THREE.BufferGeometry; material: THREE.Material }[] = [];
       if (a.prop) { const { geometry, atlas } = this.kit.merged(a.prop); pieces.push({ geometry, material: body(this.kit.map(atlas), look) }); }
-      if (a.shape) { const list = [a.shape()].flat(); pieces.push({ geometry: mergeGeometries(list.map(painted)), material: body(null, look) }); }
+      if (a.shape) { const list = [a.shape()].flat(); pieces.push({ geometry: mergeGeometries(list.map(cloth)), material: body(null, look) }); }
       const index = boneIndex.get(a.bone);
       if (index === undefined) throw new Error(`unknown bone "${a.bone}"`);
       for (const p of pieces) {
-        if (!a.name) { add(rigid(clean(p.geometry), skeleton, index, place), p.material, key); continue; }
-        const mesh = new THREE.Mesh(p.geometry, p.material);
+        if (!a.name) { add(rigid(clean(p.geometry), skeleton, index, place), p.material, look); continue; }
+        const mesh = new THREE.Mesh(dressed(clean(p.geometry), look), p.material);
         mesh.applyMatrix4(place);
-        mesh.userData = { look: key, part: a.name };
+        mesh.userData = { part: a.name };
         separate.push({ mesh, bone: a.bone });
       }
     }
@@ -254,30 +297,36 @@ export class CharacterFactory {
     base.traverse((o) => { if ((o as THREE.Mesh).isMesh) old.push(o); });
     for (const o of old) o.removeFromParent();
 
-    for (const { geometries, material, look } of slots.values()) {
+    for (const [material, geometries] of slots) {
       const mesh = new THREE.SkinnedMesh(mergeGeometries(geometries), material);
-      mesh.userData = { look, eyes: recipe.eyes };
       armature.add(mesh);
       mesh.bind(skeleton, new THREE.Matrix4());
     }
     for (const { mesh, bone } of separate) base.getObjectByName(bone)!.add(mesh);
+    for (const [bone, size] of Object.entries(recipe.bones ?? {})) base.getObjectByName(bone)!.scale.setScalar(size);
     return base;
   }
 
-  /** Every file brings its own copy of the texture; files with the same one share the first copy. */
+  /** Every file brings its own copy of the texture; people and the things they carry share the one of the kit. */
   private mapOf(file: BodyFile, material: THREE.MeshStandardMaterial): THREE.Texture {
     const key = file.startsWith('Skeleton') ? 'skeleton' : material.name;
     let map = this.maps.get(key);
-    if (!map) this.maps.set(key, (map = material.map!));
+    if (!map) this.maps.set(key, (map = this.kit.maps.get(key) ?? material.map!));
     return map;
   }
   private readonly maps = new Map<string, THREE.Texture>();
 }
 
-function eyeMaterial(): THREE.Material {
-  const m = new THREE.MeshBasicNodeMaterial();
-  m.colorNode = perObject(new THREE.Color(), (v, d) => { v.setRGB(...(d.eyes as [number, number, number])); });
-  return m;
+/** Eyes become a shape like those made in code: no mesh of their own. */
+function shining(g: THREE.BufferGeometry, eyes: [number, number, number]): THREE.BufferGeometry {
+  const n = g.attributes.position.count;
+  const fill = (values: number[]) => new THREE.Float32BufferAttribute(Array.from({ length: n * values.length }, (_, i) => values[i % values.length]), values.length);
+  const glow = Math.max(...eyes, 1);
+  g.deleteAttribute('uv');
+  g.setAttribute('color', fill(eyes.map((v) => v / glow)));
+  g.setAttribute('surf', fill([0.5, 0, glow]));
+  g.setAttribute('wave', fill([0]));
+  return g;
 }
 
 /** Colours a geometry so that shapes with different surfaces fit into one mesh. */
@@ -292,10 +341,37 @@ export function painted(s: Shape): THREE.BufferGeometry {
   return clean(g);
 }
 
+/** The same, plus how far each vertex swings. */
+function cloth(s: Shape): THREE.BufferGeometry {
+  const g = painted(s);
+  const bend = (s.geometry.index ? s.geometry.toNonIndexed() : s.geometry).attributes.bend;
+  g.setAttribute('wave', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, (_, i) => (bend ? bend.getX(i) : 1) * (s.wave ?? 0)), 1));
+  return g;
+}
+/** Writes a look into the vertices. Shapes made in code bring their own colours. */
+function dressed(g: THREE.BufferGeometry, look: Look): THREE.BufferGeometry {
+  if (g.attributes.surf) return g;
+  const n = g.attributes.position.count;
+  const fill = (name: string, values: number[]) => g.setAttribute(name, new THREE.Float32BufferAttribute(Array.from({ length: n * values.length }, (_, i) => values[i % values.length]), values.length));
+  const tint = new THREE.Color(look.tint);
+  const dye = new THREE.Color(look.dye ?? 0xffffff).multiplyScalar(look.dyeGain ?? 1);
+  fill('tone', [tint.r, tint.g, tint.b, look.sat]);
+  fill('dye', [dye.r, dye.g, dye.b, look.dye === undefined ? 0 : look.dyeAmount ?? 1]);
+  fill('k', [look.dyeFrom ?? 0.3, look.metal ?? 0]);
+  return g;
+}
+/** Scales a limb or the torso across its length, in the pose it was modelled in (arms stretched out). */
+function thicker(g: THREE.BufferGeometry, name: string, by = 1): THREE.BufferGeometry {
+  if (by === 1) return g;
+  const axis = /Arm/.test(name) ? [0, 1.11] : /Leg/.test(name) ? [/Left/.test(name) ? 0.17 : -0.17, 0] : [0, 0];
+  const m = new THREE.Matrix4().makeTranslation(axis[0], axis[1], 0).scale(/Arm/.test(name) ? new THREE.Vector3(1, by, by) : new THREE.Vector3(by, 1, by));
+  return g.applyMatrix4(m.multiply(new THREE.Matrix4().makeTranslation(-axis[0], -axis[1], 0)));
+}
+
 /** Only what the shaders read; geometries can only be merged when they agree on that. */
 function clean(source: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = source.clone();
-  const keep = g.attributes.surf ? ['position', 'normal', 'color', 'surf'] : ['position', 'normal', 'uv'];
+  const keep = g.attributes.surf ? ['position', 'normal', 'color', 'surf', 'wave'] : ['position', 'normal', 'uv'];
   for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k);
   return g.index ? g : withIndex(g);
 }
