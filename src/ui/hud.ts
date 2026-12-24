@@ -198,6 +198,13 @@ export class Hud {
     const w = this.panel.offsetWidth;
     const h = this.panel.offsetHeight;
     const side = this.panel.classList.contains('tower');
+    if (innerWidth <= 620 || innerHeight <= 480) { // phones: along an edge, on the other side of what it belongs to
+      const top = el(this.root, '.tools').getBoundingClientRect().bottom + 8;
+      const upright = innerHeight > innerWidth;
+      const left = upright ? (innerWidth - w) / 2 : x < innerWidth / 2 ? innerWidth - w - 8 : 8;
+      this.panel.style.transform = `translate(${Math.round(left)}px,${Math.round(upright && y < innerHeight - h - 12 ? innerHeight - h - 8 : top)}px)`;
+      return;
+    }
     let px = side ? x + 70 : x - w / 2;
     let py = side ? y - h / 2 : y + 46;
     if (side && px + w > innerWidth - 12) px = x - w - 70;
