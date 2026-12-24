@@ -3,7 +3,7 @@ import { float, mix, mx_noise_float, normalWorld, positionWorld, saturation, smo
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export interface Part { name: string; geometry: THREE.BufferGeometry; atlas: string }
+export interface Part { name: string; geometry: THREE.BufferGeometry; atlas: string; /** pivot of the original node */ origin: THREE.Vector3 }
 
 /** Material that ages the clean toy-like KayKit atlases: desaturated, grimy near the ground, moss on top. */
 export function agedMaterial(map: THREE.Texture, opts: { tint?: number; saturation?: number; grime?: number; moss?: number; roughness?: number; metalness?: number } = {}): THREE.MeshStandardNodeMaterial {
@@ -37,7 +37,7 @@ export class Kit {
         const g = mesh.geometry.clone();
         for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
         g.applyMatrix4(mesh.matrixWorld);
-        list.push({ name: mesh.name, geometry: g, atlas: mat.name });
+        list.push({ name: mesh.name, geometry: g, atlas: mat.name, origin: mesh.getWorldPosition(new THREE.Vector3()) });
         if (mat.map) { mat.map.anisotropy = 4; kit.maps.set(mat.name, mat.map); }
       });
       kit.parts.set(name, list);

@@ -12,7 +12,7 @@ import type { Quality } from './quality';
 
 export const VOLUME_LAYER = 10;
 const MOON_COLD = new THREE.Color(0x8fb4ff);
-const MOON_BLOOD = new THREE.Color(0xff4a34);
+const MOON_BLOOD = new THREE.Color(0xff7a62);
 
 /** Renderer, moon, fog volume and the post-processing chain. */
 export class Stage {
@@ -108,7 +108,7 @@ export class Stage {
 
     // grade: cool shadows, warm highlights, vignette and a red pulse when the altar is hit
     const luma = out.dot(vec3(0.2126, 0.7152, 0.0722));
-    const tint = mix(mix(vec3(0.86, 0.95, 1.16), vec3(1.12, 0.88, 0.86), this.blood), vec3(1.05, 1.0, 0.94), smoothstep(0.05, 0.7, luma));
+    const tint = mix(mix(vec3(0.86, 0.95, 1.16), vec3(1.02, 0.9, 1.02), this.blood), vec3(1.05, 1.0, 0.94), smoothstep(0.05, 0.7, luma));
     out = out.mul(tint);
     const fromCentre = screenUV.sub(0.5).mul(vec2(1.05, 1.15)).length();
     const vignette = smoothstep(0.86, 0.32, fromCentre);
@@ -133,7 +133,7 @@ export class Stage {
       return ground.add(0.6).mul(smoothstep(0.34, 0.9, n)).mul(this.fogAmount).mul(0.3);
     });
     material.scatteringNode = density as any;
-    const haze = mix(vec3(0.024, 0.034, 0.066), vec3(0.075, 0.014, 0.012), this.blood);
+    const haze = mix(vec3(0.024, 0.034, 0.066), vec3(0.05, 0.016, 0.026), this.blood);
     material.scatteringEmissiveNode = Fn(({ positionRay }: any) => haze.mul((density as any)({ positionRay }))) as any;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(78, 11, 50), material);
     mesh.position.y = 5.2;
@@ -146,7 +146,7 @@ export class Stage {
   setBlood(v: number): void {
     this.blood.value = v;
     this.moon.color.copy(MOON_COLD).lerp(MOON_BLOOD, v);
-    this.hemi.color.setHex(0x4a62a0).lerp(new THREE.Color(0x8a3038), v);
+    this.hemi.color.setHex(0x4a62a0).lerp(new THREE.Color(0x6a4a78), v);
   }
 
   resize(): void {

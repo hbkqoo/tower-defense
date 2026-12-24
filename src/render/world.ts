@@ -6,6 +6,7 @@ import { StaticBatch, agedMaterial, type Kit } from './kit';
 import type { Particles } from './particles';
 import type { Quality } from './quality';
 import { rng } from './rng';
+import { makeFlame } from './flame';
 import { VOLUME_LAYER } from './stage';
 
 interface Flame { x: number; y: number; z: number; size: number; rate: number; acc: number; light: THREE.PointLight | null; base: number; phase: number; kind: 'fire' | 'soul' }
@@ -32,7 +33,8 @@ export function groundHeight(x: number, z: number): number {
 
 export class World {
   readonly group = new THREE.Group();
-  readonly altarLight = new THREE.PointLight(0xff8a35, 260, 34, 1.75);
+  private readonly altarFlame = makeFlame(3.6, 5.2);
+  readonly altarLight = new THREE.PointLight(0xff8a35, 210, 34, 1.75);
   readonly cryptLight = new THREE.PointLight(0x35ffb0, 90, 18, 1.8);
   /** 1 = healthy sacred fire, 0 = almost extinguished. */
   altarStrength = 1;
@@ -49,8 +51,9 @@ export class World {
     this.altarLight.layers.enable(VOLUME_LAYER);
     this.cryptLight.position.set(CRYPT.x + 4.6, 2.2, CRYPT.z + 0.2);
     this.cryptLight.layers.enable(VOLUME_LAYER);
-    this.group.add(this.altarLight, this.cryptLight);
-    this.flames.push({ x: ALTAR.x, y: 2.75, z: ALTAR.z, size: 2.1, rate: 60, acc: 0, light: this.altarLight, base: 260, phase: 0, kind: 'fire' });
+    this.altarFlame.mesh.position.set(ALTAR.x, 2.7, ALTAR.z);
+    this.group.add(this.altarLight, this.cryptLight, this.altarFlame.mesh);
+    this.flames.push({ x: ALTAR.x, y: 2.75, z: ALTAR.z, size: 1.5, rate: 16, acc: 0, light: this.altarLight, base: 210, phase: 0, kind: 'fire' });
     for (const dz of [-2.6, 2.8]) this.flames.push({ x: CRYPT.x + 4.5, y: 1.35, z: CRYPT.z + dz, size: 0.55, rate: 13, acc: 0, light: null, base: 0, phase: dz, kind: 'soul' });
     this.flames.push({ x: 0, y: -50, z: 0, size: 0, rate: 0, acc: 0, light: this.cryptLight, base: 90, phase: 2, kind: 'soul' });
   }
@@ -120,7 +123,7 @@ export class World {
     b.add('Halloween/arch', -18.6, -9.35, { rot: Math.PI / 2 + 0.05, scale: 1.12 });
 
     // lantern posts along the road; each one is also a light source
-    const lanterns: [number, number, number][] = [[-9.8, -11.9, 0], [-1.6, -3.4, 2.4], [-17.9, 5.6, 1.2], [-6.6, 11.8, 3.1], [6.1, -4.3, 2.2], [17.9, -8.4, 4.4]];
+    const lanterns: [number, number, number][] = [[-7.2, -12.1, 0], [-1.6, -3.4, 2.4], [-22.2, 3.4, 1.2], [-6.6, 11.8, 3.1], [6.1, -4.3, 2.2], [17.9, -8.4, 4.4]];
     const lampGeo = kit.get('Halloween/post_lantern').find((q) => q.name.endsWith('_lantern'))!.geometry;
     lampGeo.computeBoundingBox();
     const lamp = lampGeo.boundingBox!.getCenter(new THREE.Vector3());
@@ -195,12 +198,13 @@ export class World {
     b.add('Dungeon/column', x, z, { scale: 1.5, y: 0.4 });
     for (let i = 0; i < 4; i++) {
       const a = Math.PI / 4 + (i * Math.PI) / 2;
+      if (i === 2) { b.add('Halloween/candle_triple', x + Math.cos(a) * 3.9, z + Math.sin(a) * 3.9, { scale: 1.5 }); continue; } // a pillar here would hide a build site
       b.add(i === 1 ? 'Halloween/pillar' : 'Dungeon/pillar_decorated', x + Math.cos(a) * 3.9, z + Math.sin(a) * 3.9, { scale: i === 3 ? 0.72 : 0.8, rot: -a + Math.PI / 2 });
     }
     const g = b.build((atlas) => agedMaterial(kit.map(atlas), { saturation: 0.35, tint: 0xc4bfb8, moss: 0.25 }));
     const bowl = new THREE.Mesh(
       new THREE.LatheGeometry([[0.12, 0], [0.7, 0.1], [1.15, 0.5], [1.3, 0.85], [1.18, 0.85], [0.95, 0.5], [0.1, 0.38]].map(([px, py]) => new THREE.Vector2(px, py)), 14),
-      new THREE.MeshStandardNodeMaterial({ color: 0x3a3029, roughness: 0.42, metalness: 0.85, side: THREE.DoubleSide, flatShading: true }),
+      new THREE.MeshStandardNodeMaterial({ color: 0x14100e, roughness: 0.7, metalness: 0.3, side: THREE.DoubleSide, flatShading: true }),
     );
     bowl.position.set(x, 2.2, z);
     bowl.castShadow = false; // it would block the fire light above it
@@ -228,6 +232,7 @@ export class World {
   }
 
   update(dt: number, now: number, glow: Particles, smoke: Particles): void {
+    this.altarFlame.strength.value += (this.altarStrength - this.altarFlame.strength.value) * Math.min(1, dt * 3);
     for (const f of this.flames) {
       const strength = f.light === this.altarLight ? 0.45 + 0.55 * this.altarStrength : 1;
       if (f.light) {
@@ -245,7 +250,7 @@ export class World {
           x: f.x + Math.cos(an) * rr, y: f.y + Math.random() * 0.1 * s, z: f.z + Math.sin(an) * rr, vx: -Math.cos(an) * rr * 0.9, vz: -Math.sin(an) * rr * 0.9, vy: s * (1.1 + Math.random() * 0.9),
           life: 0.45 + Math.random() * 0.45, size: s * (0.55 + Math.random() * 0.35), endSize: s * 0.08, color: a, endColor: b, alpha: 0.42, fadeIn: 0.12,
         });
-        if (f.size > 1 && Math.random() < 0.22) {
+        if (f.size > 1 && Math.random() < 0.75) {
           glow.spawn({ x: f.x + (Math.random() - 0.5) * 1.4, y: f.y + 0.6, z: f.z + (Math.random() - 0.5) * 1.4, vx: (Math.random() - 0.3) * 1.3, vy: 1.6 + Math.random() * 2.2, vz: (Math.random() - 0.5) * 1.3, life: 1.6 + Math.random() * 2, size: 0.13, endSize: 0.03, color: EMBER, drag: 0.35 });
         }
         if (f.size > 1 && Math.random() < 0.05) smoke.spawn({ x: f.x, y: f.y + 2.4, z: f.z, vx: 0.4, vy: 1.3, life: 3.2, size: 1.2, endSize: 4, color: SMOKE, alpha: 0.16, fadeIn: 0.3 });

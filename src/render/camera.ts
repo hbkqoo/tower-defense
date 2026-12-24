@@ -1,0 +1,71 @@
+import * as THREE from 'three/webgpu';
+
+const HOME = { x: -0.7, z: 0.2, yaw: 0, pitch: 0.84, dist: 52 };
+
+/** Strategy camera: wheel = zoom, right drag = orbit, middle drag / WASD = pan. Everything is limited to the board. */
+export class CameraRig {
+  private want = { ...HOME };
+  private cur = { ...HOME, pitch: 0.5, dist: 74 };
+  private readonly keys = new Set<string>();
+  private drag: { button: number; x: number; y: number } | null = null;
+
+  constructor(private readonly camera: THREE.PerspectiveCamera, dom: HTMLElement) {
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    dom.addEventListener('wheel', (e) => { e.preventDefault(); this.want.dist *= Math.exp(Math.sign(e.deltaY) * 0.1); this.limit(); }, { passive: false });
+    dom.addEventListener('pointerdown', (e) => { if (e.button !== 0) { e.preventDefault(); this.drag = { button: e.button, x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); } });
+    dom.addEventListener('pointermove', (e) => {
+      if (!this.drag) return;
+      const dx = e.clientX - this.drag.x;
+      const dy = e.clientY - this.drag.y;
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+      if (this.drag.button === 2) { this.want.yaw -= dx * 0.005; this.want.pitch += dy * 0.004; } else this.pan(-dx * this.want.dist * 0.0013, -dy * this.want.dist * 0.0017);
+      this.limit();
+    });
+    const end = () => { this.drag = null; };
+    dom.addEventListener('pointerup', end);
+    dom.addEventListener('pointercancel', end);
+    window.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.code); });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  get dragging(): boolean { return this.drag !== null; }
+  reset(): void { this.want = { ...HOME }; }
+  /** Test and cut-scene hook. */
+  set(v: Partial<typeof HOME>, snap = false): void { Object.assign(this.want, v); this.limit(); if (snap) this.cur = { ...this.want }; }
+
+  private pan(right: number, down: number): void {
+    const { yaw } = this.want;
+    this.want.x += Math.cos(yaw) * right + Math.sin(yaw) * down;
+    this.want.z += -Math.sin(yaw) * right + Math.cos(yaw) * down;
+  }
+  private limit(): void {
+    const w = this.want;
+    const c = THREE.MathUtils.clamp;
+    w.dist = c(w.dist, 16, 58);
+    w.pitch = c(w.pitch, 0.42, 1.25);
+    w.yaw = c(w.yaw, -0.9, 0.9);
+    const room = 1 - (w.dist - 16) / 60;
+    w.x = c(w.x, -20 * room - 2, 20 * room + 2);
+    w.z = c(w.z, -11 * room - 1, 12 * room + 1);
+  }
+
+  update(dt: number, shake: number, now: number): void {
+    const s = this.want.dist * 0.65 * dt;
+    const k = this.keys;
+    const right = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    const down = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
+    if (right || down) { this.pan(right * s, down * s); this.limit(); }
+    if (k.has('KeyQ')) { this.want.yaw -= dt * 1.1; this.limit(); }
+    if (k.has('KeyE')) { this.want.yaw += dt * 1.1; this.limit(); }
+    const e = 1 - Math.exp(-7 * dt);
+    for (const key of Object.keys(this.cur) as (keyof typeof HOME)[]) this.cur[key] += (this.want[key] - this.cur[key]) * e;
+    const { x, z, yaw, pitch, dist } = this.cur;
+    const amp = shake * shake * 0.9;
+    const jx = amp * Math.sin(now * 71);
+    const jy = amp * Math.sin(now * 83 + 2);
+    this.camera.position.set(x + Math.sin(yaw) * Math.cos(pitch) * dist + jx, Math.sin(pitch) * dist + jy, z + Math.cos(yaw) * Math.cos(pitch) * dist);
+    this.camera.lookAt(x + jx, 0, z);
+  }
+}

@@ -24,7 +24,7 @@ export interface TowerDef { kind: TowerKind; name: string; summary: string; leve
 
 export const TOWERS: Record<TowerKind, TowerDef> = {
   ballista: {
-    kind: 'ballista', name: '弩箭塔', summary: '單體物理，射速快',
+    kind: 'ballista', name: '弩箭塔', summary: '單體物理攻擊，射速快',
     levels: [
       { name: '弩箭塔', desc: '對單一敵人快速射擊。', cost: 100, range: 8.5, cooldown: 0.8, damage: 20, type: 'physical' },
       { name: '重型弩塔', desc: '傷害與射程提升。', cost: 90, range: 9.2, cooldown: 0.75, damage: 34, type: 'physical' },
@@ -35,7 +35,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     },
   },
   catapult: {
-    kind: 'catapult', name: '投石塔', summary: '範圍傷害並點燃敵人',
+    kind: 'catapult', name: '投石塔', summary: '範圍爆炸，點燃敵人',
     levels: [
       { name: '投石塔', desc: '拋出火石，範圍傷害並燃燒 3 秒。無法攻擊過近的敵人。', cost: 140, range: 10.5, minRange: 2.5, cooldown: 2.5, damage: 30, type: 'physical', splash: 2.3, burnDps: 6, burnTime: 3 },
       { name: '熔岩投石塔', desc: '爆炸範圍與燃燒傷害提升。', cost: 130, range: 11.2, minRange: 2.5, cooldown: 2.4, damage: 52, type: 'physical', splash: 2.6, burnDps: 11, burnTime: 3 },
@@ -46,7 +46,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     },
   },
   frost: {
-    kind: 'frost', name: '冰霜塔', summary: '減速敵人，魔法傷害',
+    kind: 'frost', name: '冰霜塔', summary: '魔法傷害，減速敵人',
     levels: [
       { name: '冰霜塔', desc: '冰彈使敵人減速 35%。', cost: 110, range: 8, cooldown: 1, damage: 12, type: 'magic', splash: 1.2, slow: 0.35, slowTime: 2 },
       { name: '寒冰塔', desc: '減速 45%，傷害提升。', cost: 100, range: 8.6, cooldown: 0.95, damage: 22, type: 'magic', splash: 1.4, slow: 0.45, slowTime: 2.2 },
@@ -57,7 +57,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     },
   },
   storm: {
-    kind: 'storm', name: '雷電塔', summary: '連鎖閃電，無視護甲',
+    kind: 'storm', name: '雷電塔', summary: '閃電連鎖，無視護甲',
     levels: [
       { name: '雷電塔', desc: '閃電連鎖 3 個敵人。', cost: 160, range: 8, cooldown: 1.5, damage: 34, type: 'magic', chain: 3, chainFalloff: 0.75 },
       { name: '風暴塔', desc: '閃電連鎖 4 個敵人，傷害提升。', cost: 150, range: 8.6, cooldown: 1.4, damage: 56, type: 'magic', chain: 4, chainFalloff: 0.78 },
