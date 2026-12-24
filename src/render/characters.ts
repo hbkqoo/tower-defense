@@ -202,12 +202,16 @@ export class CharacterFactory {
     const rim = new THREE.Color(recipe.look.rim).multiplyScalar(recipe.look.rimPower * 1.9);
     const seed = Math.random() * 7;
     const parts: Record<string, THREE.Object3D> = {};
+    let shared: THREE.Skeleton | null = null;
     model.traverse((o) => {
       if (o.userData.part) parts[o.userData.part] = o;
-      o.userData = { fx, doom, rim, seed, eyes: recipe.eyes };
+      o.userData = { fx, doom, rim, seed };
       if (!(o as THREE.Mesh).isMesh) return;
-      // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
-      if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
+      const skin = o as THREE.SkinnedMesh;
+      if (skin.isSkinnedMesh) {
+        skin.skeleton = shared ??= skin.skeleton; // cloning gives every mesh its own, and each would be computed and uploaded
+        skin.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3); // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
+      }
       const material = (o as THREE.Mesh).material as THREE.Material;
       o.castShadow = o.receiveShadow = !material.transparent && material.type !== 'MeshBasicNodeMaterial';
     });
@@ -283,11 +287,14 @@ export class CharacterFactory {
         const mesh = o as THREE.SkinnedMesh;
         if (!mesh.isMesh || !src.include.test(mesh.name)) return;
         const orig = mesh.material as THREE.MeshStandardMaterial;
-        const material = orig.name === 'Glow' ? this.material('eyes', eyeMaterial)
+        const eyes = orig.name === 'Glow';
+        const material = eyes ? body(null, { ...look, ghost: false })
           : look.blackFace && /_Head/.test(mesh.name) ? this.material('black', blackMaterial)
           : body(this.mapOf(src.file, orig), look);
-        if (mesh.isSkinnedMesh) add(thicker(remapped(mesh, boneIndex), mesh.name, src.thick).translate(...(src.shift ?? [0, 0, 0])), material, look);
-        else { mesh.updateMatrix(); add(rigid(clean(mesh.geometry), skeleton, boneIndex.get(mesh.parent!.name)!, mesh.matrix), material, look); }
+        mesh.updateMatrix();
+        const g = mesh.isSkinnedMesh ? thicker(remapped(mesh, boneIndex), mesh.name, src.thick).translate(...(src.shift ?? [0, 0, 0]))
+          : rigid(clean(mesh.geometry), skeleton, boneIndex.get(mesh.parent!.name)!, mesh.matrix);
+        add(eyes ? shining(g, recipe.eyes) : g, material, look);
       });
     }
     const separate: { mesh: THREE.Mesh; bone: string }[] = [];
@@ -343,11 +350,16 @@ function blackMaterial(): THREE.Material {
   m.maskNode = gone().lessThan(0.45);
   return m;
 }
-function eyeMaterial(): THREE.Material {
-  const m = new THREE.MeshBasicNodeMaterial();
-  m.colorNode = perObject(new THREE.Color(), (v, d) => { v.setRGB(...(d.eyes as [number, number, number])); });
-  m.maskNode = gone().lessThan(0.45);
-  return m;
+/** Eyes become a shape like those made in code: no mesh of their own. */
+function shining(g: THREE.BufferGeometry, eyes: [number, number, number]): THREE.BufferGeometry {
+  const n = g.attributes.position.count;
+  const fill = (values: number[]) => new THREE.Float32BufferAttribute(Array.from({ length: n * values.length }, (_, i) => values[i % values.length]), values.length);
+  const glow = Math.max(...eyes, 1);
+  g.deleteAttribute('uv');
+  g.setAttribute('color', fill(eyes.map((v) => v / glow)));
+  g.setAttribute('surf', fill([0.5, 0, glow]));
+  g.setAttribute('extra', fill([0, 0, 0]));
+  return g;
 }
 
 /** Colours a geometry so that shapes with different surfaces fit into one mesh. */

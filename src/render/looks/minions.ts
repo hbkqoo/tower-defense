@@ -6,14 +6,18 @@ import { CLOTH, GOLD, STEEL, WOOD, around, ball, both, box, cone, cyl, dome, dra
 const SHOULDERED: Hold = { clip: 'Cheer', at: 0.4, bones: /(arm|wrist|hand|handslot)r$/ };
 const SKULL = /_(Head|Jaw|Eyes)$/;
 
-/** 骷髏兵: nothing but bones, a rag and a chipped blade. */
+/** 骷髏兵: nothing but bones, a rag, a chipped blade and the arrow that once killed him. */
 export const minion1: EnemyLook = {
   base: 'Skeleton_Minion',
   sources: [{ file: 'Skeleton_Minion', include: /^(?!.*Cloak)/ }, { file: 'Skeleton_Minion', include: /Cloak/, look: { dye: 0x6b4022, dyeFrom: 0.1, tint: 0xd8c8b8 } }],
   look: { tint: 0xfff4e0, sat: 0.55, rim: 0xb8c4e0, rimPower: 0.5 }, eyes: [4.2, 2.2, 0.4], scale: 1, head: 0.8, walk: 'Walking_D_Skeletons', height: 2.05,
   attach: [
     { prop: 'Skeletons/Skeleton_Blade', bone: 'handslotr', scale: 1.05 },
-    { prop: 'Skeletons/Skeleton_Arrow_Broken', bone: 'head', at: [0.22, 0.95, -0.12], turn: [Math.PI - 0.5, 0.4, -0.5] },
+    { shape: () => [
+      ...of(0x9a6a3c, WOOD, cyl(0.03, 0.03, 1.6, 5)),
+      ...of(0xb8c0cc, STEEL, put(cone(0.09, 0.24, 4), [0, -0.88, 0], [Math.PI, 0, 0])),
+      ...of(0xd8341c, CLOTH, ...around(3, () => put(plate([[0, -0.16], [0.13, -0.02], [0.13, 0.18], [0, 0.08]], 0.02), [0, 0.7, 0]))),
+    ], bone: 'head', at: [0.05, 0.66, -0.04], turn: [0.25, 0.35, -1.15] },
     { shape: () => of(0x5d3a20, CLOTH, drape({ top: 0.36, bottom: 0.5, height: 0.42, cols: 12, rows: 2, rag: 0.75, fold: 0.03 })), bone: 'hips', at: [0, 0.16, 0] },
   ],
 };
