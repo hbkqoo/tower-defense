@@ -105,6 +105,12 @@ export class Stage {
     return (this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
   }
 
+  /** The graphics card has done everything it was told so far; that includes compiling, which it does long after the call. */
+  async settled(): Promise<void> {
+    const { device, gl } = this.renderer.backend as { device?: GPUDevice; gl?: WebGL2RenderingContext };
+    if (device) await device.queue.onSubmittedWorkDone(); else gl?.finish();
+  }
+
   private buildPipeline(): void {
     const { q, scene, camera } = this;
     const pipeline = new THREE.RenderPipeline(this.renderer);

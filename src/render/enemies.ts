@@ -240,6 +240,8 @@ class Bars {
   private readonly pos: THREE.InstancedBufferAttribute;
   private readonly val: THREE.InstancedBufferAttribute;
   private n = 0;
+  /** frames in which it is drawn although there is nothing to show, so that its shader is ready before the first wound */
+  private fresh = 5;
   constructor(private readonly capacity: number) {
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geo.index = quad.index;
@@ -277,7 +279,7 @@ class Bars {
   }
   end(): void {
     this.geo.instanceCount = this.n;
-    this.mesh.visible = this.n > 0;
+    this.mesh.visible = this.n > 0 || this.fresh-- > 0;
     this.pos.needsUpdate = this.val.needsUpdate = true;
   }
 }

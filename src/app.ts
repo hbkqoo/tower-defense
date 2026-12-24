@@ -181,6 +181,7 @@ export class App {
       await this.nextFrame();
     }
     await this.nextFrame();
+    await this.stage.settled();
     warm.removeFromParent();
     for (const o of [...warm.children]) o.removeFromParent();
     for (const o of culled) o.frustumCulled = true;
