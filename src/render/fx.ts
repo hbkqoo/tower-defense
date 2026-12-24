@@ -1,8 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, mix, mx_noise_float, positionWorld, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
-import type { Projectile, Zone } from '../sim/game';
-import type { Kit } from './kit';
-import { agedMaterial } from './kit';
+import type { Zone } from '../sim/game';
 import { Particles } from './particles';
 import type { Quality } from './quality';
 import { VOLUME_LAYER } from './stage';
@@ -11,18 +9,19 @@ const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 export const COLORS = {
   fire: C(6, 2.3, 0.4), ember: C(2, 0.62, 0.09), fireEnd: C(1.4, 0.1, 0.01), ice: C(0.9, 2.6, 4.2), iceEnd: C(0.1, 0.5, 1.2), storm: C(2.4, 1.7, 6), stormEnd: C(0.5, 0.15, 1.6), spark: C(5, 3.4, 1.6),
   dust: C(0.11, 0.095, 0.085), smoke: C(0.03, 0.026, 0.028), soul: C(0.4, 3.8, 2), hell: C(5, 0.5, 0.1), gold: C(4, 2.6, 0.7),
+  venom: C(0.9, 3.2, 0.25), miasma: C(0.05, 0.1, 0.02), arcane: C(4.6, 1.1, 4), holy: C(5, 3.7, 1.5),
 };
 
 interface Ring { mesh: THREE.Mesh; t: number; life: number; r0: number; r1: number; peak: number; data: THREE.Vector4 }
 interface Flash { light: THREE.PointLight; t: number; life: number; peak: number; owner: number }
 interface Bolt { mesh: THREE.Mesh; t: number; life: number; from: THREE.Vector3; to: THREE.Vector3; width: number; jitter: number; next: number; wobble: Float32Array }
-interface Shot { mesh: THREE.Object3D; from: THREE.Vector3; lastX: number; lastY: number; lastZ: number; kind: Projectile['kind']; acc: number }
+interface Beam { mesh: THREE.Mesh; data: THREE.Vector4 }
 /** left: seconds to fade out once the game is over and the zone itself no longer runs */
 interface ZoneView { mesh: THREE.Mesh; zone: Zone; data: THREE.Vector4; acc: number; left: number | null }
 
 const BOLT_POINTS = 18;
 
-/** Everything short-lived: particles, shock rings, light flashes, lightning, projectiles, burning ground. */
+/** Everything short-lived: particles, shock rings, light flashes, lightning, beams, burning ground. */
 export class Fx {
   readonly group = new THREE.Group();
   readonly glow: Particles;
@@ -31,13 +30,14 @@ export class Fx {
   private readonly rings: Ring[] = [];
   private readonly flashes: Flash[] = [];
   private readonly bolts: Bolt[] = [];
-  private readonly shots = new Map<number, Shot>();
-  private readonly free: Record<string, THREE.Object3D[]> = {};
+  private readonly beams: Beam[] = [];
+  private beamCount = 0;
   private readonly zones = new Map<number, ZoneView>();
   private readonly zonePool: THREE.Mesh[] = [];
-  private readonly density: number;
+  /** 0..1: how many particles this quality level allows */
+  readonly density: number;
 
-  constructor(private readonly kit: Kit, q: Quality) {
+  constructor(q: Quality) {
     this.density = q.particles;
     this.glow = new Particles(Math.round(4200 * q.particles), true);
     this.smoke = new Particles(Math.round(900 * q.particles), false);
@@ -77,10 +77,34 @@ export class Fx {
       this.group.add(mesh);
       this.bolts.push({ mesh, t: 1, life: 0.2, from: new THREE.Vector3(), to: new THREE.Vector3(), width: 0.1, jitter: 0.4, next: 0, wobble: new Float32Array(BOLT_POINTS * 2) });
     }
+    const beamMat = this.beamMaterial();
+    const strip = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0); // y = along the beam, 0..1
+    for (let i = 0; i < 28; i++) {
+      const mesh = new THREE.Mesh(strip, beamMat);
+      const data = new THREE.Vector4();
+      mesh.userData.fx = data;
+      mesh.visible = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 21;
+      this.group.add(mesh);
+      this.beams.push({ mesh, data });
+    }
     this.zoneMat = this.zoneMaterial();
   }
 
   private readonly zoneMat: THREE.Material;
+
+  private beamMaterial(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });
+    const d = (uniform(new THREE.Vector4()) as any).onObjectUpdate(({ object }: any, self: any) => { self.value.copy(object.userData.fx); });
+    const across = (uv() as any).x.sub(0.5).abs().mul(2);
+    const along = (uv() as any).y;
+    const flow = (mx_noise_float as any)(vec3(along.mul(7).sub(time.mul(5)), across, time)).mul(0.25).add(0.85);
+    m.colorNode = mix(d.xyz, d.xyz.add(vec3(3)), smoothstep(0.35, 0.05, across)) as any;
+    m.opacityNode = smoothstep(1, 0.15, across).mul(flow).mul(d.w).mul(smoothstep(0, 0.04, along)) as any;
+    return m;
+  }
 
   private ringMaterial(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
@@ -159,6 +183,19 @@ export class Fx {
     b.mesh.visible = true;
   }
 
+  /** A steady ray. Lasts for one frame: whoever holds it calls this again in every frame. */
+  beam(from: THREE.Vector3, to: THREE.Vector3, width: number, strength: number, color: THREE.Color): void {
+    const b = this.beams[this.beamCount];
+    if (!b) return;
+    this.beamCount++;
+    b.data.set(color.r, color.g, color.b, strength);
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3().subVectors(this.eye, from)).normalize().multiplyScalar(width * 2);
+    b.mesh.matrix.makeBasis(side, dir, new THREE.Vector3(0, 0, 1)).setPosition(from);
+    b.mesh.matrixWorldNeedsUpdate = true;
+  }
+  private readonly eye = new THREE.Vector3(0, 40, 40);
+
   explosion(x: number, z: number, r: number, big: boolean): void {
     this.burst(x, 0.4, z, big ? 90 : 42, big ? 11 : 7.5, COLORS.fire, { size: big ? 0.5 : 0.36, life: 0.65, end: COLORS.fireEnd, gravity: 9, drag: 2.4 });
     this.burst(x, 0.5, z, big ? 26 : 12, 2.4, COLORS.fire, { size: big ? 2.4 : 1.5, life: 0.4, end: COLORS.fireEnd, gravity: -1.5, alpha: 0.22, drag: 3 });
@@ -168,88 +205,14 @@ export class Fx {
     this.shake = Math.min(1, this.shake + (big ? 0.42 : 0.12));
   }
 
-  // ---- projectiles -------------------------------------------------------
-  private model(kind: Projectile['kind']): THREE.Object3D {
-    const pooled = this.free[kind]?.pop();
-    if (pooled) { pooled.visible = true; return pooled; }
-    const mesh = (this.prototypes[kind] ??= this.makeModel(kind)).clone();
-    this.group.add(mesh);
-    return mesh;
-  }
-  private readonly prototypes: Partial<Record<Projectile['kind'], THREE.Mesh>> = {};
-
   /** One of each effect, for drawing once behind the title screen. */
   samples(): THREE.Object3D[] {
-    const shots = (['bolt', 'heavybolt', 'ice', 'rock', 'meteor'] as const).map((k) => (this.prototypes[k] ??= this.makeModel(k)).clone());
     const discs = [this.rings[0].mesh, new THREE.Mesh(this.rings[0].mesh.geometry, this.zoneMat)].map((m) => { const c = m.clone(); c.userData = { fx: new THREE.Vector4(0, 0, 0, 1) }; return c; });
-    const all: THREE.Object3D[] = [...shots, ...discs, this.bolts[0].mesh.clone()];
+    const beam = this.beams[0].mesh.clone();
+    beam.userData = { fx: new THREE.Vector4(1, 1, 1, 0.01) };
+    const all: THREE.Object3D[] = [...discs, this.bolts[0].mesh.clone(), beam];
     for (const o of all) o.visible = true;
     return all;
-  }
-
-  private makeModel(kind: Projectile['kind']): THREE.Mesh {
-    let mesh: THREE.Mesh;
-    if (kind === 'bolt' || kind === 'heavybolt') {
-      const { geometry, atlas } = this.kit.merged('Adventures/arrow');
-      geometry.computeBoundingBox();
-      const b = geometry.boundingBox!;
-      const size = b.getSize(new THREE.Vector3());
-      const c = b.getCenter(new THREE.Vector3());
-      geometry.translate(-c.x, -c.y, -c.z);
-      // the arrow model points along its longest axis; turn it to +z
-      if (size.y >= size.x && size.y >= size.z) geometry.rotateX(-Math.PI / 2);
-      else if (size.x > size.z) geometry.rotateY(Math.PI / 2);
-      mesh = new THREE.Mesh(geometry, agedMaterial(this.kit.map(atlas), { saturation: 0.2, moss: 0, grime: 0.3 }));
-      mesh.scale.setScalar(kind === 'bolt' ? 1.1 : 2.2);
-    } else if (kind === 'ice') {
-      const m = new THREE.MeshStandardNodeMaterial({ color: 0x9fdcff, roughness: 0.15 });
-      m.emissiveNode = vec3(0.5, 1.7, 2.8);
-      mesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.24).scale(1, 1, 2.1), m);
-    } else {
-      const { geometry } = this.kit.merged('Medieval/projectile_catapult');
-      const m = new THREE.MeshStandardNodeMaterial({ color: 0x241a18, roughness: 0.9 });
-      const n = (mx_noise_float as any)((positionWorld as any).mul(5)).mul(0.5).add(0.5);
-      m.emissiveNode = vec3(6, 1.7, 0.2).mul(smoothstep(0.45, 0.75, n)) as any;
-      mesh = new THREE.Mesh(geometry, m);
-      mesh.scale.setScalar(kind === 'meteor' ? 6 : 3.4);
-    }
-    mesh.castShadow = kind !== 'ice';
-    return mesh;
-  }
-
-  launch(p: Projectile, muzzle: THREE.Vector3): void {
-    this.shots.set(p.id, { mesh: this.model(p.kind), from: muzzle.clone(), lastX: muzzle.x, lastY: muzzle.y, lastZ: muzzle.z, kind: p.kind, acc: 0 });
-  }
-
-  private updateShots(dt: number, live: Projectile[]): void {
-    const alive = new Set<number>();
-    for (const p of live) {
-      const s = this.shots.get(p.id);
-      if (!s) continue;
-      alive.add(p.id);
-      const k = Math.min(1, p.t / p.duration);
-      const lob = s.kind === 'rock' || s.kind === 'meteor';
-      const x = s.from.x + (p.tx - s.from.x) * k;
-      const z = s.from.z + (p.tz - s.from.z) * k;
-      const endY = lob ? 0.3 : 1.15;
-      const y = s.from.y + (endY - s.from.y) * k + (lob ? 4 * k * (1 - k) * (s.kind === 'meteor' ? 7 : 4) : 0);
-      s.mesh.position.set(x, y, z);
-      if (lob) { s.mesh.rotation.x += dt * 7; s.mesh.rotation.z += dt * 4; }
-      else if (Math.hypot(x - s.lastX, y - s.lastY, z - s.lastZ) > 1e-3) s.mesh.lookAt(2 * x - s.lastX, 2 * y - s.lastY, 2 * z - s.lastZ);
-      s.acc += dt * (lob ? 180 : 120) * this.density;
-      for (; s.acc >= 1; s.acc--) {
-        const u = Math.random();
-        const px = s.lastX + (x - s.lastX) * u;
-        const py = s.lastY + (y - s.lastY) * u;
-        const pz = s.lastZ + (z - s.lastZ) * u;
-        if (lob) this.glow.spawn({ x: px, y: py, z: pz, vx: (Math.random() - 0.5) * 0.8, vy: 0.4, vz: (Math.random() - 0.5) * 0.8, life: 0.5, size: s.kind === 'meteor' ? 1.1 : 0.7, endSize: 0.1, color: COLORS.fire, endColor: COLORS.fireEnd, alpha: 0.55 });
-        else if (s.kind === 'ice') this.glow.spawn({ x: px, y: py, z: pz, life: 0.4, size: 0.4, endSize: 0.05, color: COLORS.ice, endColor: COLORS.iceEnd, alpha: 0.6 });
-        else this.glow.spawn({ x: px, y: py, z: pz, life: 0.16, size: s.kind === 'heavybolt' ? 0.34 : 0.16, endSize: 0.02, color: COLORS.spark, alpha: 0.35 });
-      }
-      if (lob && dt > 0) this.flash(x, y, z, COLORS.fire, 48, 0.1, 11, p.id);
-      s.lastX = x; s.lastY = y; s.lastZ = z;
-    }
-    for (const [id, s] of this.shots) if (!alive.has(id)) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); this.shots.delete(id); }
   }
 
   // ---- burning ground ----------------------------------------------------
@@ -264,10 +227,8 @@ export class Fx {
     this.zones.set(zone.id, { mesh, zone, data, acc: 0, left: null });
   }
 
-  /** The game is over: nothing may hang in the air until the next one starts. */
+  /** The game is over: fires go out by themselves. */
   retire(): void {
-    for (const s of this.shots.values()) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); }
-    this.shots.clear();
     for (const z of this.zones.values()) z.left = Math.min(1, z.zone.t);
   }
 
@@ -277,15 +238,15 @@ export class Fx {
     for (const b of this.bolts) { b.t = b.life; b.mesh.visible = false; }
     this.glow.clear();
     this.smoke.clear();
-    for (const s of this.shots.values()) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); }
-    this.shots.clear();
     for (const z of this.zones.values()) { this.group.remove(z.mesh); this.zonePool.push(z.mesh); }
     this.zones.clear();
     this.shake = 0;
   }
 
-  update(dt: number, camera: THREE.Camera, projectiles: Projectile[]): void {
-    this.updateShots(dt, projectiles);
+  update(dt: number, camera: THREE.Camera): void {
+    this.eye.copy(camera.position);
+    this.beams.forEach((b, i) => { b.mesh.visible = i < this.beamCount; });
+    this.beamCount = 0;
     for (const f of this.flashes) { f.t += dt; f.light.intensity = this.flashLevel(f); }
     for (const r of this.rings) {
       if (r.t >= r.life) continue;

@@ -1,13 +1,21 @@
-import { ENEMIES, RULES, TOWERS, TOWER_KINDS, WAVES, type Branch, type EnemyKind, type TowerKind, type TowerStats } from '../sim/config';
-import type { Enemy, Game, Tower } from '../sim/game';
+import type { Channel } from '../audio';
+import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
-import { ENEMY_ICON, ICON, TOWER_ICON } from './icons';
+import {
+  DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
+} from '../sim/config';
+import type { Enemy, Game, Tower } from '../sim/game';
+import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
+import { store } from '../storage';
+import { ICON, TOWER_ICON, face } from './icons';
 
 export interface HudActions {
-  start(): void; callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch | null): void; sell(t: Tower): void; preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
-  close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(v: number): void;
+  choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode): void; resume(): void; title(): void; next(): void;
+  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch | null): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(): void;
+  preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
+  close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
 }
-export interface HudInfo { backend: string; gpu: Gpu; quality: QualityName; volume: number; muted: boolean }
+export interface HudInfo { backend: string; gpu: Gpu; quality: QualityName; volume: Record<Channel, number>; muted: boolean }
 
 const el = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string): T => {
   const e = root.querySelector<T>(sel);
@@ -15,35 +23,52 @@ const el = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string):
   return e;
 };
 const fmt = (n: number) => String(Number(n.toFixed(2)));
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+const clock = (s: number) => `${Math.floor(s / 60)} 分 ${Math.floor(s % 60)} 秒`;
+const stars = (n: number) => `<span class="stars" role="img" aria-label="${n} 顆星">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}">${ICON.life}</i>`).join('')}</span>`;
+const TARGETING: Record<Targeting, [name: string, desc: string]> = { first: ['最前', '先打最接近聖火的敵人'], strong: ['最強', '先打血量最高的敵人'], mage: ['法師優先', '先打死靈法師，沒有時打最前面的敵人'] };
+const DIFFICULTY_IDS = Object.keys(DIFFICULTIES) as Difficulty[];
 
 export class Hud {
   private readonly root: HTMLElement;
   private readonly panel: HTMLElement;
+  private readonly bossBar: HTMLElement;
+  private readonly overlay: HTMLElement;
   private panelKey = '';
   private panelAt = 0;
-  private readonly bossBar: HTMLElement;
   private toastTimer = 0;
   private readonly toasts: { title: string; text: string; icon: string; tone: string }[] = [];
   private last: Record<string, string> = {};
+  private game: Game | null = null;
+  private selected: { pad: number; tower: Tower | null } | null = null;
+  /** touch: the tower that was tapped once and is built with the next tap */
+  private armed: TowerKind | null = null;
+  // what is chosen on the title
+  private level: LevelId = 1;
+  private difficulty: Difficulty = store.get('td.difficulty') === 'hard' ? 'hard' : 'normal';
+  private mode: Mode = 'campaign';
+  private loaded = false;
 
-  constructor(host: HTMLElement, private readonly act: HudActions, private readonly info: HudInfo) {
+  constructor(host: HTMLElement, private readonly act: HudActions, private readonly info: HudInfo, private readonly progress: Progress) {
     host.innerHTML = `
     <div class="hud" hidden>
       <div class="top">
         <div class="plate stats"><span class="stat life" title="聖火生命：歸零就輸">${ICON.life}<b data-k="lives"></b></span><span class="stat gold" title="金幣">${ICON.gold}<b data-k="gold"></b></span></div>
-        <div class="plate wave"><small>波次</small><b data-k="wave"></b></div>
+        <div class="plate wave"><small data-k="place"></small><b data-k="wave"></b></div>
         <div class="plate tools">
           <button data-a="pause" title="暫停（空白鍵）">${ICON.pause}</button><button data-a="speed" class="speed" title="遊戲速度（F）"><span data-k="speed">1×</span></button>
           <button data-a="mute" title="靜音（M）">${ICON.sound}</button><button data-a="menu" title="選單（Esc）">${ICON.menu}</button>
         </div>
       </div>
-      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i><em style="left:70%"></em><em style="left:40%"></em></div></div>
+      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
       <div class="toast" role="status" hidden></div>
+      <div class="aim plate" hidden>點選要焚燒的地方<small class="fine">右鍵或 Esc 取消</small><small class="coarse">按住拖到定位再放開</small></div>
+      <button class="skill" data-a="skill"><span class="skill-ico">${ICON.pillar}</span><b class="skill-t"></b><kbd>G</kbd></button>
       <div class="next plate">
         <div class="next-list"></div>
         <button class="call" data-a="call"><span class="call-title"></span><span class="call-sub"></span></button>
       </div>
-      <div class="help">左鍵 選塔位　右鍵拖曳 旋轉　滾輪 縮放　WASD 移動</div>
+      <div class="help"><span class="fine">左鍵 選塔位　右鍵拖曳 旋轉　滾輪 縮放　WASD 移動</span><span class="coarse">點一下 選塔位　單指 旋轉　雙指 縮放</span></div>
       <div class="floaters"></div>
       <div class="panel" hidden></div>
     </div>
@@ -52,15 +77,13 @@ export class Hud {
     this.panel = el(host, '.panel');
     this.bossBar = el(host, '.boss');
     this.overlay = el(host, '.overlay');
+    el(this.root, '.skill').title = `${SKILL.name}（G）：讓聖火落在你指定的地方，每 ${SKILL.cooldown} 秒一次`;
     host.addEventListener('click', (e) => this.onClick(e));
-    this.panel.addEventListener('pointerover', (e) => this.onHover(e));
-    this.panel.addEventListener('pointerleave', () => { act.preview(null); act.previewUpgrade(null); });
+    this.panel.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') this.onHover(e); });
+    this.panel.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') { act.preview(null); act.previewUpgrade(null); this.describe(null); } });
     this.panel.addEventListener('focusin', (e) => this.onHover(e));
-    this.showIntro();
+    this.showTitle(1);
   }
-  private readonly overlay: HTMLElement;
-  private game: Game | null = null;
-  private selected: { pad: number; tower: Tower | null } | null = null;
 
   private set(key: string, value: string): void {
     if (this.last[key] === value) return;
@@ -70,21 +93,34 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q]');
-    if (!b || b.getAttribute('aria-disabled') === 'true') return;
-    // after an upgrade other buttons lie under the pointer: a double click must not buy a branch or sell the tower as well
-    const again = e.detail > 1 || performance.now() - this.panelAt < 350;
-    if (b.dataset.build && this.selected) { this.act.build(this.selected.pad, b.dataset.build as TowerKind); return; }
-    if (b.dataset.up !== undefined && this.selected?.tower) {
-      if (again) return;
-      this.act.upgrade(this.selected.tower, (b.dataset.up || null) as Branch | null);
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode]');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.build && this.selected) {
+      const kind = d.build as TowerKind;
+      if ((e as PointerEvent).pointerType === 'touch' && this.armed !== kind) { this.armed = kind; this.act.preview(kind); this.describe(kind); return; }
+      if (b.getAttribute('aria-disabled') !== 'true') this.act.build(this.selected.pad, kind);
       return;
     }
-    if (b.dataset.sell !== undefined && this.selected?.tower) { if (!again) this.act.sell(this.selected.tower); return; }
-    if (b.dataset.q) { if (b.dataset.q !== this.info.quality) this.act.quality(b.dataset.q as QualityName); return; }
-    switch (b.dataset.a) {
-      case 'start': this.act.start(); break;
+    if (b.getAttribute('aria-disabled') === 'true') return;
+    // after an upgrade other buttons lie under the pointer: a double click must not buy a branch or sell the tower as well
+    const again = e.detail > 1 || performance.now() - this.panelAt < 350;
+    const t = this.selected?.tower;
+    if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, (d.up || null) as Branch | null); return; }
+    if (d.sell !== undefined && t) { if (!again) this.act.sell(t); return; }
+    if (d.target && t) { this.act.target(t, d.target as Targeting); return; }
+    if (d.q) { if (d.q !== this.info.quality) this.act.quality(d.q as QualityName); return; }
+    if (d.level) { this.act.choose(Number(d.level) as LevelId); return; }
+    if (d.difficulty) { this.difficulty = d.difficulty as Difficulty; store.set('td.difficulty', this.difficulty); this.renderTitle(); return; }
+    if (d.mode) { this.mode = d.mode as Mode; this.renderTitle(); return; }
+    if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
+    switch (d.a) {
+      case 'start': this.act.start(this.difficulty, this.mode); break;
+      case 'continue': this.act.resume(); break;
+      case 'title': this.act.title(); break;
+      case 'next-level': this.act.next(); break;
       case 'call': this.act.callWave(); break;
+      case 'skill': this.act.skill(); break;
       case 'pause': case 'resume': case 'menu': this.act.pause(); break;
       case 'speed': this.act.speed(); break;
       case 'mute': this.act.mute(); break;
@@ -94,14 +130,16 @@ export class Hud {
   }
   private onHover(e: Event): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-build],[data-up]');
-    this.act.preview((b?.dataset.build as TowerKind | undefined) ?? null);
+    const kind = (b?.dataset.build as TowerKind | undefined) ?? null;
+    this.act.preview(kind);
+    this.describe(kind);
     const t = this.selected?.tower;
     const option = t && b?.dataset.up !== undefined ? this.game?.upgradesOf(t).find((o) => (o.branch ?? '') === b.dataset.up) : null;
     this.act.previewUpgrade(option?.stats ?? null);
   }
 
   // ---- panels ------------------------------------------------------------
-  select(sel: { pad: number; tower: Tower | null } | null): void { this.selected = sel; this.panelKey = ''; if (!sel) this.panel.hidden = true; }
+  select(sel: { pad: number; tower: Tower | null } | null): void { this.selected = sel; this.panelKey = ''; this.armed = null; if (!sel) this.panel.hidden = true; }
 
   private renderPanel(g: Game): void {
     const sel = this.selected;
@@ -118,26 +156,41 @@ export class Hud {
       const off = String(g.gold < Number(b.dataset.cost));
       if (b.getAttribute('aria-disabled') !== off) b.setAttribute('aria-disabled', off);
     }
-    if (t) { const k = el(this.panel, '.kills'); if (k.textContent !== String(t.kills)) k.textContent = String(t.kills); }
+    if (!t) return;
+    const k = el(this.panel, '.kills');
+    if (k.textContent !== String(t.kills)) k.textContent = String(t.kills);
+    for (const b of this.panel.querySelectorAll<HTMLElement>('[data-target]')) { const on = b.dataset.target === t.targeting; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   }
 
   private buildPanel(g: Game, t: Tower | null): void {
     if (!t) {
       this.panel.className = 'panel build';
-      this.panel.innerHTML = TOWER_KINDS.map((k, i) => {
+      this.panel.innerHTML = `<div class="cards">${TOWER_KINDS.map((k, i) => {
         const s = TOWERS[k].levels[0];
-        return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${i + 1}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><small>${TOWERS[k].summary}</small><span class="cost">${ICON.gold}${s.cost}</span></button>`;
-      }).join('');
+        return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${(i + 1) % 10}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
+      }).join('')}</div><div class="about"></div>`;
+      this.describe(null);
     } else {
       const s = t.stats;
       const options = g.upgradesOf(t);
       this.panel.className = `panel tower ${t.kind}`;
       this.panel.innerHTML = `<header><span class="ico">${TOWER_ICON[t.kind]}</span><div><b>${s.name}</b><small>第 ${t.level} 級　擊殺 <span class="kills"></span></small></div><button class="x" data-a="close" title="關閉">×</button></header>
         <dl>${statRows(s)}</dl>
+        ${s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
         ${options.map((o, i) => `<button class="up" data-up="${o.branch ?? ''}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}</b><small>${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
         <button class="sell" data-sell><kbd>X</kbd>拆除，取回 ${g.sellValue(t)} 金幣</button>`;
     }
     this.panel.hidden = false;
+  }
+
+  /** The line below the ten towers. */
+  private describe(kind: TowerKind | null): void {
+    const box = this.panel.querySelector('.about');
+    if (!box) return;
+    for (const c of this.panel.querySelectorAll<HTMLElement>('.card')) c.classList.toggle('armed', c.dataset.build === this.armed);
+    if (!kind) { box.innerHTML = '<span class="fine">把游標移到塔上看說明</span><span class="coarse">點一下看說明，再點一次建造</span>'; return; }
+    const { levels: [s], branches: { a, b }, summary } = TOWERS[kind];
+    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}第 3 級可選「${a.name}」或「${b.name}」。</small>`;
   }
 
   placePanel(x: number, y: number): void {
@@ -151,45 +204,44 @@ export class Hud {
     if (!side && py + h > innerHeight - 12) py = y - h - 80;
     px = Math.max(12, Math.min(innerWidth - w - 12, px));
     py = Math.max(76, Math.min(innerHeight - h - 12, py));
-    // keep the wave button free: above its box if there is room, else beside it
+    // keep the wave button and the skill free: above their boxes if there is room, else beside them
     const next = el(this.root, '.next').getBoundingClientRect();
-    if (next.width && px + w > next.left - 8 && py + h > next.top - 8) {
-      if (next.top - 8 - h >= 76) py = next.top - 8 - h;
-      else px = Math.max(12, next.left - 8 - w);
+    const skill = el(this.root, '.skill').getBoundingClientRect();
+    const box = next.width ? { left: Math.min(next.left, skill.left), top: Math.min(next.top, skill.top) } : skill;
+    if (px + w > box.left - 8 && py + h > box.top - 8) {
+      if (box.top - 8 - h >= 76) py = box.top - 8 - h;
+      else px = Math.max(12, box.left - 8 - w);
     }
     this.panel.style.transform = `translate(${Math.round(px)}px,${Math.round(py)}px)`;
   }
 
   // ---- per frame ---------------------------------------------------------
-  update(g: Game, dt: number, speed: number, boss: Enemy | null): void {
+  /** A new game, or an old one that goes on. */
+  begin(g: Game): void {
+    this.reset();
+    this.game = g;
+    el(this.bossBar, '.boss-track').querySelectorAll('em').forEach((m) => m.remove());
+  }
+
+  update(g: Game, dt: number, speed: number, boss: Enemy | null, aiming: boolean): void {
     this.game = g;
     this.set('lives', String(g.lives));
     this.set('gold', String(Math.floor(g.gold)));
-    this.set('wave', `${g.wave} / ${g.totalWaves}`);
+    this.set('place', `${g.level.name}・${g.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[g.difficulty].name}`);
+    this.set('wave', g.mode === 'endless' ? `第 ${g.wave} 波` : `${g.wave} / ${g.totalWaves}`);
     this.set('speed', `${speed}×`);
-    const next = el(this.root, '.next');
-    const more = g.wave < g.totalWaves;
-    next.hidden = !more;
-    if (more) {
-      const waveKey = `${g.wave}`;
-      if (this.last.nextWave !== waveKey) {
-        this.last.nextWave = waveKey;
-        const counts = new Map<EnemyKind, number>();
-        for (const q of WAVES[g.wave].groups) counts.set(q.kind, (counts.get(q.kind) ?? 0) + q.count);
-        el(next, '.next-list').innerHTML = [...counts].map(([k, n]) => `<span class="foe ${k}" title="${ENEMIES[k].name}：${ENEMIES[k].desc}">${ENEMY_ICON[k]}<b>${n}</b></span>`).join('');
-      }
-      const title = g.phase === 'ready' ? '開始第 1 波' : g.spawning ? `第 ${g.wave} 波進行中` : `迎戰第 ${g.wave + 1} 波`;
-      const sub = g.phase === 'ready' ? '先蓋好塔再開始' : g.spawning ? '敵人全部出現後可提早叫下一波' : g.countdown !== null ? `${Math.ceil(g.countdown)} 秒後開始，提早可得 ${g.earlyBonus} 金` : `提早開始可得 ${g.earlyBonus} 金`;
-      const off = String(!g.canCallWave);
-      if (this.last.call !== title + sub + off) {
-        this.last.call = title + sub + off;
-        el(next, '.call-title').textContent = title;
-        el(next, '.call-sub').textContent = sub;
-        el(next, '.call').setAttribute('aria-disabled', off);
-      }
-    }
+    this.updateNext(g);
+    this.updateSkill(g, aiming);
     this.bossBar.hidden = !boss;
-    if (boss) { el(this.bossBar, '.boss-name').textContent = boss.def.name; el(this.bossBar, 'i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`; }
+    if (boss) {
+      if (this.last.boss !== String(boss.id)) {
+        this.last.boss = String(boss.id);
+        el(this.bossBar, '.boss-name').textContent = boss.def.name;
+        this.bossBar.querySelectorAll('em').forEach((m) => m.remove());
+        for (const p of boss.def.boss!.phases) { const mark = document.createElement('em'); mark.style.left = `${p * 100}%`; el(this.bossBar, '.boss-track').append(mark); }
+      }
+      el(this.bossBar, 'i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    }
     this.renderPanel(g);
     this.toastTimer -= dt;
     const toast = el(this.root, '.toast');
@@ -206,16 +258,55 @@ export class Hud {
     }
   }
 
-  toast(title: string, text: string, icon = ICON.life, tone = ''): void { if (this.toasts.length > 1) this.toasts.shift(); // old news goes first
-    this.toasts.push({ title, text, icon, tone }); }
-  /** Forgets the news of the previous game. */
+  private updateNext(g: Game): void {
+    const next = el(this.root, '.next');
+    const wave = g.nextWave;
+    next.hidden = !wave;
+    if (!wave) return;
+    if (this.last.nextWave !== String(g.wave)) {
+      this.last.nextWave = String(g.wave);
+      const counts = new Map<EnemyId, number>();
+      for (const q of wave.groups) counts.set(q.enemy, (counts.get(q.enemy) ?? 0) + q.count);
+      el(next, '.next-list').innerHTML = [...counts].map(([id, n]) => `<span class="foe" title="${ENEMIES[id].name}：${ENEMIES[id].desc}">${face(id)}<b>${n}</b></span>`).join('');
+    }
+    const title = g.phase === 'ready' ? '開始第 1 波' : g.spawning ? `第 ${g.wave} 波進行中` : `迎戰第 ${g.wave + 1} 波`;
+    const sub = g.phase === 'ready' ? '先蓋好塔再開始' : g.spawning ? '敵人全部出現後可提早叫下一波' : g.countdown !== null ? `${Math.ceil(g.countdown)} 秒後開始，提早可得 ${g.earlyBonus} 金` : `提早開始可得 ${g.earlyBonus} 金`;
+    const off = String(!g.canCallWave);
+    if (this.last.call === title + sub + off) return;
+    this.last.call = title + sub + off;
+    el(next, '.call-title').textContent = title;
+    el(next, '.call-sub').textContent = sub;
+    el(next, '.call').setAttribute('aria-disabled', off);
+  }
+
+  private updateSkill(g: Game, aiming: boolean): void {
+    const wait = Math.ceil(g.skillT);
+    const state = `${wait}/${aiming}/${g.canUseSkill}`;
+    if (this.last.skill === state) return;
+    this.last.skill = state;
+    const b = el(this.root, '.skill');
+    b.style.setProperty('--left', String(wait / SKILL.cooldown));
+    b.setAttribute('aria-disabled', String(!g.canUseSkill));
+    b.setAttribute('aria-label', wait ? `${SKILL.name}，還要 ${wait} 秒` : SKILL.name);
+    b.classList.toggle('aiming', aiming);
+    el(b, '.skill-t').textContent = wait ? String(wait) : '';
+    el(this.root, '.aim').hidden = !aiming;
+  }
+
+  toast(title: string, text: string, icon = ICON.life, tone = ''): void {
+    if (this.toasts.length > 1) this.toasts.shift(); // old news goes first
+    this.toasts.push({ title, text, icon, tone });
+  }
+  /** Forgets everything about the previous game. */
   reset(): void {
     this.toasts.length = 0;
     this.toastTimer = 0;
+    for (const k of ['nextWave', 'call', 'skill', 'boss']) delete this.last[k];
     el(this.root, '.toast').hidden = true;
+    el(this.root, '.aim').hidden = true;
     el(this.root, '.floaters').replaceChildren();
   }
-  announceEnemy(kind: EnemyKind): void { this.toast(ENEMIES[kind].name, ENEMIES[kind].desc, ENEMY_ICON[kind], 'foe'); }
+  announceEnemy(id: EnemyId): void { this.toast(ENEMIES[id].name, ENEMIES[id].desc, face(id), 'foe'); }
 
   float(text: string, x: number, y: number, cls: string): void {
     const box = el(this.root, '.floaters');
@@ -242,53 +333,128 @@ export class Hud {
   /** The controls behind an open sheet cannot be reached, not even with the Tab key. */
   private openOverlay(): void { this.overlay.hidden = false; this.root.inert = true; el(this.overlay, '.go').focus(); }
 
-  loading(text: string): void { const e = this.overlay.querySelector('.go'); if (e) e.textContent = text; }
-
-  private showIntro(): void {
+  // ---- title: which map, how hard ----------------------------------------
+  showTitle(level: LevelId): void {
+    this.level = level;
+    this.loaded = false;
+    this.root.hidden = true;
+    this.overlay.hidden = false;
     this.overlay.className = 'overlay intro';
-    this.overlay.innerHTML = `<div class="sheet"><h1>殘燭墓園</h1><p class="lead">月夜裡，亡者從墓穴爬出，要撲滅最後一座聖火。<br>在道路兩旁築塔，撐過 10 波，擊敗死靈騎士。</p>
-      <button class="go" data-a="start" aria-disabled="true">載入中…</button>
+    this.overlay.innerHTML = `<div class="sheet"><h1>殘燭墓園</h1><p class="lead">亡者要撲滅最後的聖火。在道路兩旁築塔，守住它。</p>
+      <div class="resume-box"></div><div class="levels"></div><div class="options"></div>
+      <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
-      <ul class="keys"><li><kbd>左鍵</kbd>選塔位、蓋塔、升級</li><li><kbd>右鍵拖曳</kbd>旋轉視角</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動視角</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>叫下一波</li></ul></div>`;
+      <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd>聖火爆發</li></ul>
+      <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div>`;
+    this.renderTitle();
     if (!this.info.gpu.integrated) return;
     const note = el(this.overlay, '.gpu-note');
     note.textContent = `瀏覽器目前使用內建顯示卡（${this.info.gpu.name}）${this.info.quality === 'low' ? '，畫質為「低」' : ''}。電腦若有獨立顯示卡：到 Windows「設定 → 系統 → 顯示器 → 圖形」把 Chrome 設為「高效能」，再重新開啟 Chrome。`;
     note.hidden = false;
   }
-  ready(): void { const b = el(this.overlay, '.go'); b.textContent = '點燃聖火'; b.setAttribute('aria-disabled', 'false'); b.focus(); }
+  choose(level: LevelId): void { this.level = level; this.renderTitle(); }
 
-  showPause(): void {
+  private renderTitle(): void {
+    const { progress: p, level } = this;
+    if (!p.endlessUnlocked(level)) this.mode = 'campaign';
+    const saved = unfinished.peek();
+    const focus = document.activeElement instanceof HTMLElement && this.overlay.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+    el(this.overlay, '.resume-box').innerHTML = saved ? `<button class="go continue" data-a="continue" aria-disabled="${!this.loaded}">繼續上次的戰鬥<small>${LEVELS[saved.level].name}・${saved.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[saved.difficulty].name}</small></button>` : '';
+    el(this.overlay, '.replace').hidden = !saved;
+    el(this.overlay, '.levels').innerHTML = LEVEL_IDS.map((id) => {
+      const open = p.unlocked(id);
+      const on = id === level;
+      const marks = DIFFICULTY_IDS.map((d) => { const b = p.best(id, d); return b ? `<span class="mark" title="${DIFFICULTIES[d].name}最佳：剩 ${b.lives} 點生命，${clock(b.time)}">${DIFFICULTIES[d].name}${stars(b.stars)}</span>` : ''; }).join('');
+      return `<button class="level${on ? ' on' : ''}" data-level="${id}" aria-pressed="${on}" aria-disabled="${!open}"><span class="no">${open ? id : ICON.lock}</span><span class="what"><b>${LEVELS[id].name}</b><small>${open ? (on ? LEVELS[id].hint : `魔王：${ENEMIES[LEVELS[id].boss].name}`) : `先通過第 ${id - 1} 關`}</small></span><span class="marks">${marks}</span></button>`;
+    }).join('');
+    const seg = <T extends string>(kind: string, list: [T, string, boolean?][], now: T) => `<div class="seg">${list.map(([v, name, off]) => `<button data-${kind}="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}" aria-disabled="${!!off}">${name}</button>`).join('')}</div>`;
+    const endless = p.endless(level, this.difficulty);
+    el(this.overlay, '.options').innerHTML = `${seg('difficulty', DIFFICULTY_IDS.map((d) => [d, DIFFICULTIES[d].name]), this.difficulty)}${seg('mode', [['campaign', '十波'], ['endless', '無盡', !p.endlessUnlocked(level)]], this.mode)}
+      <p class="note">${DIFFICULTIES[this.difficulty].desc}${this.mode === 'endless' ? `敵人會一直來，看你能守幾波。${endless ? `最佳紀錄：${endless.waves} 波。` : ''}` : p.endlessUnlocked(level) ? '' : '通過這一關後開啟無盡模式。'}</p>`;
+    // the buttons are new ones: keep the keyboard where it was
+    for (const k of ['level', 'difficulty', 'mode']) if (focus?.[k]) this.overlay.querySelector<HTMLElement>(`[data-${k}="${focus[k]}"]`)?.focus();
+  }
+
+  loading(text: string): void {
+    this.loaded = false;
+    const b = this.overlay.querySelector<HTMLElement>('.go[data-a="start"]');
+    if (!b) return;
+    b.textContent = text;
+    b.setAttribute('aria-disabled', 'true');
+    this.overlay.querySelector('.continue')?.setAttribute('aria-disabled', 'true');
+  }
+  ready(): void {
+    this.loaded = true;
+    const b = this.overlay.querySelector<HTMLElement>('.go[data-a="start"]');
+    if (!b) return;
+    b.textContent = '點燃聖火';
+    b.setAttribute('aria-disabled', 'false');
+    const more = this.overlay.querySelector<HTMLElement>('.continue');
+    more?.setAttribute('aria-disabled', 'false');
+    if (document.activeElement === document.body) (more ?? b).focus();
+  }
+  lostSave(): void {
+    this.renderTitle();
+    this.ready();
+    el(this.overlay, '.resume-box').innerHTML = '<p class="note">上次的進度無法讀取，請重新開始。</p>';
+  }
+
+  // ---- pause and end -----------------------------------------------------
+  showPause(title = '暫停'): void {
     const q = (k: QualityName, n: string) => `<button data-q="${k}" class="${this.info.quality === k ? 'on' : ''}">${n}</button>`;
+    const slider = (c: Channel, n: string) => `<div class="row"><span>${n}</span><input type="range" min="0" max="100" value="${Math.round(this.info.volume[c] * 100)}" data-channel="${c}" aria-label="${n}"></div>`;
     this.overlay.className = 'overlay';
-    this.overlay.innerHTML = `<div class="sheet small"><h2>暫停</h2><button class="go" data-a="resume">繼續</button>
-      <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">切換畫質會重新載入，這一局會重來。</p>
-      <div class="row"><span>音量</span><input type="range" min="0" max="100" value="${Math.round(this.info.volume * 100)}" aria-label="音量"></div>
-      <button class="ghost" data-a="restart">重新開始這一局</button><p class="note">顯示卡：<span class="gpu"></span>（${this.info.backend}）</p></div>`;
-    el<HTMLInputElement>(this.overlay, 'input').addEventListener('input', (e) => { this.info.volume = Number((e.target as HTMLInputElement).value) / 100; this.act.volume(this.info.volume); });
+    this.overlay.innerHTML = `<div class="sheet small"><h2>${title}</h2><button class="go" data-a="resume">繼續</button>
+      <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">切換畫質會重新載入，然後接著玩這一局。</p>
+      ${slider('music', '音樂')}${slider('sfx', '音效')}
+      <button class="ghost" data-a="restart" data-sure="再按一次，這一局就重新開始">重新開始這一局</button><button class="ghost" data-a="title">回到選關（保留進度）</button><p class="note">顯示卡：<span class="gpu"></span>（${this.info.backend}）</p></div>`;
+    for (const input of this.overlay.querySelectorAll('input')) {
+      input.addEventListener('input', () => { const c = input.dataset.channel as Channel; this.info.volume[c] = Number(input.value) / 100; this.act.volume(c, this.info.volume[c]); });
+    }
     el(this.overlay, '.gpu').textContent = this.info.gpu.name || '不明';
     this.openOverlay();
   }
 
-  showEnd(g: Game): void {
+  /** first: this map had not been beaten before */
+  showEnd(g: Game, result: { record: boolean; unlocked: LevelId | null; stored: boolean }, first: boolean): void {
     const won = g.phase === 'won';
-    const stars = !won ? 0 : g.lives >= RULES.lives * 0.9 ? 3 : g.lives >= RULES.lives * 0.5 ? 2 : 1;
-    const m = Math.floor(g.time / 60);
+    const endless = g.mode === 'endless';
+    const news = [
+      result.record && !first ? '新紀錄！' : '',
+      result.unlocked ? `已開啟第 ${result.unlocked} 關「${LEVELS[result.unlocked].name}」` : '',
+      won && first ? '已開啟這一關的無盡模式' : '',
+      result.stored ? '' : '瀏覽器不允許儲存，這次的成績不會留下。',
+    ].filter(Boolean);
+    const best = endless ? this.progress.endless(g.level.id, g.difficulty) : null;
+    const next = won && g.level.id < LEVEL_IDS.length;
     this.overlay.className = `overlay end ${won ? 'won' : 'lost'}`;
-    this.overlay.innerHTML = `<div class="sheet small"><h2>${won ? '聖火長明' : '聖火熄滅'}</h2>${won ? `<div class="stars" aria-label="${stars} 顆星">${[1, 2, 3].map((i) => `<i class="${i <= stars ? 'on' : ''}">${ICON.life}</i>`).join('')}</div>` : `<p class="lead">亡者在第 ${g.wave} 波吞沒了墓園。</p>`}
-      <dl><dt>剩餘生命</dt><dd>${g.lives} / ${RULES.lives}</dd><dt>擊殺</dt><dd>${g.kills}</dd><dt>時間</dt><dd>${m} 分 ${Math.floor(g.time % 60)} 秒</dd></dl><button class="go" data-a="restart">再來一局</button></div>`;
+    this.overlay.innerHTML = `<div class="sheet small"><h2>${won ? (g.level.id === LEVEL_IDS.length ? '黎明到來' : '聖火長明') : '聖火熄滅'}</h2>
+      ${won ? stars(starsOf(g)) : `<p class="lead">${endless ? `你守住了 ${g.survived} 波。${best && !result.record ? `最佳紀錄是 ${best.waves} 波。` : ''}` : `亡者在第 ${g.wave} 波吞沒了${g.level.name}。`}</p>`}
+      ${news.map((n) => `<p class="news">${n}</p>`).join('')}
+      <dl>${endless ? '' : `<dt>剩餘生命</dt><dd>${g.lives} / ${g.maxLives}</dd>`}<dt>擊殺</dt><dd>${g.kills}</dd><dt>時間</dt><dd>${clock(g.time)}</dd></dl>
+      ${next ? `<button class="go" data-a="next-level">前往第 ${g.level.id + 1} 關</button><button class="ghost" data-a="restart">再玩一次這一關</button>` : '<button class="go" data-a="restart">再來一局</button>'}<button class="ghost" data-a="title">選擇關卡</button></div>`;
     this.openOverlay();
   }
 }
 
 function statRows(s: TowerStats): string {
-  const rows: [string, string][] = [
-    ['傷害', `${fmt(s.damage)} ${s.type === 'magic' ? '魔法' : '物理'}`], ['間隔', `${fmt(s.cooldown)} 秒`], ['射程', fmt(s.range)],
-  ];
+  const kind = s.type === 'magic' ? '魔法' : '物理';
+  const rows: [string, string][] = s.attack === 'beam'
+    ? [['每秒傷害', `${fmt(s.damage)} 升到 ${fmt(s.damage * s.rampMax!)} ${kind}`], ['升到最高', `${fmt(s.rampTime!)} 秒`], ['射程', fmt(s.range)]]
+    : [['傷害', `${fmt(s.damage)}${s.volley ? ` × ${s.volley}` : ''} ${kind}`], ['間隔', `${fmt(s.cooldown)} 秒`], ['射程', fmt(s.range)]];
+  if (s.beams) rows.push(['光束', `${s.beams} 道`]);
+  if (s.accuracy) rows.push(['命中率', pct(s.accuracy)]);
   if (s.chain) rows.push(['連鎖', `${s.chain} 個敵人，每跳 −${Math.round((1 - s.chainFalloff!) * 100)}%`]);
-  if (s.splash) rows.push(['爆炸範圍', fmt(s.splash)]);
-  if (s.pierce) rows.push(['無視護甲', `${s.pierce * 100}%`]);
-  if (s.slow) rows.push(['減速', `${Math.round(s.slow * 100)}%`]);
+  if (s.splash) rows.push([s.poisonDps ? '毒霧範圍' : '爆炸範圍', fmt(s.splash)]);
+  if (s.attack === 'line') rows.push(['貫穿', s.returns ? '整條線，去程與回程各一次' : '整條線上的敵人']);
+  if (s.frenzy) rows.push(['越丟越快', `最多 ${fmt(1 + s.frenzy)} 倍`]);
+  if (s.pierce) rows.push(['無視護甲', pct(s.pierce)]);
+  if (s.knockback) rows.push(['擊退', fmt(s.knockback)]);
+  if (s.slow) rows.push(['減速', pct(s.slow)]);
   if (s.burnDps) rows.push(['燃燒', `每秒 ${s.burnDps}`]);
+  if (s.poisonDps) rows.push(['中毒', `每層每秒 ${fmt(s.poisonDps)}，最多 ${s.poisonStacks} 層`]);
+  if (s.plague) rows.push(['傳染範圍', fmt(s.plague)]);
+  if (s.acid) rows.push(['降低護甲', pct(s.acid)]);
   if (s.stun) rows.push(['擊暈', `${s.stun} 秒`]);
   if (s.freezeEvery) rows.push(['冰凍', `每 ${s.freezeEvery} 發 ${s.freezeTime} 秒`]);
   return rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');

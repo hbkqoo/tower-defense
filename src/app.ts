@@ -1,101 +1,282 @@
 import * as THREE from 'three/webgpu';
 import { GameAudio } from './audio';
+import { Progress, unfinished } from './progress';
 import { CameraRig } from './render/camera';
 import type { CharacterFactory } from './render/characters';
-import { EnemyViews, HEIGHT } from './render/enemies';
+import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
+import { ENEMY_LOOKS } from './render/looks/enemies';
 import type { Gpu, Quality, QualityName } from './render/quality';
+import { ShotViews } from './render/shots';
+import type { Show } from './render/show';
 import type { Stage } from './render/stage';
-import { TowerViews } from './render/towers';
+import { TOWER_LOOKS } from './render/towers';
+import { TowerViews } from './render/towers/views';
+import { Workshop } from './render/towers/workshop';
 import type { World } from './render/world';
-import { TOWERS, TOWER_KINDS, type Branch, type EnemyKind, type TowerKind } from './sim/config';
+import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
 import { Game, type GameEvent, type Tower } from './sim/game';
-import { ALTAR, PADS } from './sim/level';
+import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
 import { Hud } from './ui/hud';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const SPEEDS = [1, 2, 3];
+/** Seconds between two automatic saves. */
+const SAVE_EVERY = 10;
+const RESUME = 'td.resume';
+
+/** Which enemies the first n waves of a map bring, and how many of each at once at most. */
+function cast(level: Level, mode: Mode, waves: number): Map<EnemyId, number> {
+  const most = new Map<EnemyId, number>();
+  const add = (id: EnemyId, n: number) => most.set(id, Math.max(most.get(id) ?? 0, Math.min(14, n)));
+  for (let i = 0; i < waves; i++) {
+    const w = waveOf(level, i, mode);
+    if (!w) break;
+    for (const g of w.groups) {
+      add(g.enemy, Math.ceil(g.count * 0.7));
+      for (const id of ENEMIES[g.enemy].boss?.summon ?? []) add(id, 6);
+    }
+  }
+  return most;
+}
 
 /** Owns the running game and translates simulation events into pictures and sound. */
 export class App {
-  game = new Game(Date.now() >>> 0);
+  game = new Game();
+  readonly progress = new Progress();
   readonly fx: Fx;
+  readonly shots: ShotViews;
   readonly towers: TowerViews;
   readonly enemies: EnemyViews;
   readonly camera: CameraRig;
   readonly audio = new GameAudio();
   readonly hud: Hud;
+  /** Resolves after the next frame has been drawn; set by whoever runs the loop. */
+  nextFrame: () => Promise<void> = () => Promise.resolve();
   speed = 1;
   paused = false;
+  /** false while the title is shown */
   started = false;
+  private readonly show: Show;
   private selected = -1;
   private hover = -1;
   private wantKind: TowerKind | null = null;
   private upgradeRange: number | null = null;
+  /** choosing where the sacred fire comes down */
+  private aiming = false;
+  private readonly pillars: { x: number; z: number; t: number }[] = [];
   private blood = 0;
   private bloodTarget = 0;
   private danger = 0;
   private endDelay = -1;
-  private readonly seen = new Set<EnemyKind>(['minion']);
+  private result: (ReturnType<Progress['finish']> & { first: boolean }) | null = null;
+  private saveIn = SAVE_EVERY;
+  private readonly seen = new Set<EnemyId>();
   private readonly pointer = new THREE.Vector2(-1, -1);
+  private touch = false;
   private downAt = { x: 0, y: 0 };
+  private opening = 0;
 
   constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName, gpu: Gpu) {
-    this.fx = new Fx(kit, quality);
-    this.towers = new TowerViews(kit, this.fx);
+    this.fx = new Fx(quality);
+    this.show = { fx: this.fx, play: (name, x, gain) => this.audio.play(name, x, gain), enemyAt: (id) => this.enemies.position(id) };
+    const workshop = new Workshop(kit);
+    this.shots = new ShotViews(workshop, quality.particles);
+    this.towers = new TowerViews(workshop, factory, this.show);
     this.enemies = new EnemyViews(factory);
-    stage.scene.add(this.fx.group, this.towers.group, this.enemies.group);
+    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
-      start: () => this.start(), callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t),
+      choose: (level) => void this.open(level), start: (difficulty, mode) => this.start(difficulty, mode), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
+      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: () => this.aim(!this.aiming),
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
-      quality: (q) => { const u = new URL(location.href); if (store.set('td.quality', q)) u.searchParams.delete('q'); else u.searchParams.set('q', q); location.href = u.href; }, volume: (v) => this.audio.setVolume(v),
-    }, { backend: stage.backendName, gpu, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted });
+      quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
+    }, { backend: stage.backendName, gpu, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted }, this.progress);
     this.hud.setMuted(this.audio.muted);
-    canvas.addEventListener('pointermove', (e) => { this.pointer.set(e.clientX, e.clientY); });
-    canvas.addEventListener('pointerleave', () => { this.pointer.set(-1, -1); });
-    canvas.addEventListener('pointerdown', (e) => { this.downAt = { x: e.clientX, y: e.clientY }; });
-    canvas.addEventListener('click', (e) => { if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) < 6) { this.pointer.set(e.clientX, e.clientY); this.clickBoard(); } });
+    const at = (e: PointerEvent) => { this.pointer.set(e.clientX, e.clientY); this.touch = e.pointerType === 'touch'; };
+    canvas.addEventListener('pointermove', at);
+    canvas.addEventListener('pointerleave', () => { if (!this.touch) this.pointer.set(-1, -1); });
+    canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY }; if (e.button === 2 && this.aiming) this.aim(false); });
+    // aiming by touch: the finger drags the circle around and lets go where the fire is to come down
+    canvas.addEventListener('pointerup', (e) => { if (this.touch && this.aiming && e.isPrimary) { at(e); this.strike(); } });
+    canvas.addEventListener('click', (e) => {
+      if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > (this.touch ? 14 : 6) || this.camera.gesture) return;
+      this.pointer.set(e.clientX, e.clientY);
+      this.clickBoard();
+    });
     window.addEventListener('keydown', (e) => this.onKey(e));
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.started && !this.paused && this.endDelay < 0 && !this.hud.overlayOpen) this.togglePause(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      this.keep();
+      if (this.started && !this.paused && this.endDelay < 0 && !this.hud.overlayOpen) this.togglePause();
+    });
+    window.addEventListener('pagehide', () => this.keep());
   }
 
-  /** Draws one of everything below the ground for a few frames: shaders and buffers are then ready before the first wave. */
-  async prewarm(nextFrame: () => Promise<void>): Promise<void> {
-    this.enemies.prewarm({ minion: 14, rogue: 10, warrior: 6, mage: 3, wraith: 8, boss: 1 });
+  // ---- loading -----------------------------------------------------------
+  /** First map, first drawing of everything. Afterwards the title can be used. */
+  async boot(): Promise<void> {
+    const saved = unfinished.peek();
+    this.again = store.get(RESUME) === '1' && !!saved;
+    store.remove(RESUME);
+    const last = Number(store.get('td.level')) as LevelId;
+    const level = this.again ? saved!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
+    this.hud.choose(level);
+    await this.bring(level);
+    await this.warm([...this.fx.samples(), ...this.shots.samples(), ...this.towers.samples(), ...this.enemies.samples(cast(LEVELS[level], 'campaign', 10).keys())]);
+  }
+  private again = false;
+  /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
+  async ready(): Promise<void> { if (this.again) await this.resume(); else this.hud.ready(); }
+
+  /** Puts another map on the stage. */
+  private async bring(id: LevelId): Promise<boolean> {
+    if (!(await this.world.load(id))) return false;
+    this.stage.setPalette(this.world.scenery.palette);
+    this.blood = this.bloodTarget = 0;
+    this.towers.setPads(this.world.level.pads);
+    this.game = new Game({ level: id });
+    this.enemies.prewarm(cast(this.world.level, 'campaign', 10));
+    return true;
+  }
+
+  /** Chosen on the title. */
+  async open(id: LevelId): Promise<void> {
+    if (this.started || !this.progress.unlocked(id)) return;
+    const turn = ++this.opening;
+    this.hud.choose(id);
+    store.set('td.level', String(id));
+    if (this.world.level.id === id && this.game.level.id === id) { this.hud.ready(); return; }
+    this.hud.loading('載入中…');
+    await this.nextFrame();
+    try {
+      if (!(await this.bring(id)) || turn !== this.opening) return;
+      await this.warm(this.enemies.samples(cast(LEVELS[id], 'campaign', 10).keys()));
+    } catch (e) {
+      console.error(e);
+      if (turn === this.opening) this.hud.loading('這張地圖載入失敗，請再選一次');
+      return;
+    }
+    if (turn === this.opening) this.hud.ready();
+  }
+
+  /** Draws everything once below the ground for a few frames: shaders and buffers are then ready before they are needed. */
+  private async warm(samples: THREE.Object3D[]): Promise<void> {
     const warm = new THREE.Group();
     warm.position.y = -40;
     this.stage.scene.add(warm);
     const culled: THREE.Object3D[] = [];
-    const samples = [...this.fx.samples(), ...this.enemies.samples(), ...this.towers.samples()];
-    await nextFrame();
+    await this.nextFrame();
     for (let i = 0; i < samples.length; i += 5) { // a few at a time, so that slow (WebGL) compilers can show progress
       this.hud.loading(`載入中 ${Math.round((i / samples.length) * 100)}%`);
       for (const s of samples.slice(i, i + 5)) {
         s.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
         warm.add(s);
       }
-      await nextFrame();
+      await this.nextFrame();
     }
-    await nextFrame();
+    await this.nextFrame();
     warm.removeFromParent();
     for (const o of [...warm.children]) o.removeFromParent();
     for (const o of culled) o.frustumCulled = true;
     this.fx.clear();
   }
 
-  // ---- commands ----------------------------------------------------------
-  start(): void {
+  // ---- beginning and ending ----------------------------------------------
+  start(difficulty: Difficulty = 'normal', mode: Mode = 'campaign'): void {
     if (this.started) return;
-    this.started = true;
-    this.hud.hideOverlay();
-    void this.audio.start('horn');
+    this.begin(new Game({ level: this.world.level.id, difficulty, mode, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
   }
+
+  private begin(game: Game): void {
+    this.clearBoard();
+    this.game = game;
+    this.started = true;
+    if (game.mode === 'endless') this.enemies.prewarm(cast(game.level, 'endless', 20));
+    this.hud.begin(game);
+    this.hud.hideOverlay();
+    this.audio.suspend(false);
+    if (navigator.userActivation?.hasBeenActive ?? true) void this.audio.start('horn'); // else with the click that ends the pause
+    const boss = game.enemies.some((e) => e.def.kind === 'boss');
+    this.audio.loop('boss', boss ? 1 : 0);
+    this.audio.loop('music', boss ? 0 : 1);
+    this.bloodTarget = boss ? 1 : 0;
+  }
+
+  /** Goes on with the game that was left. */
+  async resume(): Promise<void> {
+    const saved = unfinished.peek();
+    if (this.started || !saved) return;
+    this.hud.loading('載入上次的進度…');
+    if (this.world.level.id !== saved.level) { await this.open(saved.level); this.hud.loading('載入上次的進度…'); }
+    await this.nextFrame();
+    const game = unfinished.load();
+    if (!game) { unfinished.drop(); this.hud.lostSave(); return; }
+    this.begin(game);
+    for (const t of game.towers) this.towers.place(t, 'quiet');
+    for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); }
+    for (const z of game.zones) this.fx.addZone(z);
+    for (const p of game.projectiles) { const v = this.towers.view(p.tower); if (v) this.shots.resume(v, p); }
+    this.paused = true;
+    this.hud.showPause('歡迎回來');
+  }
+
+  restart(): void {
+    const { difficulty, mode, level } = this.game;
+    unfinished.drop();
+    this.begin(new Game({ level: level.id, difficulty, mode, seed: Date.now() >>> 0 }));
+  }
+
+  /** Back to the choice of maps; an unfinished game can be taken up again from there. */
+  toTitle(): void {
+    if (!this.started) return;
+    this.keep();
+    const { id } = this.game.level;
+    this.clearBoard();
+    this.game = new Game({ level: id });
+    this.started = false;
+    this.audio.suspend(false);
+    this.audio.loop('boss', 0);
+    this.audio.loop('music', 1);
+    this.hud.showTitle(id);
+    this.hud.ready();
+  }
+
+  private async nextLevel(): Promise<void> {
+    const id = (this.game.level.id + 1) as LevelId;
+    if (!LEVELS[id]) return;
+    this.toTitle();
+    await this.open(id);
+  }
+
+  private clearBoard(): void {
+    this.enemies.clear();
+    this.shots.clear();
+    this.towers.clear();
+    this.fx.clear();
+    this.hud.reset();
+    this.seen.clear();
+    this.pillars.length = 0;
+    this.select(-1);
+    Object.assign(this, { paused: false, aiming: false, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1, saveIn: SAVE_EVERY });
+    this.camera.reset();
+  }
+
+  /** Stores the running game, so that it can go on after the page was closed. */
+  private keep(): void { if (this.started && !this.over) unfinished.keep(this.game); }
+
+  private changeQuality(q: QualityName): void {
+    const u = new URL(location.href);
+    if (store.set('td.quality', q)) u.searchParams.delete('q'); else u.searchParams.set('q', q);
+    if (this.started && !this.over && unfinished.keep(this.game)) store.set(RESUME, '1');
+    location.href = u.href;
+  }
+
+  // ---- commands ----------------------------------------------------------
   callWave(): void { if (this.started && !this.paused && this.game.callWave()) this.flush(); }
   build(pad: number, kind: TowerKind): void {
     if (this.paused) return;
@@ -105,28 +286,14 @@ export class App {
   }
   upgrade(t: Tower, b: Branch | null): void { if (!this.paused && this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
   sell(t: Tower): void { if (!this.paused && this.game.sell(t)) { this.flush(); this.select(-1); } }
+  setTargeting(t: Tower, m: Targeting): void { if (!this.paused && this.game.setTargeting(t, m)) this.audio.play('click'); }
   cycleSpeed(): void { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; }
   togglePause(): void {
     if (!this.started || this.over) return;
     this.paused = !this.paused;
+    this.aim(false);
     this.audio.suspend(this.paused);
-    if (this.paused) this.hud.showPause(); else this.hud.hideOverlay();
-  }
-  restart(): void {
-    this.game = new Game(Date.now() >>> 0);
-    this.enemies.clear();
-    this.towers.clear();
-    this.fx.clear();
-    this.hud.reset();
-    this.seen.clear();
-    this.seen.add('minion');
-    this.select(-1);
-    Object.assign(this, { paused: false, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1 });
-    this.audio.suspend(false);
-    this.audio.loop('boss', 0);
-    this.audio.loop('music', 1);
-    this.camera.reset();
-    this.hud.hideOverlay();
+    if (this.paused) { this.keep(); this.hud.showPause(); } else { void this.audio.start('horn'); this.hud.hideOverlay(); }
   }
   private get over(): boolean { return this.game.phase === 'won' || this.game.phase === 'lost'; }
 
@@ -135,26 +302,55 @@ export class App {
     this.wantKind = null;
     this.upgradeRange = null;
     this.hud.select(pad < 0 ? null : { pad, tower: this.game.towerAt(pad) ?? null });
-    if (pad >= 0) this.audio.play('click');
+    if (pad >= 0) { this.aim(false); this.audio.play('click'); }
+  }
+
+  /** 聖火爆發: first the player says where. */
+  aim(on: boolean): void {
+    on &&= this.started && !this.paused && this.game.canUseSkill;
+    if (on === this.aiming) return;
+    this.aiming = on;
+    if (on) { this.select(-1); this.audio.play('click'); }
+    this.camera.locked = on; // the finger moves the circle now, not the camera
+  }
+  private strike(): void {
+    const p = this.ground();
+    const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+    if (p && this.game.useSkill(c(p.x, BOUNDS.x), c(p.z, BOUNDS.z))) this.flush();
+    this.aim(false);
   }
 
   // ---- input -------------------------------------------------------------
-  private pick(): number {
-    if (this.pointer.x < 0) return -1;
+  private ray(): THREE.Ray | null {
+    if (this.pointer.x < 0) return null;
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((this.pointer.x / innerWidth) * 2 - 1, 1 - (this.pointer.y / innerHeight) * 2), this.stage.camera);
-    const { origin: o, direction: d } = ray.ray;
+    return ray.ray;
+  }
+  /** Where on the ground the pointer is. */
+  private ground(): { x: number; z: number } | null {
+    const r = this.ray();
+    if (!r || r.direction.y >= -0.01) return null;
+    const t = -r.origin.y / r.direction.y;
+    return { x: r.origin.x + r.direction.x * t, z: r.origin.z + r.direction.z * t };
+  }
+  private pick(): number {
+    const r = this.ray();
+    if (!r) return -1;
+    const { origin: o, direction: d } = r;
+    const { pads } = this.game.level;
     for (let y = 5; y >= 0; y -= 0.25) {
       const t = (y - o.y) / d.y;
       const x = o.x + d.x * t;
       const z = o.z + d.z * t;
-      const i = PADS.findIndex((p, n) => Math.hypot(p.x - x, p.z - z) < (y > 0.5 ? (this.game.towerAt(n) ? 1.05 : 0) : 1.75));
+      const i = pads.findIndex((p, n) => Math.hypot(p.x - x, p.z - z) < (y > 0.5 ? (this.game.towerAt(n) ? 1.05 : 0) : 1.75));
       if (i >= 0) return i;
     }
     return -1;
   }
   private clickBoard(): void {
     if (!this.started || this.paused || this.over) return;
+    if (this.aiming) { if (!this.touch) this.strike(); return; }
     const p = this.pick();
     this.select(p === this.selected ? -1 : p);
   }
@@ -163,19 +359,19 @@ export class App {
     if (e.code === 'Space') e.preventDefault(); // also for repeats: a held key must not press the button that has the focus
     if (e.repeat) return;
     if (e.code === 'Space') { this.togglePause(); return; }
-    if (e.code === 'Escape') { if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
+    if (e.code === 'Escape') { if (this.aiming) this.aim(false); else if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
     if (e.code === 'KeyM') { this.hud.setMuted(this.audio.toggleMute()); return; }
     if (this.paused || this.over) return;
     if (e.code === 'KeyF') this.cycleSpeed();
     if (e.code === 'KeyN') this.callWave();
     if (e.code === 'KeyR') this.camera.reset();
+    if (e.code === 'KeyG') this.aim(!this.aiming);
     const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
     if (e.code === 'KeyX' && tower) this.sell(tower);
-    const n = /^(?:Digit|Numpad)([1-4])$/.exec(e.code);
+    const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (!n || this.selected < 0) return;
-    const i = Number(n[1]) - 1;
-    if (!tower) this.build(this.selected, TOWER_KINDS[i]);
-    else { const o = this.game.upgradesOf(tower)[i]; if (o) this.upgrade(tower, o.branch); }
+    const i = (Number(n[1]) + 9) % 10; // 1..9, then 0 for the tenth
+    if (!tower) { if (TOWER_KINDS[i]) this.build(this.selected, TOWER_KINDS[i]); } else { const o = this.game.upgradesOf(tower)[i]; if (o) this.upgrade(tower, o.branch); }
   }
 
   // ---- events ------------------------------------------------------------
@@ -191,26 +387,34 @@ export class App {
   }
 
   private handle(e: GameEvent): void {
-    const { fx, audio } = this;
+    const { fx, audio, show, game } = this;
+    const { altar } = game.level;
     switch (e.type) {
       case 'wave':
         audio.play('horn');
-        if (this.game.wave === this.game.totalWaves) { this.bloodTarget = 1; audio.loop('music', 0); audio.loop('boss', 1); this.hud.toast('血月升起', '死靈騎士來了，這是最後一波。', undefined, 'foe'); }
+        if (e.boss) {
+          const boss = waveOf(game.level, e.index, game.mode)!.groups.map((g) => ENEMIES[g.enemy]).find((d) => d.boss)!;
+          this.bloodTarget = 1;
+          audio.loop('music', 0);
+          audio.loop('boss', 1);
+          this.hud.toast('血月升起', `${boss.name}來了${game.wave === game.totalWaves ? '，這是最後一波' : ''}。`, undefined, 'foe');
+        }
         break;
       case 'waveCleared':
         if (e.bonus) { this.hud.toast(`守住第 ${e.index + 1} 波`, `獎勵 ${e.bonus} 金幣`); this.hud.pulse('gold'); }
+        this.saveIn = 0;
         break;
       case 'spawn': {
         const { enemy } = e;
         this.enemies.spawn(enemy, e.revived);
         if (e.revived) { fx.ring(enemy.x, enemy.z, 0.2, 1.7, 0.7, COLORS.soul, 1); fx.burst(enemy.x, 0.3, enemy.z, 20, 3, COLORS.soul, { gravity: -2, life: 0.9 }); }
         if (enemy.def.kind === 'boss') { fx.shake = 0.9; fx.ring(enemy.x, enemy.z, 0.5, 7, 1.4, COLORS.hell, 1); fx.flash(enemy.x, 3, enemy.z, COLORS.hell, 500, 1.6, 26); audio.play('roar', enemy.x); }
-        if (!this.seen.has(enemy.def.kind)) { this.seen.add(enemy.def.kind); this.hud.announceEnemy(enemy.def.kind); }
+        if (!this.seen.has(enemy.def.id)) { this.seen.add(enemy.def.id); if (enemy.def.id !== 'minion1') this.hud.announceEnemy(enemy.def.id); }
         break;
       }
       case 'hit': {
         this.enemies.hit(e.enemy, e.enemy.def.kind === 'boss' ? 0.3 : 0.6);
-        const y = HEIGHT[e.enemy.def.kind] * 0.55;
+        const y = ENEMY_LOOKS[e.enemy.def.id].height * 0.55;
         if (e.shield) fx.burst(e.enemy.x, y, e.enemy.z, 7, 5, COLORS.spark, { size: 0.12, life: 0.3 });
         else if (e.damage === 'physical') fx.burst(e.enemy.x, y, e.enemy.z, 4, 3.6, COLORS.spark, { size: 0.1, life: 0.28 });
         break;
@@ -224,132 +428,158 @@ export class App {
         audio.play(boss ? 'roar' : ghost ? 'ghost' : 'bones', enemy.x);
         fx.burst(enemy.x, 1, enemy.z, boss ? 160 : 12, boss ? 11 : 3.2, ghost ? COLORS.ice : boss ? COLORS.hell : COLORS.fire, { size: boss ? 0.4 : 0.15, life: boss ? 1.6 : 0.5, gravity: boss ? 3 : 5 });
         if (enemy.freezeT > 0) { fx.burst(enemy.x, 1, enemy.z, 34, 6, COLORS.ice, { size: 0.2, life: 0.7, end: COLORS.iceEnd }); audio.play('freeze', enemy.x, 0.7); }
-        if (boss) { fx.shake = 1; fx.flash(enemy.x, 3, enemy.z, COLORS.fire, 900, 1.8, 34); fx.ring(enemy.x, enemy.z, 1, 12, 1.5, COLORS.fire, 1); this.bloodTarget = 0; audio.loop('boss', 0); audio.loop('music', 1); }
-        if (e.reward) this.popup(`+${e.reward}`, enemy.x, HEIGHT[enemy.def.kind] + 0.6, enemy.z, 'gold-up');
+        if (boss) {
+          fx.shake = 1;
+          fx.flash(enemy.x, 3, enemy.z, COLORS.fire, 900, 1.8, 34);
+          fx.ring(enemy.x, enemy.z, 1, 12, 1.5, COLORS.fire, 1);
+          if (!game.enemies.some((q) => q.def.kind === 'boss' && !q.dead)) { this.bloodTarget = 0; audio.loop('boss', 0); audio.loop('music', 1); }
+        }
+        if (e.reward) this.popup(`+${e.reward}`, enemy.x, ENEMY_LOOKS[enemy.def.id].height + 0.6, enemy.z, 'gold-up');
         break;
       }
       case 'leak':
         this.enemies.die(e.enemy, true);
         this.danger = 1;
         fx.shake = Math.max(fx.shake, 0.55);
-        fx.burst(ALTAR.x, 3, ALTAR.z, 60, 7, COLORS.fire, { size: 0.3, life: 0.8 });
-        fx.puff(ALTAR.x, 3, ALTAR.z, 12, 2, 1.4, COLORS.smoke, 0.5);
-        audio.play('leak', ALTAR.x);
+        fx.burst(altar.x, 3, altar.z, 60, 7, COLORS.fire, { size: 0.3, life: 0.8 });
+        fx.puff(altar.x, 3, altar.z, 12, 2, 1.4, COLORS.smoke, 0.5);
+        audio.play('leak', altar.x);
         this.hud.pulse('lives');
-        this.popup(`−${e.enemy.def.leak}`, ALTAR.x, 5.5, ALTAR.z, 'bad');
+        this.popup(`−${e.enemy.def.leak}`, altar.x, 5.5, altar.z, 'bad');
         break;
-      case 'cast':
+      case 'cast': {
+        const boss = e.enemy.def.kind === 'boss';
         this.enemies.cast(e.enemy, e.time);
-        fx.flash(e.enemy.x, 2.6, e.enemy.z, e.enemy.def.kind === 'boss' ? COLORS.hell : COLORS.soul, e.enemy.def.kind === 'boss' ? 240 : 70, e.time * 1.3);
-        fx.ring(e.enemy.x, e.enemy.z, e.enemy.def.kind === 'boss' ? 5 : 2.6, 0.3, e.time, e.enemy.def.kind === 'boss' ? COLORS.hell : COLORS.soul, 0.8);
+        fx.flash(e.enemy.x, 2.6, e.enemy.z, boss ? COLORS.hell : COLORS.soul, boss ? 240 : 70, e.time * 1.3);
+        fx.ring(e.enemy.x, e.enemy.z, boss ? 5 : 2.6, 0.3, e.time, boss ? COLORS.hell : COLORS.soul, 0.8);
         audio.play('cast', e.enemy.x);
         break;
+      }
       case 'roar':
         fx.shake = 0.85;
-        fx.ring(e.enemy.x, e.enemy.z, 1, 11, 0.9, COLORS.hell, 1);
-        fx.ring(e.enemy.x, e.enemy.z, 0.5, 8, 1.2, COLORS.hell, 0.7);
+        fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, COLORS.hell, 1);
+        fx.ring(e.enemy.x, e.enemy.z, 0.5, e.enemy.def.boss!.roarRange * 0.7, 1.2, COLORS.hell, 0.7);
         audio.play('roar', e.enemy.x);
-        if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 5 秒`, undefined, 'foe');
+        if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
-      case 'build': this.towers.place(e.tower, false); audio.play('build', e.tower.x); break;
-      case 'upgrade': this.towers.place(e.tower, true); audio.play('upgrade', e.tower.x); break;
+      case 'build': this.towers.place(e.tower, 'new'); audio.play('build', e.tower.x); break;
+      case 'upgrade': this.towers.place(e.tower, 'upgraded'); audio.play('upgrade', e.tower.x); break;
       case 'sell': this.towers.remove(e.tower); audio.play('sell', e.tower.x); this.popup(`+${e.refund}`, e.tower.x, 3, e.tower.z, 'gold-up'); break;
       case 'shoot': {
-        const p = e.projectile;
-        const m = this.towers.muzzle(e.tower);
-        this.towers.fired(e.tower);
-        fx.launch(p, m);
-        if (p.kind === 'bolt') audio.play('bolt', m.x);
-        else if (p.kind === 'heavybolt') { audio.play('heavybolt', m.x); fx.burst(m.x, m.y, m.z, 10, 4, COLORS.spark, { size: 0.14, life: 0.3 }); fx.flash(m.x, m.y, m.z, COLORS.spark, 60, 0.15); }
-        else if (p.kind === 'ice') { audio.play('ice', m.x); fx.flash(m.x, m.y, m.z, COLORS.ice, 24, 0.2, 9); }
-        else audio.play('catapult', m.x);
+        const v = this.towers.view(e.tower);
+        if (!v) break;
+        if (!e.projectile.slot) this.towers.fired(e.tower);
+        this.shots.launch(show, v, e.projectile);
         break;
       }
-      case 'impact': {
-        const k = e.projectile.kind;
-        if (k === 'rock' || k === 'meteor') { fx.explosion(e.x, e.z, e.projectile.stats.splash!, k === 'meteor'); audio.play(k === 'meteor' ? 'meteor' : 'explosion', e.x); }
-        else if (k === 'ice') { fx.burst(e.x, 1, e.z, 14, 4, COLORS.ice, { size: 0.2, life: 0.45, end: COLORS.iceEnd }); fx.ring(e.x, e.z, 0.2, 1.5, 0.35, COLORS.ice, 0.55); fx.flash(e.x, 1.2, e.z, COLORS.ice, 45, 0.25, 9); }
-        else if (k === 'heavybolt') { fx.burst(e.x, 1.2, e.z, 22, 7, COLORS.spark, { size: 0.16, life: 0.4 }); fx.shake = Math.max(fx.shake, 0.12); }
-        break;
-      }
+      case 'impact': this.shots.land(show, e.projectile, e.x, e.z); break;
+      case 'strike': this.shots.strike(show, e.projectile, e.enemy, show.enemyAt(e.enemy.id) ?? new THREE.Vector3(e.enemy.x, 1.1, e.enemy.z)); break;
       case 'freeze':
         fx.ring(e.x, e.z, 0.3, e.r * 1.6, 0.6, COLORS.ice, 1);
         fx.burst(e.x, 0.8, e.z, 46, 7, COLORS.ice, { size: 0.24, life: 0.7, end: COLORS.iceEnd });
         fx.flash(e.x, 1.6, e.z, COLORS.ice, 170, 0.45);
         audio.play('freeze', e.x);
         break;
-      case 'chain': {
-        const from = this.towers.muzzle(e.tower);
-        this.towers.fired(e.tower);
-        let a = from;
-        e.points.forEach((p, i) => {
-          const b = this.enemies.position(p.id) ?? new THREE.Vector3(p.x, 1.1, p.z);
-          fx.lightning(a, b, 0.17 - Math.min(0.09, i * 0.015), 0.28);
-          if (i === 0) fx.lightning(a, b, 0.07, 0.2, 0.26);
-          fx.burst(b.x, b.y, b.z, 9, 5, COLORS.storm, { size: 0.16, life: 0.35, end: COLORS.stormEnd });
-          if (i < 3) fx.flash(b.x, b.y + 0.8, b.z, COLORS.storm, 100, 0.2, 11);
-          a = b;
-        });
-        fx.flash(from.x, from.y, from.z, COLORS.storm, 80, 0.2, 12);
-        audio.play('lightning', from.x);
+      case 'chain': case 'smite': case 'aura': case 'beam': {
+        const v = this.towers.view(e.tower);
+        if (!v) break;
+        if (e.type !== 'aura' && e.type !== 'beam') this.towers.fired(e.tower);
+        const look = TOWER_LOOKS[e.tower.kind];
+        if (e.type === 'chain') look.chain?.(show, v, e.points);
+        else if (e.type === 'smite') look.smite?.(show, v, e);
+        else look[e.type]?.(show, v);
         break;
       }
-      case 'smite': {
-        this.towers.fired(e.tower);
-        const m = this.towers.muzzle(e.tower);
-        const sky = new THREE.Vector3(e.x + 3, 26, e.z - 5);
-        const hit = new THREE.Vector3(e.x, 0.3, e.z);
-        fx.lightning(m, m.clone().addScaledVector(UP, 22), 0.12, 0.25);
-        for (const w of [0.42, 0.2, 0.12]) fx.lightning(sky, hit, w, 0.42, 0.1);
-        fx.ring(e.x, e.z, 0.3, e.r * 1.8, 0.5, COLORS.storm, 1);
-        fx.burst(e.x, 0.6, e.z, 60, 9, COLORS.storm, { size: 0.26, life: 0.6, end: COLORS.stormEnd });
-        fx.flash(e.x, 3, e.z, COLORS.storm, 520, 0.4, 24);
-        fx.shake = Math.max(fx.shake, 0.38);
-        audio.play('smite', e.x);
+      case 'plague':
+        fx.ring(e.x, e.z, 0.3, e.r, 0.6, COLORS.venom, 0.8);
+        fx.puff(e.x, 0.6, e.z, 10, e.r * 0.8, 1.2, COLORS.miasma, 0.5);
+        audio.play('plague', e.x);
         break;
-      }
-      case 'aura': fx.ring(e.tower.x, e.tower.z, 1, e.tower.stats.range, 0.5, COLORS.ice, 0.16, 0.3); if (e.tower.shots % 3 === 0) audio.play('ice', e.tower.x, 0.6); break;
+      case 'skill':
+        fx.ring(e.x, e.z, e.r * 1.6, e.r, e.delay, COLORS.fire, 0.9);
+        fx.flash(e.x, 5, e.z, COLORS.fire, 160, e.delay, 18);
+        audio.play('skill', e.x);
+        break;
+      case 'skillHit':
+        this.pillars.push({ x: e.x, z: e.z, t: 0 });
+        fx.explosion(e.x, e.z, e.r, true);
+        fx.ring(e.x, e.z, 0.5, e.r * 1.7, 0.7, COLORS.fire, 1);
+        fx.burst(e.x, 0.5, e.z, 90, 13, COLORS.fire, { size: 0.42, life: 0.9, end: COLORS.fireEnd, gravity: 7, up: 4 });
+        fx.flash(e.x, 4, e.z, COLORS.fire, 800, 0.9, 30);
+        fx.shake = Math.max(fx.shake, 0.75);
+        audio.play('skillhit', e.x);
+        break;
       case 'zone': fx.addZone(e.zone); break;
-      case 'end': this.endDelay = e.won ? 4 : 2; fx.retire(); this.select(-1); audio.play(e.won ? 'win' : 'lose'); break;
+      case 'end':
+        this.endDelay = e.won ? 4 : 2;
+        fx.retire();
+        this.select(-1);
+        this.aim(false);
+        for (const t of game.towers) t.beams = [];
+        unfinished.drop();
+        // recorded at once: the page may be closed before the result is shown
+        this.result = { first: !this.progress.cleared(game.level.id), ...this.progress.finish(game) };
+        audio.play(e.won ? 'win' : 'lose');
+        break;
     }
   }
 
   // ---- frame -------------------------------------------------------------
   frame(dt: number, now: number): void {
+    const { game, fx } = this;
+    const { pads } = game.level;
     const running = this.started && !this.paused;
     const sim = running ? dt * this.speed : 0;
-    if (running) { this.game.advance(sim); this.flush(); }
-    if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0) this.hud.showEnd(this.game); }
+    if (running) { game.advance(sim); this.flush(); }
+    if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0 && this.result) this.hud.showEnd(game, this.result, this.result.first); }
+    if (running && (this.saveIn -= dt) <= 0) { this.saveIn = SAVE_EVERY; this.keep(); }
+    if (this.aiming && !game.canUseSkill) this.aim(false);
 
-    this.hover = this.started && !this.paused && !this.over && !this.camera.dragging ? this.pick() : -1;
-    this.stage.renderer.domElement.style.cursor = this.hover >= 0 ? 'pointer' : '';
-    this.towers.setPads(this.hover, this.selected, (i) => !!this.game.towerAt(i));
-    const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
+    const active = running && !this.over;
+    this.hover = active && !this.aiming && !this.touch && !this.camera.dragging ? this.pick() : -1;
+    this.stage.renderer.domElement.style.cursor = this.aiming ? 'crosshair' : this.hover >= 0 ? 'pointer' : '';
+    this.towers.highlight(this.started ? this.hover : -1, this.selected, (i) => !!game.towerAt(i));
+    const tower = this.selected >= 0 ? game.towerAt(this.selected) : undefined;
     const kind = this.selected >= 0 && !tower ? this.wantKind : null;
-    this.towers.preview(kind ? this.selected : null, kind, 1);
-    if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
-    else if (kind) this.towers.showRange(PADS[this.selected], TOWERS[kind].levels[0].range);
+    this.towers.preview(kind ? this.selected : null, kind);
+    if (this.aiming) this.towers.showRange(this.ground(), SKILL.radius, 0xff8a35);
+    else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
+    else if (kind) this.towers.showRange(pads[this.selected], TOWERS[kind].levels[0].range);
     else this.towers.showRange(null);
 
     this.blood += (this.bloodTarget - this.blood) * (1 - Math.exp(-0.9 * dt));
     this.stage.setBlood(this.blood);
     this.danger *= Math.exp(-2.6 * dt);
     this.stage.danger.value = this.danger;
-    this.world.altarStrength = this.game.lives / 20;
+    this.world.altarStrength = game.lives / game.maxLives;
 
     const fxDt = this.paused ? 0 : this.started ? dt * Math.min(this.speed, 2) : dt;
-    this.world.update(fxDt, now, this.fx.glow, this.fx.smoke);
-    this.enemies.update(this.started ? sim : dt, now, this.game, this.fx.glow, this.fx.smoke);
+    this.world.update(fxDt, now, fx.glow, fx.smoke);
+    this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
     this.towers.update(fxDt, now);
-    this.camera.update(dt, this.paused ? 0 : this.fx.shake, now);
-    this.fx.update(fxDt, this.stage.camera, this.game.projectiles);
+    this.shots.update(this.show, fxDt, game.projectiles);
+    this.updatePillars(fxDt);
+    this.camera.update(dt, this.paused ? 0 : fx.shake, now);
+    fx.update(fxDt, this.stage.camera);
 
     if (this.started) {
-      const boss = this.game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
-      this.hud.update(this.game, dt, this.speed, boss);
-      if (this.selected >= 0) { const p = this.project(PADS[this.selected].x, 1.6, PADS[this.selected].z); if (p) this.hud.placePanel(p.x, p.y); }
+      const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
+      this.hud.update(game, dt, this.speed, boss, this.aiming);
+      if (this.selected >= 0) { const p = this.project(pads[this.selected].x, 1.6, pads[this.selected].z); if (p) this.hud.placePanel(p.x, p.y); }
     }
     this.stage.render();
   }
 
+  /** The sacred fire comes down as a column of light. */
+  private updatePillars(dt: number): void {
+    for (const p of this.pillars) {
+      p.t += dt;
+      const k = Math.max(0, 1 - p.t / 0.8);
+      const foot = new THREE.Vector3(p.x, 0, p.z);
+      const sky = new THREE.Vector3(p.x, 34, p.z);
+      this.fx.beam(foot, sky, 1.7 * k ** 0.6, k, COLORS.fire);
+      this.fx.beam(foot, sky, 0.6 * k ** 0.6, k, COLORS.holy);
+    }
+    while (this.pillars.length && this.pillars[0].t > 0.8) this.pillars.shift();
+  }
 }

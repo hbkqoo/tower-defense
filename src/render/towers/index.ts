@@ -1,0 +1,16 @@
+import type { ShotKind, TowerKind } from '../../sim/config';
+import { arcane, orb } from './arcane';
+import { axe, thrownAxe } from './axe';
+import { ballista, bolt, heavybolt } from './ballista';
+import { ball, cannon, siegeball } from './cannon';
+import { catapult, meteor, rock } from './catapult';
+import { frost, ice } from './frost';
+import { holy } from './holy';
+import type { ShotLook, TowerLook } from './look';
+import { bullet, marksman, musket } from './musket';
+import { flask, poison } from './poison';
+import { storm } from './storm';
+
+/** One file per tower: its model, its projectiles, and how both look and sound in action. */
+export const TOWER_LOOKS: Record<TowerKind, TowerLook> = { ballista, musket, cannon, axe, catapult, frost, poison, storm, arcane, holy };
+export const SHOT_LOOKS: Record<ShotKind, ShotLook> = { bolt, heavybolt, rock, meteor, ice, bullet, marksman, ball, siegeball, axe: thrownAxe, flask, orb };

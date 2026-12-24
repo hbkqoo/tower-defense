@@ -24,7 +24,7 @@ async def shoot(browser, base: str, out: pathlib.Path, spec: str, solo: bool) ->
     info = ""
     try:
         await page.goto(f"{base}?{query}" if base.endswith(".html") else f"{base}/?{query}")
-        ready = asyncio.ensure_future(page.wait_for_function("window.__td && window.__td.frames() > 5", timeout=30000))
+        ready = asyncio.ensure_future(page.wait_for_function("window.__td && window.__td.ready()", timeout=60000))
         stop = asyncio.ensure_future(crashed.wait())
         await asyncio.wait({ready, stop}, return_when=asyncio.FIRST_COMPLETED)
         stop.cancel()
@@ -62,4 +62,5 @@ async def main() -> int:
     return max(results)
 
 
-sys.exit(asyncio.run(main()))
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

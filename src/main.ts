@@ -4,16 +4,8 @@ import { CharacterFactory } from './render/characters';
 import { Kit } from './render/kit';
 import { QUALITY, chooseQuality, detectGpu, frameTime, stepDown } from './render/quality';
 import { Stage } from './render/stage';
-import { World, type GroundTextures } from './render/world';
-
-async function loadTexture(name: string, srgb: boolean): Promise<THREE.Texture> {
-  const t = await new THREE.TextureLoader().loadAsync(`./textures/${name}`);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  return t;
-}
-const surface = (n: string) => Promise.all([loadTexture(`${n}_diff_1k.jpg`, true), loadTexture(`${n}_nor_gl_1k.jpg`, false), loadTexture(`${n}_arm_1k.jpg`, false)]);
+import { World } from './render/world';
+import { ENEMIES } from './sim/config';
 
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -21,8 +13,8 @@ async function boot(): Promise<void> {
   const { name, auto } = chooseQuality(gpu);
   const quality = QUALITY[name];
   const stage = new Stage(quality, params.has('webgl'));
-  const [kit, stone, earth] = await Promise.all([Kit.load('./models/props.glb'), surface('cobblestone_floor_08'), surface('forest_ground_04'), stage.init(document.getElementById('stage')!)]);
-  const world = new World(kit, { stone, earth } as GroundTextures, quality);
+  const [kit] = await Promise.all([Kit.load('./models/props.glb'), stage.init(document.getElementById('stage')!)]);
+  const world = new World(kit, quality);
   stage.scene.add(world.group);
   const factory = await CharacterFactory.load(kit);
   const app = new App(stage, world, kit, factory, quality, name, gpu);
@@ -34,6 +26,7 @@ async function boot(): Promise<void> {
   let last = performance.now();
   let frames = 0;
   let ready = false;
+  let usable = false;
   const uncapped = params.has('nocap');
   const waiting: (() => void)[] = [];
   stage.renderer.setAnimationLoop(() => {
@@ -46,16 +39,18 @@ async function boot(): Promise<void> {
     frames++;
     for (const resolve of waiting.splice(0)) resolve();
   });
-  Object.assign(window, { __td: { app, stage, world, THREE, frames: () => frames, backend: stage.backendName } });
+  Object.assign(window, { __td: { app, stage, world, THREE, ENEMIES, frames: () => frames, ready: () => usable, backend: stage.backendName } });
   const nextFrame = () => new Promise<void>((resolve) => { waiting.push(resolve); });
-  await app.prewarm(nextFrame);
+  app.nextFrame = nextFrame;
+  await app.boot();
   if (benchmark) {
     // the title shows the whole scene, so it doubles as a benchmark
     const busy = await frameTime(nextFrame, 4, 20, 1500);
     if (idle && busy && busy > Math.max(23, idle * 1.4) && stepDown(gpu, name, busy)) { app.hud.loading('調整畫質…'); location.reload(); return; }
   }
   ready = true;
-  app.hud.ready();
+  await app.ready();
+  usable = true;
 }
 
 boot().catch((e) => {

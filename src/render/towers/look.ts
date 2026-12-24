@@ -1,0 +1,80 @@
+import type * as THREE from 'three/webgpu';
+import type { Branch } from '../../sim/config';
+import type { Enemy, Projectile, Tower } from '../../sim/game';
+import type { Rig } from '../characters';
+import type { CrewId } from '../looks/crew';
+import type { Show } from '../show';
+import type { Workshop } from './workshop';
+
+/** Somebody standing on a tower. */
+export interface Seat {
+  look: CrewId; x: number; y: number; z: number;
+  /** clips: while waiting, and when the tower fires. fireTime = seconds the second one takes (default: its own length) */
+  idle: string; fire: string; fireTime?: number;
+  /** seconds into the attack at which this person acts; for crews that do not move as one */
+  delay?: number;
+}
+/** A tower as built by assemble(). Everything stands on y = 0, the tower's axis is x = z = 0, and "forward" is +z. */
+export interface Model {
+  root: THREE.Group;
+  /** Moving parts by name; everything else is merged. 'turret' turns towards the target and carries the crew, 'arm' swings when firing. */
+  parts: Record<string, THREE.Object3D>;
+  /** parts that turn by themselves (radians per second) and float up and down */
+  spin: { part: string; speed: number; bob?: number }[];
+  /** Where shots leave; with several, they take turns. They turn with the turret. */
+  muzzles: THREE.Vector3[];
+  crew: Seat[];
+}
+/** A tower on the board. */
+export interface TowerView {
+  tower: Tower; root: THREE.Object3D; parts: Record<string, THREE.Object3D>;
+  crew: { seat: Seat; rig: Rig; firing: number; wait: number }[];
+  /** 1 right after a shot, then fading to 0 */
+  recoil: number; yaw: number;
+  /** x = power: 1 in use, near 0 while paralysed */
+  fx: THREE.Vector4;
+  /** world position of a muzzle; without a number the one whose turn it is */
+  muzzle(i?: number): THREE.Vector3;
+  /** for whatever a tower wants to remember between frames */
+  memo: Record<string, number>;
+}
+export interface TowerLook {
+  /** main colour: banners, magic and light */
+  accent: number;
+  assemble(w: Workshop, level: number, branch: Branch | null): Model;
+  /** how far the turret jumps back when firing, and how quickly recoil fades (per second) */
+  kick?: number; settle?: number;
+  /** every frame while the tower works: sparks, smoke, beams, own movements. dt is 0 while the game is paused. */
+  live?(show: Show, v: TowerView, dt: number, now: number): void;
+  /** the attacks that have no projectile */
+  chain?(show: Show, v: TowerView, points: { x: number; z: number; id: number }[]): void;
+  smite?(show: Show, v: TowerView, at: { x: number; z: number; r: number }): void;
+  aura?(show: Show, v: TowerView): void;
+  beam?(show: Show, v: TowerView): void;
+}
+
+/** A projectile in flight. */
+export interface Flight { p: Projectile; mesh: THREE.Object3D; from: THREE.Vector3; at: THREE.Vector3; last: THREE.Vector3 }
+export interface ShotLook {
+  /** model of the projectile, pointing along +z; it is copied for every shot */
+  model(w: Workshop): THREE.Object3D;
+  /** height of the arc (0 = straight) */
+  arc?: number;
+  /** height at which it arrives (1.15) */
+  endY?: number;
+  /** turns while flying, radians per second about x, y, z; left out = points where it goes */
+  tumble?: [number, number, number];
+  /** leaves the straight line: offset to the side and upwards at k = 0..1 of the way. Must be 0 at both ends. */
+  drift?(p: Projectile, k: number): [side: number, up: number];
+  /** trail particles per second, and how to make one of them */
+  rate?: number;
+  trail?(show: Show, x: number, y: number, z: number): void;
+  /** light it carries */
+  light?: { color: THREE.Color; peak: number; range: number };
+  /** sound and flash when it leaves the muzzle; for a volley this is called for every shot */
+  fire(show: Show, v: TowerView, p: Projectile, muzzle: THREE.Vector3): void;
+  /** it has arrived (p.miss: in the dirt) */
+  land?(show: Show, p: Projectile, x: number, z: number): void;
+  /** line attacks only: it cuts through somebody and flies on */
+  strike?(show: Show, p: Projectile, e: Enemy, at: THREE.Vector3): void;
+}

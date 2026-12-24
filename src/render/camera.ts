@@ -2,17 +2,34 @@ import * as THREE from 'three/webgpu';
 
 const HOME = { x: -0.7, z: 0.2, yaw: 0, pitch: 0.84, dist: 52 };
 
-/** Strategy camera: wheel = zoom, right drag = orbit, middle drag / WASD = pan. Everything is limited to the board. */
+/** Strategy camera: wheel = zoom, right drag = orbit, middle drag / WASD = pan; touch: one finger orbits, two zoom and pan. Everything is limited to the board. */
 export class CameraRig {
   private want = { ...HOME };
   private cur = { ...HOME, pitch: 0.5, dist: 74 };
   private readonly keys = new Set<string>();
   private drag: { button: number; x: number; y: number } | null = null;
+  private readonly fingers = new Map<number, { x: number; y: number }>();
+  /** pixels moved since the first finger touched the screen */
+  private moved = 0;
+  /** One finger is needed for something else at the moment. */
+  locked = false;
+  /** The fingers that have just been lifted moved the camera: this was not a tap. */
+  gesture = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, dom: HTMLElement) {
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener('wheel', (e) => { e.preventDefault(); this.want.dist *= Math.exp(Math.sign(e.deltaY) * 0.1); this.limit(); }, { passive: false });
-    dom.addEventListener('pointerdown', (e) => { if (e.button !== 0) { e.preventDefault(); this.drag = { button: e.button, x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); } });
+    dom.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      if (!this.fingers.size) { this.moved = 0; this.gesture = false; }
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.fingers.size > 1) this.gesture = true;
+    });
+    dom.addEventListener('pointermove', (e) => { if (this.fingers.has(e.pointerId)) this.slide(e); });
+    const lift = (e: PointerEvent) => { this.fingers.delete(e.pointerId); };
+    dom.addEventListener('pointerup', lift);
+    dom.addEventListener('pointercancel', lift);
+    dom.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch' && e.button !== 0) { e.preventDefault(); this.drag = { button: e.button, x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); } });
     dom.addEventListener('pointermove', (e) => {
       if (!this.drag) return;
       const dx = e.clientX - this.drag.x;
@@ -28,6 +45,25 @@ export class CameraRig {
     window.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) this.keys.add(e.code); });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
+  }
+
+  private slide(e: PointerEvent): void {
+    const f = this.fingers.get(e.pointerId)!;
+    const dx = e.clientX - f.x;
+    const dy = e.clientY - f.y;
+    const other = [...this.fingers].find(([id]) => id !== e.pointerId)?.[1];
+    if (other) {
+      const before = Math.hypot(f.x - other.x, f.y - other.y);
+      const after = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      if (before > 10 && after > 10) this.want.dist *= before / after;
+      this.pan(-dx * 0.5 * this.want.dist * 0.0013, -dy * 0.5 * this.want.dist * 0.0017);
+    } else if (!this.locked) {
+      this.moved += Math.hypot(dx, dy);
+      if (this.moved > 12) { this.gesture = true; this.want.yaw -= dx * 0.005; this.want.pitch += dy * 0.004; }
+    }
+    f.x = e.clientX;
+    f.y = e.clientY;
+    this.limit();
   }
 
   get dragging(): boolean { return this.drag !== null; }

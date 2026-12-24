@@ -23,7 +23,7 @@ async def main() -> None:
         for query in sys.argv[2:] or ["q=high", "q=medium", "q=low"]:
             page = await browser.new_page(viewport={"width": 1920, "height": 1080})
             await page.goto(f"{base}/?nocap&{query}")
-            await page.wait_for_function("window.__td && window.__td.frames() > 5", timeout=40000)
+            await page.wait_for_function("window.__td && window.__td.ready()", timeout=40000)
             await page.evaluate(SETUP)
             await page.wait_for_timeout(9000)
             print(query, await page.evaluate("__td.backend"), await page.evaluate(MEASURE), flush=True)

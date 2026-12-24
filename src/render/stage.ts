@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  Fn, color, dot, float, fog, mix, mrt, mx_noise_float, normalize, positionLocal, pow, normalView, packNormalToRGB, pass, positionWorld, sample, screenCoordinate, screenUV, smoothstep, texture3D, time,
+  Fn, dot, float, fog, mix, mrt, mx_noise_float, normalize, positionLocal, pow, normalView, packNormalToRGB, pass, positionWorld, sample, screenCoordinate, screenUV, smoothstep, texture3D, time,
   uniform, unpackRGBToNormal, vec2, vec3, vec4,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -11,8 +11,31 @@ import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import type { Quality } from './quality';
 
 export const VOLUME_LAYER = 10;
-const MOON_COLD = new THREE.Color(0x8fb4ff);
-const MOON_BLOOD = new THREE.Color(0xff7a62);
+
+type RGB = readonly [number, number, number];
+/** Light and air of a place. Pairs: normally, and under the blood moon that rises with a boss. */
+export interface Palette {
+  moon: [number, number]; moonPower: number;
+  /** light from the sky, from the ground, and how strong both are */
+  sky: [number, number]; ground: number; ambient: number;
+  /** what everything fades into far away, and the sky above it */
+  night: [number, number]; horizon: [number, number]; zenith: [number, number];
+  /** the disc of the moon and the glow around it */
+  disc: [RGB, RGB]; halo: [RGB, RGB];
+  /** colour of the ground fog, and how thick it is (1 = as in the graveyard) */
+  haze: [RGB, RGB]; fog: number;
+  /** colour cast of the shadows */
+  shadow: [RGB, RGB];
+}
+export const NIGHT: Palette = {
+  moon: [0x8fb4ff, 0xff7a62], moonPower: 3.4, sky: [0x4a62a0, 0x6a4a78], ground: 0x241c2c, ambient: 0.95,
+  night: [0x070b16, 0x160507], horizon: [0x0b1224, 0x2a0709], zenith: [0x02040a, 0x0a0204],
+  disc: [[2.4, 2.7, 3.2], [4, 0.5, 0.3]], halo: [[0.3, 0.42, 0.75], [0.8, 0.12, 0.08]],
+  haze: [[0.024, 0.034, 0.066], [0.05, 0.016, 0.026]], fog: 1, shadow: [[0.86, 0.95, 1.16], [1.02, 0.9, 1.02]],
+};
+const TONES = ['moon', 'sky', 'night', 'horizon', 'zenith', 'disc', 'halo', 'haze', 'shadow'] as const;
+type Tone = (typeof TONES)[number];
+const toColor = (c: number | RGB) => (typeof c === 'number' ? new THREE.Color(c) : new THREE.Color(...c));
 
 /** Renderer, moon, fog volume and the post-processing chain. */
 export class Stage {
@@ -21,8 +44,9 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(32, 1, 1, 220);
   readonly moon: THREE.SpotLight;
   readonly hemi: THREE.HemisphereLight;
-  /** 0 = cold moonlight, 1 = blood moon. */
-  readonly blood = uniform(0);
+  private palette = NIGHT;
+  /** the colours of the palette as they are now, somewhere between night and blood moon */
+  private readonly tone = Object.fromEntries(TONES.map((k) => [k, uniform(new THREE.Color())])) as Record<Tone, any>;
   /** Full-screen flash / damage pulse, 0..1. */
   readonly danger = uniform(0);
   readonly fogAmount = uniform(1);
@@ -37,16 +61,15 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const night = mix(color(0x070b16), color(0x160507), this.blood);
-    this.scene.add(skyDome(this.blood));
+    this.scene.add(skyDome(this.tone));
     const edge = positionWorld.xz.mul(vec2(0.82, 1.06)).length();
-    this.scene.fogNode = fog(night, smoothstep(24, 58, edge).mul(0.97));
+    this.scene.fogNode = fog(this.tone.night, smoothstep(24, 58, edge).mul(0.97));
 
-    this.hemi = new THREE.HemisphereLight(0x5a74b8, 0x241c2c, 0.95);
+    this.hemi = new THREE.HemisphereLight();
     this.scene.add(this.hemi);
 
     // The volumetric material only accepts positional lights, so the moon is a distant spot light with no falloff.
-    const moon = new THREE.SpotLight(MOON_COLD, 3.4, 0, 0.36, 0.35, 0);
+    const moon = new THREE.SpotLight(0xffffff, 1, 0, 0.36, 0.35, 0);
     moon.position.set(-46, 74, -52);
     moon.target.position.set(0, 0, 0);
     moon.castShadow = true;
@@ -60,6 +83,7 @@ export class Stage {
     moon.layers.enable(VOLUME_LAYER);
     this.moon = moon;
     this.scene.add(moon, moon.target);
+    this.setPalette(NIGHT);
   }
 
   async init(host: HTMLElement): Promise<void> {
@@ -108,7 +132,7 @@ export class Stage {
 
     // grade: cool shadows, warm highlights, vignette and a red pulse when the altar is hit
     const luma = out.dot(vec3(0.2126, 0.7152, 0.0722));
-    const tint = mix(mix(vec3(0.86, 0.95, 1.16), vec3(1.02, 0.9, 1.02), this.blood), vec3(1.05, 1.0, 0.94), smoothstep(0.05, 0.7, luma));
+    const tint = mix(this.tone.shadow, vec3(1.05, 1.0, 0.94), smoothstep(0.05, 0.7, luma));
     out = out.mul(tint);
     const fromCentre = screenUV.sub(0.5).mul(vec2(1.05, 1.15)).length();
     const vignette = smoothstep(0.86, 0.32, fromCentre);
@@ -133,8 +157,7 @@ export class Stage {
       return ground.add(0.6).mul(smoothstep(0.34, 0.9, n)).mul(this.fogAmount).mul(0.3);
     });
     material.scatteringNode = density as any;
-    const haze = mix(vec3(0.024, 0.034, 0.066), vec3(0.05, 0.016, 0.026), this.blood);
-    material.scatteringEmissiveNode = Fn(({ positionRay }: any) => haze.mul((density as any)({ positionRay }))) as any;
+    material.scatteringEmissiveNode = Fn(({ positionRay }: any) => this.tone.haze.mul((density as any)({ positionRay }))) as any;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(78, 11, 50), material);
     mesh.position.y = 5.2;
     mesh.receiveShadow = true;
@@ -143,10 +166,19 @@ export class Stage {
     this.scene.add(mesh);
   }
 
+  setPalette(p: Palette): void {
+    this.palette = p;
+    this.moon.intensity = p.moonPower;
+    this.hemi.groundColor.setHex(p.ground);
+    this.hemi.intensity = p.ambient;
+    this.fogAmount.value = p.fog;
+    this.setBlood(0);
+  }
+  /** 0 = as the palette says, 1 = blood moon */
   setBlood(v: number): void {
-    this.blood.value = v;
-    this.moon.color.copy(MOON_COLD).lerp(MOON_BLOOD, v);
-    this.hemi.color.setHex(0x4a62a0).lerp(new THREE.Color(0x6a4a78), v);
+    for (const k of TONES) this.tone[k].value.copy(toColor(this.palette[k][0])).lerp(toColor(this.palette[k][1]), v);
+    this.moon.color.copy(this.tone.moon.value);
+    this.hemi.color.copy(this.tone.sky.value);
   }
 
   resize(): void {
@@ -163,17 +195,15 @@ export class Stage {
 }
 
 /** Drawn as a mesh: a scene background would also fill the alpha of the fog pass. */
-function skyDome(blood: any): THREE.Mesh {
+function skyDome(tone: Record<Tone, any>): THREE.Mesh {
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
   const d = normalize(positionLocal) as any;
-  const horizon = mix(color(0x0b1224), color(0x2a0709), blood);
-  const zenith = mix(color(0x02040a), color(0x0a0204), blood);
   const clouds = smoothstep(0, 0.6, (mx_noise_float as any)(d.mul(vec3(3, 9, 3)).add(vec3(time.mul(0.01), 0, 0))));
   const stars = smoothstep(0.72, 0.8, (mx_noise_float as any)(d.mul(90))).mul(smoothstep(0.05, 0.4, d.y)).mul(clouds.oneMinus());
   const toMoon = dot(d, normalize(vec3(-0.35, 0.3, -0.88)) as any) as any;
-  const disc = smoothstep(0.9985, 0.9989, toMoon).mul(mix(vec3(2.4, 2.7, 3.2), vec3(4, 0.5, 0.3), blood));
-  const halo = (pow as any)(toMoon.max(0), 60).mul(0.35).mul(mix(vec3(0.3, 0.42, 0.75), vec3(0.8, 0.12, 0.08), blood));
-  m.colorNode = mix(horizon, zenith, smoothstep(-0.05, 0.55, d.y)).add(clouds.mul(0.012)).add(stars.mul(0.7)).add(disc).add(halo) as any;
+  const disc = smoothstep(0.9985, 0.9989, toMoon).mul(tone.disc);
+  const halo = (pow as any)(toMoon.max(0), 60).mul(0.35).mul(tone.halo);
+  m.colorNode = mix(tone.horizon, tone.zenith, smoothstep(-0.05, 0.55, d.y)).add(clouds.mul(0.012)).add(stars.mul(0.7)).add(disc).add(halo) as any;
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 20), m);
   mesh.frustumCulled = false;
   mesh.renderOrder = -10;

@@ -1,54 +1,56 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, float, mix, modelViewMatrix, positionGeometry, smoothstep, step, uv, vec3, vec4 } from 'three/tsl';
-import type { EnemyKind } from '../sim/config';
+import type { EnemyId } from '../sim/config';
 import type { Enemy, Game } from '../sim/game';
-import { RECIPES, type CharacterFactory, type Rig } from './characters';
+import type { CharacterFactory, Rig } from './characters';
+import { ENEMY_LOOKS } from './looks/enemies';
 import type { Particles } from './particles';
 
 interface View {
-  enemy: Enemy; rig: Rig; x: number; z: number; yaw: number; clip: string; dying: number; casting: boolean; flash: number; ice: number; burn: number; bob: number; hitCd: number; rising: number;
+  enemy: Enemy; rig: Rig; x: number; z: number; yaw: number; clip: string; dying: number; casting: boolean; flash: number; ice: number; burn: number; poison: number; bob: number;
 }
 
-const WALK: Record<EnemyKind, string> = { minion: 'Walking_D_Skeletons', rogue: 'Running_C', warrior: 'Walking_B', mage: 'Walking_A', wraith: 'Walking_C', boss: 'Walking_B' };
-export const HEIGHT: Record<EnemyKind, number> = { minion: 2.05, rogue: 2, warrior: 2.75, mage: 2.9, wraith: 2.7, boss: 5.6 };
 const FROST = new THREE.Color(0.5, 1.4, 2.2);
 const FIRE = new THREE.Color(4.5, 1.5, 0.25);
 const EMBER = new THREE.Color(2.2, 0.7, 0.1);
 const FIRE_END = new THREE.Color(1.2, 0.08, 0.01);
 const GHOST = new THREE.Color(0.25, 0.9, 1.3);
 const HELL = new THREE.Color(3.6, 0.45, 0.08);
+const VENOM = new THREE.Color(0.5, 2.2, 0.12);
 
 export class EnemyViews {
   readonly group = new THREE.Group();
   readonly bars = new Bars(96);
   private readonly views = new Map<number, View>();
-  private readonly pool = new Map<EnemyKind, Rig[]>();
+  private readonly pool = new Map<EnemyId, Rig[]>();
 
   constructor(private readonly factory: CharacterFactory) { this.group.add(this.bars.mesh); }
 
   get count(): number { return this.views.size; }
 
   /** Creates rigs ahead of time so that the first wave does not stutter while shaders compile. */
-  prewarm(counts: Partial<Record<EnemyKind, number>>): void {
-    for (const [kind, n] of Object.entries(counts) as [EnemyKind, number][]) {
-      const list = this.pool.get(kind) ?? [];
-      while (list.length < n) list.push(this.factory.create(kind));
-      this.pool.set(kind, list);
+  prewarm(counts: ReadonlyMap<EnemyId, number>): void {
+    for (const [id, n] of counts) {
+      const list = this.pool.get(id) ?? [];
+      while (list.length < n) list.push(this.factory.create(ENEMY_LOOKS[id]));
+      this.pool.set(id, list);
     }
   }
 
-  /** Every pooled model, for drawing once behind the title screen. */
-  samples(): THREE.Object3D[] { return [...this.pool.values()].flat().map((r) => r.root); }
+  /** Pooled models of these kinds, for drawing once before the game starts. */
+  samples(ids: Iterable<EnemyId>): THREE.Object3D[] { return [...ids].flatMap((id) => this.pool.get(id) ?? []).map((r) => r.root); }
 
   spawn(enemy: Enemy, revived: boolean): void {
-    const rig = this.pool.get(enemy.def.kind)?.pop() ?? this.factory.create(enemy.def.kind);
+    const look = ENEMY_LOOKS[enemy.def.id];
+    const rig = this.pool.get(enemy.def.id)?.pop() ?? this.factory.create(look);
     rig.fx.set(0, 0, 0, 0);
     rig.mixer.stopAllAction();
-    if (rig.shield) rig.shield.visible = enemy.maxShield > 0 && enemy.shield > 0;
-    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, flash: 0, ice: 0, burn: 0, bob: Math.random() * 6, hitCd: 0, rising: enemy.emerge };
+    if (rig.parts.shield) rig.parts.shield.visible = enemy.shield > 0;
+    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, flash: 0, ice: 0, burn: 0, poison: 0, bob: Math.random() * 6 };
     this.views.set(enemy.id, v);
     this.group.add(rig.root);
-    const rise = revived ? 'Death_C_Skeletons_Resurrect' : enemy.def.kind === 'wraith' ? WALK.wraith : enemy.def.kind === 'boss' ? 'Taunt_Longer' : 'Spawn_Ground_Skeletons';
+    if (enemy.emerge <= 0) { this.place(v, 0); return; } // already on the road: a saved game goes on
+    const rise = revived ? 'Death_C_Skeletons_Resurrect' : enemy.def.kind === 'wraith' ? look.walk : enemy.def.kind === 'boss' ? 'Taunt_Longer' : 'Spawn_Ground_Skeletons';
     // the ghost simply walks out of thin air, so its clip has to loop from the start
     this.play(v, rise, enemy.def.kind === 'wraith' ? { fade: 0 } : { once: true, fit: enemy.emergeTotal + 0.15, fade: 0 });
     this.place(v, 0);
@@ -70,7 +72,7 @@ export class EnemyViews {
   }
 
   hit(enemy: Enemy, strength: number): void { const v = this.views.get(enemy.id); if (v) v.flash = Math.max(v.flash, strength); }
-  shieldBreak(enemy: Enemy): void { const v = this.views.get(enemy.id); if (v?.rig.shield) v.rig.shield.visible = false; }
+  shieldBreak(enemy: Enemy): void { const v = this.views.get(enemy.id); if (v?.rig.parts.shield) v.rig.parts.shield.visible = false; }
 
   cast(enemy: Enemy, time: number): void {
     const v = this.views.get(enemy.id);
@@ -93,14 +95,14 @@ export class EnemyViews {
     const v = this.views.get(id)!;
     this.views.delete(id);
     this.group.remove(v.rig.root);
-    const list = this.pool.get(v.enemy.def.kind) ?? [];
+    const list = this.pool.get(v.enemy.def.id) ?? [];
     list.push(v.rig);
-    this.pool.set(v.enemy.def.kind, list);
+    this.pool.set(v.enemy.def.id, list);
   }
 
   position(id: number): THREE.Vector3 | null {
     const v = this.views.get(id);
-    return v ? new THREE.Vector3(v.x, HEIGHT[v.enemy.def.kind] * 0.55, v.z) : null;
+    return v ? new THREE.Vector3(v.x, ENEMY_LOOKS[v.enemy.def.id].height * 0.55, v.z) : null;
   }
 
   private place(v: View, dt: number): void {
@@ -121,16 +123,19 @@ export class EnemyViews {
     for (const [id, v] of [...this.views]) {
       const { enemy: e, rig } = v;
       const kind = e.def.kind;
+      const look = ENEMY_LOOKS[e.def.id];
       const ease = 1 - Math.exp(-10 * dt);
       v.flash *= Math.exp(-11 * dt);
       v.ice += ((e.freezeT > 0 ? 1 : e.slowT > 0 && e.def.slowEffect > 0 ? 0.38 : 0) - v.ice) * ease;
       v.burn += ((e.burnT > 0 ? 1 : 0) - v.burn) * ease;
+      v.poison += ((e.poison.length ? 0.55 + 0.45 * Math.min(1, e.poison.length / 4) : 0) - v.poison) * ease;
+      const tinge = v.burn > 0.3 ? v.burn : -v.poison;
       if (v.dying >= 0) {
         v.dying += dt;
         const hold = kind === 'boss' ? 2.6 : 0.75;
         const span = kind === 'boss' ? 2.2 : 0.75;
         const d = Math.min(1, Math.max(0, (v.dying - hold) / span));
-        rig.fx.set(v.flash, v.ice, v.burn, d);
+        rig.fx.set(v.flash, v.ice, tinge, d);
         rig.mixer.update(dt);
         rig.head.scale.setScalar(rig.headScale);
         if (d > 0 && d < 1 && Math.random() < dt * (kind === 'boss' ? 160 : 26)) {
@@ -144,10 +149,10 @@ export class EnemyViews {
       const rising = e.emerge > 0 && !over;
       if (v.casting && (over || e.castT <= 0)) v.casting = false;
       if (!rising && !v.casting) {
-        const clip = WALK[kind];
-        const natural = this.factory.stride.get(clip)! * RECIPES[kind].scale;
+        const clip = look.walk;
+        const natural = this.factory.stride.get(clip)! * look.scale;
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
-        else this.play(v, clip, { speed: e.def.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
+        else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
       rig.mixer.update(halted ? 0 : dt);
@@ -157,15 +162,16 @@ export class EnemyViews {
         rig.model.rotation.x = 0.16;
         if (Math.random() < dt * 16) glow.spawn({ x: v.x - e.dx * 0.4 + (Math.random() - 0.5) * 0.6, y: 0.3 + Math.random() * 1.2, z: v.z - e.dz * 0.4 + (Math.random() - 0.5) * 0.6, vy: 0.35, life: 0.9, size: 0.6, endSize: 0.1, color: GHOST, alpha: 0.12, fadeIn: 0.2 });
       }
-      rig.fx.set(v.flash, v.ice, v.burn, rising && kind === 'wraith' ? Math.max(0.002, e.emerge / e.emergeTotal) : 0);
+      rig.fx.set(v.flash, v.ice, tinge, rising && kind === 'wraith' ? Math.max(0.002, e.emerge / e.emergeTotal) : 0);
       if (rising && kind !== 'wraith' && Math.random() < dt * (kind === 'boss' ? 60 : 22)) {
         const r = kind === 'boss' ? 1.7 : 0.6;
         smoke.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.15, z: v.z + (Math.random() - 0.5) * r * 2, vx: (Math.random() - 0.5) * 1.2, vy: 0.7, vz: (Math.random() - 0.5) * 1.2, life: 1, size: 0.6 * r + 0.2, endSize: 1.6 * r, color: DUST, alpha: 0.35, drag: 1.4 });
       }
-      if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * HEIGHT[kind] * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });
-      if (v.ice > 0.2 && Math.random() < dt * 9) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.3 + Math.random() * HEIGHT[kind] * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vy: -0.4, life: 0.8, size: 0.1, endSize: 0.02, color: FROST });
+      if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * look.height * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });
+      if (v.ice > 0.2 && Math.random() < dt * 9) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.3 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vy: -0.4, life: 0.8, size: 0.1, endSize: 0.02, color: FROST });
+      if (v.poison > 0.2 && Math.random() < dt * (3 + 9 * v.poison)) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.8, y: 0.5 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.8, vy: 0.7, life: 0.9, size: 0.13, endSize: 0.22, color: VENOM, alpha: 0.5, fadeIn: 0.1 });
       if (kind === 'boss' && Math.random() < dt * 46) glow.spawn({ x: v.x + (Math.random() - 0.5) * 2, y: Math.random() * 4.2, z: v.z + (Math.random() - 0.5) * 2, vx: -e.dx * 0.7, vy: 1.1 + Math.random(), vz: -e.dz * 0.7, life: 1.3, size: 0.15, endSize: 0.03, color: HELL, drag: 0.4 });
-      if (!rising && (e.hp < e.maxHp || e.shield < e.maxShield) && kind !== 'boss') this.bars.add(v.x, HEIGHT[kind] + 0.35 + (kind === 'wraith' ? 0.3 : 0), v.z, 1.15 + Math.min(0.9, e.def.hp / 400), e.hp / e.maxHp, e.maxShield ? e.shield / e.maxShield : 0);
+      if (!rising && (e.hp < e.maxHp || e.shield < e.maxShield) && kind !== 'boss') this.bars.add(v.x, look.height + 0.35 + (kind === 'wraith' ? 0.3 : 0), v.z, 1.15 + Math.min(0.9, e.def.hp / 400), e.hp / e.maxHp, e.maxShield ? e.shield / e.maxShield : 0);
     }
     this.bars.end();
   }
