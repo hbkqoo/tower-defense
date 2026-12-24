@@ -9,10 +9,10 @@ import type { Scenery, Site } from './site';
 import { water } from './water';
 
 const HARVEST: Palette = {
-  moon: [0xffd3a0, 0xff5a3c], moonPower: 3.6, sky: [0x7e76a8, 0x7a4254], ground: 0x6a462e, ambient: 1.85,
+  moon: [0xffd3a0, 0xff9484], moonPower: 3.6, sky: [0x7e76a8, 0x665a9c], ground: 0x6a462e, ambient: 1.85,
   night: [0x0e0908, 0x160507], horizon: [0x2c1a12, 0x2a0709], zenith: [0x0b0609, 0x0a0204],
   disc: [[4.2, 2.6, 1.1], [4, 0.5, 0.3]], halo: [[0.9, 0.42, 0.13], [0.8, 0.12, 0.08]],
-  haze: [[0.05, 0.029, 0.016], [0.056, 0.018, 0.016]], fog: 0.75, shadow: [[1.08, 0.97, 0.92], [1.06, 0.91, 0.94]],
+  haze: [[0.05, 0.029, 0.016], [0.05, 0.02, 0.03]], fog: 0.75, shadow: [[1.08, 0.97, 0.92], [0.98, 0.92, 1.08]],
 };
 const PROPS = { saturation: 0.62, tint: 0xfff0dc, moss: 0.1, grime: 0.5 };
 

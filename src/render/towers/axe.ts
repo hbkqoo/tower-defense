@@ -4,7 +4,7 @@ import type { Shape } from '../characters';
 import { COLORS } from '../fx';
 import { AXES, CREW, type CrewId } from '../looks/crew';
 import { BRASS, CLOTH, IRON, TIMBER, around, box, moved, placed, rod, type V3 } from '../shapes';
-import type { Seat, ShotLook, TowerLook } from './look';
+import type { Ribbon, Seat, ShotLook, TowerLook } from './look';
 import type { Workshop } from './workshop';
 
 const LOG = 0xb47c44;
@@ -151,6 +151,11 @@ const AMBER = new THREE.Color(4.2, 1.9, 0.35);
 const AMBER_END = new THREE.Color(1.4, 0.3, 0.02);
 const RAGE = new THREE.Color(4.5, 0.5, 0.18);
 const RAGE_END = new THREE.Color(1.1, 0.03, 0.02);
+const HUES = [COLORS.spark, COLORS.spark, AMBER, RAGE];
+const RIBBONS: Ribbon[] = [
+  { color: COLORS.spark, width: 0.24, life: 0.2, strength: 0.6 }, { color: COLORS.spark, width: 0.36, life: 0.26, strength: 0.8 },
+  { color: AMBER, width: 0.34, life: 0.2, tips: 0.95 }, { color: RAGE, width: 0.46, life: 0.32 },
+];
 const stageOf = (p: Projectile): number => (p.stats.returns ? 2 : p.stats.frenzy ? 3 : p.tower.level === 2 ? 1 : 0);
 
 /** A streak of light behind a turning blade; it gets thinner towards its end. */
@@ -183,7 +188,8 @@ export const thrownAxe: ShotLook = {
   dress(mesh, p) { mesh.children.forEach((c, i) => { c.visible = i === stageOf(p); }); },
   pose(mesh, p) {
     const i = stageOf(p);
-    if (i === 2) mesh.children[2].rotation.y = p.t * 17;
+    // the flat one spins as a whole, so that the ribbons hang on the ends of its blades
+    if (i === 2) { mesh.children[2].rotation.y = Math.PI / 2; mesh.rotation.set(0, p.t * 17, 0); }
     else mesh.children[i].rotation.x = p.t * (i === 3 ? 26 : 19);
   },
   endY: 1, rate: 90,
@@ -195,10 +201,25 @@ export const thrownAxe: ShotLook = {
       fx.flash(x, y + 0.8, z, AMBER, 16, 0.1, 8, p.id);
     } else fx.glow.spawn({ x, y, z, life: 0.24, size: i === 3 ? 0.44 : 0.28, endSize: 0.03, color: i === 3 ? RAGE : COLORS.spark, endColor: i === 3 ? RAGE_END : COLORS.spark, alpha: i === 3 ? 0.35 : 0.16 });
   },
-  fire: (show, _v, _p, m) => show.play('axe', m.x),
+  ribbon: (p) => RIBBONS[stageOf(p)],
+  fire(show, _v, p, m) {
+    show.play('axe', m.x);
+    const i = stageOf(p);
+    const way = Math.atan2(p.tz - m.z, p.tx - m.x);
+    show.fx.slash(m.x, m.y, m.z, way - 1.3, 2.6, i === 2 ? 1.5 : 1.1, HUES[i], { width: 0.3, life: 0.2, tilt: 0.5 });
+  },
   strike(show, p, _e, at) {
     show.play('axehit', at.x);
+    const { fx } = show;
     const i = stageOf(p);
-    show.fx.burst(at.x, at.y, at.z, i === 2 ? 16 : 10, i === 2 ? 6 : 5, i === 2 ? AMBER : i === 3 ? RAGE : COLORS.spark, { size: i === 2 ? 0.2 : 0.14, life: 0.3 });
+    const s = p.back ? -1 : 1;
+    const [dx, dz] = [s * (p.x - p.x0), s * (p.z - p.z0)];
+    const way = Math.atan2(dz, dx);
+    const side = Math.random() < 0.5 ? 1 : -1;
+    if (i === 2) fx.slash(at.x, at.y, at.z, way + p.t * 17, 4.4, 1.35, AMBER, { width: 0.42, life: 0.26, tilt: 0.15 });
+    else fx.slash(at.x - Math.cos(way) * 0.35, at.y, at.z - Math.sin(way) * 0.35, way - side * 1.5, side * 3, i ? 1.35 : 1.1, HUES[i], { width: i === 3 ? 0.55 : 0.38, life: 0.24, tilt: side * 0.7 });
+    fx.spray(at.x, at.y, at.z, dx, 1.5, dz, i ? 14 : 9, i ? 10 : 8, 0.5, HUES[i], { size: i === 2 ? 0.18 : 0.14, life: 0.36, end: i === 3 ? RAGE_END : AMBER_END, bounce: true });
+    if (i === 3) { fx.flames(at.x, at.y - 0.3, at.z, 3, 0.5, 0.5, RAGE, RAGE_END, { life: 0.34, up: 1.8, alpha: 0.5 }); fx.flash(at.x, at.y + 0.5, at.z, RAGE, 26, 0.16, 7); }
+    else if (i === 1) fx.flash(at.x, at.y + 0.5, at.z, COLORS.spark, 16, 0.12, 6);
   },
 };

@@ -91,18 +91,45 @@ export const musket: TowerLook = {
 /** A bullet is too fast to be seen: what one sees is the line it draws. */
 const streak = (length: number, r: number) => (w: Workshop): THREE.Object3D => w.solid(rod([0, 0, -length], [0, 0, 0], 0.004, r, 0xffd9a0, { glow: 6 }, 5), rod([0, 0, 0], [0, 0, 0.25], r * 1.7, 0.01, 0xfff0d0, { glow: 7 }, 5));
 const LINE = new THREE.Color(3.4, 2.5, 1.5);
-const line = (life: number, size: number): ShotLook['trail'] => ({ fx }, x, y, z) => fx.glow.spawn({ x, y, z, life, size, endSize: 0.01, color: LINE, alpha: 0.55 });
+const LINE_END = new THREE.Color(1.6, 0.35, 0.04);
+/** the marksman's silver bullet: green, like his cloak */
+const HUNT = new THREE.Color(1.1, 3.6, 1.5);
+const HUNT_END = new THREE.Color(0.05, 0.7, 0.2);
+const HAZE = new THREE.Color(0.3, 0.31, 0.32);
+/** smoke that hangs where the bullet went, long after it */
+const haze: ShotLook['trail'] = ({ fx }, x, y, z) => fx.smoke.spawn({ x, y, z, vx: 0.35, vy: 0.25, life: 0.7, size: 0.1, endSize: 0.45, color: HAZE, alpha: 0.16 });
 const fire = (size: number, sound: 'musket' | 'marksman'): ShotLook['fire'] => (show, v, p, m) => {
   if (!p.slot) show.play(v.tower.stats.volley ? 'volley' : sound, m.x);
   blast(show, m, { x: p.tx, z: p.tz }, size, v.tower.stats.volley ? 7 : 10);
   if (!p.slot) show.fx.flash(m.x, m.y, m.z, LINE, 45, 0.12, 9);
+  if (sound === 'marksman') show.fx.shock(m.x, m.y, m.z, 1.8, 0.25, 0.4);
 };
+/** On through the enemy: sparks fly out behind him, on the line of the shot. */
 const land: ShotLook['land'] = (show, p, x, z) => {
-  if (p.miss) dirt(show, x, z, 0.75, 8);
-  else show.fx.burst(x, 1.15, z, 7, 5, LINE, { size: 0.13, life: 0.25 });
+  const { fx } = show;
+  const [dx, dz] = [p.tx - p.x0, p.tz - p.z0];
+  if (p.miss) {
+    dirt(show, x, z, 0.75, 8);
+    fx.mark('gouge', x, z, 0.9, LINE, { life: 0.4, last: 1.6, end: LINE_END, lines: 0.4, soot: 0.6, turn: Math.atan2(dz, dx), grow: 0.05 });
+    return;
+  }
+  fx.spray(x, 1.15, z, dx, 1.2, dz, 14, 11, 0.4, LINE, { size: 0.14, life: 0.34, end: LINE_END, bounce: true });
+  fx.glow.spawn({ x, y: 1.15, z, life: 0.09, size: 1.1, endSize: 0.3, color: LINE, endColor: LINE_END, alpha: 0.6 });
+};
+const landMarksman: ShotLook['land'] = (show, p, x, z) => {
+  const { fx } = show;
+  const [dx, dz] = [p.tx - p.x0, p.tz - p.z0];
+  const turn = Math.atan2(dz, dx);
+  fx.spray(x, 1.3, z, dx, 1.5, dz, 30, 15, 0.3, HUNT, { size: 0.17, life: 0.45, end: HUNT_END, bounce: true });
+  fx.spray(x, 1.3, z, -dx, 2, -dz, 9, 6, 0.8, LINE, { size: 0.13, life: 0.35, bounce: true });
+  fx.glow.spawn({ x, y: 1.3, z, life: 0.12, size: 2, endSize: 0.5, color: HUNT, endColor: HUNT_END, alpha: 0.6 });
+  fx.mark('gouge', x + Math.cos(turn) * 0.8, z + Math.sin(turn) * 0.8, 1.7, HUNT, { life: 0.7, last: 2.4, end: HUNT_END, lines: 0.6, soot: 0.6, turn, grow: 0.06 });
+  fx.ring(x, z, 0.2, 1.6, 0.24, HUNT, 0.4);
+  fx.shock(x, 1.2, z, 2.2, 0.28, 0.45);
+  fx.flash(x, 1.8, z, HUNT, 55, 0.22, 8);
 };
 export const bullet: ShotLook = {
-  model: streak(3.2, 0.045), endY: 1, rate: 520, trail: line(0.26, 0.085), land,
+  model: streak(3.2, 0.045), endY: 1, rate: 60, trail: haze, ribbon: { color: LINE, width: 0.09, life: 0.2 }, land,
   delay: (p) => (p.stats.volley ? VOLLEY[p.slot] : 0), fire: fire(0.85, 'musket'),
 };
-export const marksman: ShotLook = { model: streak(5.5, 0.07), endY: 1, rate: 700, trail: line(0.55, 0.13), land, fire: fire(1, 'marksman') };
+export const marksman: ShotLook = { model: streak(5.5, 0.07), endY: 1, rate: 130, trail: haze, ribbon: { color: HUNT, width: 0.2, life: 0.42 }, land: landMarksman, fire: fire(1, 'marksman') };

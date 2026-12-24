@@ -200,17 +200,27 @@ const make = (big: boolean): ShotLook => {
     trail({ fx }, x, y, z) {
       fx.glow.spawn({ x, y, z, life: 0.16, size: r * 1.5, endSize: 0.04, color: COLORS.fire, endColor: HOT, alpha: 0.35 });
       if (Math.random() < 0.5) fx.smoke.spawn({ x, y, z, vx: 0.4, vy: 0.3, life: 0.7, size: r * 0.8, endSize: r * 2.2, color: SMOKE, alpha: 0.28 });
+      if (Math.random() < 0.25) fx.embers(x, y, z, 1, r * 0.5, COLORS.fire, COLORS.fireEnd, { life: 0.6, up: 0.4 });
     },
+    ribbon: { color: big ? COLORS.flame : COLORS.fire, width: r * 0.9, life: big ? 0.34 : 0.2, strength: big ? 1 : 0.7 },
     fire(show, v, p, m) {
       show.play(big ? 'siege' : 'cannon', m.x);
       const quick = v.tower.branch === 'b';
       blast(show, m, { x: p.tx, z: p.tz }, big ? 2.1 : quick ? 1 : 1.25, big ? 18 : quick ? 8 : 12);
-      show.fx.flash(m.x, m.y, m.z, COLORS.fire, big ? 220 : 110, 0.18);
-      if (big) show.fx.shake = Math.max(show.fx.shake, 0.3);
+      const { fx } = show;
+      fx.flash(m.x, m.y, m.z, COLORS.fire, big ? 220 : 110, 0.18);
+      fx.spray(m.x, m.y, m.z, p.tx - m.x, 0.7 - m.y, p.tz - m.z, big ? 34 : quick ? 9 : 16, big ? 17 : 12, 0.32, COLORS.spark, { size: big ? 0.2 : 0.14, life: 0.4, end: COLORS.fireEnd });
+      fx.shock(m.x, m.y, m.z, big ? 3.6 : 2, big ? 0.36 : 0.24, big ? 0.8 : quick ? 0.25 : 0.4);
+      if (big) fx.shake = Math.max(fx.shake, 0.3);
     },
     land(show, p, x, z) {
       show.fx.explosion(x, z, p.stats.splash!, big);
       dirt(show, x, z, big ? 1.9 : 1.25, big ? 26 : 14);
+      // it came flat, so everything is thrown on in its direction: that is what pushes them back
+      const [dx, dz] = [p.tx - p.x0, p.tz - p.z0];
+      const d = Math.hypot(dx, dz) || 1;
+      show.fx.spray(x, 0.6, z, dx, d * 0.35, dz, big ? 34 : 18, big ? 19 : 13, 0.42, COLORS.fire, { size: big ? 0.24 : 0.17, life: 0.5, end: COLORS.fireEnd, bounce: true });
+      for (let i = 1; i <= (big ? 4 : 2); i++) show.fx.later(i * 0.045, () => show.fx.flames(x + (dx / d) * i * 0.75, 0.3, z + (dz / d) * i * 0.75, big ? 4 : 3, p.stats.splash! * 0.45, big ? 0.85 : 0.6, COLORS.flame, COLORS.flameEnd, { life: 0.42, speed: 1.5, up: 2.4, alpha: big ? 0.32 : 0.45 }));
       show.play('explosion', x, big ? 1 : 0.6);
     },
   };
