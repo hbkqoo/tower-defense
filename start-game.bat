@@ -14,8 +14,7 @@ if not defined CHROME (
   pause
   exit /b
 )
-rem A separate profile, because the graphics card can only be chosen when Chrome starts.
-set "PROFILE=%HERE%.chrome"
-start "" cmd /v:on /c "timeout /t 2 /nobreak >nul & start "" "!CHROME!" --user-data-dir="!PROFILE!" --no-first-run --no-default-browser-check --force_high_performance_gpu --start-maximized --app=http://127.0.0.1:15289/"
+rem Opens the page once the server below has had time to start.
+start "" /min cmd /v:on /c "timeout /t 2 /nobreak >nul & start "" "!CHROME!" http://127.0.0.1:15289/"
 call npm run preview
 pause

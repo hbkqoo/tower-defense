@@ -171,8 +171,8 @@ async def details(r: Run) -> None:
     await p.wait_for_timeout(100)
     await p.mouse.down()
     await r.ev("__td.app.game.towerAt(1).kills++")
+    r.check("the panel counts kills", await r.until("document.querySelector('.kills')?.textContent === '1'", 1))
     await p.wait_for_timeout(120)
-    r.check("the panel counts kills", await r.ev("document.querySelector('.kills')?.textContent") == "1")
     await p.mouse.up()
     await p.wait_for_timeout(60)
     r.check("a kill during a click does not swallow the click", await r.ev("__td.app.game.towerAt(1).level") == 2)
@@ -219,8 +219,8 @@ async def details(r: Run) -> None:
             if tower:
                 await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t); __td.app.flush(); })()")
             for i in range(14):
-                await r.ev(f"__td.app.select({i})")
-                await p.wait_for_timeout(60)
+                await r.ev(f"(() => {{ __td.app.select({i}); window.__f = __td.frames(); }})()")
+                await r.until("__td.frames() > __f + 1", 3)
                 bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), b = document.querySelector('.next').getBoundingClientRect();
                   return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || (a.right > b.left && a.bottom > b.top); })()""")
                 if bad:

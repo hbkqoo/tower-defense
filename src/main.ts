@@ -33,9 +33,13 @@ async function boot(): Promise<void> {
 
   let last = performance.now();
   let frames = 0;
+  let ready = false;
+  const uncapped = params.has('nocap');
   const waiting: (() => void)[] = [];
   stage.renderer.setAnimationLoop(() => {
     const now = performance.now();
+    // a 240 Hz screen would otherwise keep the graphics card at full load, even on the title and during a pause
+    if (ready && !uncapped && now - last < (app.started && !app.paused ? 1000 / 120 - 1.5 : 1000 / 60 - 4)) return;
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     app.frame(dt, now / 1000);
@@ -50,6 +54,7 @@ async function boot(): Promise<void> {
     const busy = await frameTime(nextFrame, 4, 20, 1500);
     if (idle && busy && busy > Math.max(23, idle * 1.4) && stepDown(gpu, name, busy)) { app.hud.loading('調整畫質…'); location.reload(); return; }
   }
+  ready = true;
   app.hud.ready();
 }
 
