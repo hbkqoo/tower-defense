@@ -25,6 +25,8 @@ export interface Look {
   dyeAmount?: number; dyeFrom?: number;
   /** the dye follows the brightness of the original paint; above 1 it lightens dark cloth */
   dyeGain?: number;
+  /** only blue, green and purple take the dye: skin, hair, leather and wood stay as painted */
+  dyeCool?: boolean;
   /** light along the outline; it is what keeps enemies readable in the dark. One for the whole character */
   rim: number; rimPower: number;
   metal?: number;
@@ -86,7 +88,7 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   /** colour of the edges while it dissolves; w = how far it has turned to coal */
   const doom = perObject(new THREE.Vector4(6, 1.6, 0.25, 0), (v, d) => { if (d.doom) v.copy(d.doom); });
   const seed = perObject(0, () => {}).onObjectUpdate(({ object }: any) => object.userData.seed);
-  // tone = tint and saturation, dye = colour and amount, k = how colourful a texel must be to take the dye, metal, wear, gore
+  // tone = tint and saturation, dye = colour and amount, k = how colourful a texel must be to take the dye (below 0: and only the cool colours take it), metal, wear, gore
   const [tone, dye, k] = map ? [attribute('tone', 'vec4') as any, attribute('dye', 'vec4') as any, attribute('k', 'vec4') as any] : [];
   const surf = map ? null : (attribute('surf', 'vec3') as any);
   /** shapes: how far loose cloth swings, wear, gore */
@@ -95,7 +97,7 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   const high = raw.r.max(raw.g).max(raw.b);
   const chroma = high.sub(raw.r.min(raw.g).min(raw.b)).div(high.add(0.001));
   const luma = raw.dot(vec3(0.3, 0.59, 0.11));
-  const dyed = map ? mix(raw, dye.xyz.mul(luma.mul(1.7).add(0.03)), smoothstep(k.x, k.x.add(0.18), chroma).mul(dye.w)) : raw;
+  const dyed = map ? mix(raw, dye.xyz.mul(luma.mul(1.7).add(0.03)), smoothstep(k.x.abs(), k.x.abs().add(0.18), chroma).mul(dye.w).mul(step(raw.r.mul(1.1), raw.g.max(raw.b)).max(step(0, k.x)))) : raw;
   const own = map ? (saturation(dyed, mix(tone.w, float(1), dye.w.mul(0.6))) as any).mul(tone.xyz) : dyed;
   const old = ghost ? null : weathered({ color: own, metal: surf ? surf.y : k.y, rough: surf ? surf.x : mix(float(0.78), float(0.5), step(0.01, k.y)), wear: extra ? extra.y : k.z, gore: extra ? extra.z : k.w, seed });
   // light comes from above and hardly reaches the legs
@@ -192,7 +194,7 @@ export class CharacterFactory {
 
   create(recipe: Recipe): Rig {
     let template = this.templates.get(recipe);
-    if (!template) this.templates.set(recipe, (template = this.build(recipe)));
+    if (!template) this.templates.set(recipe, (template = quiet(this.build(recipe))));
     const model = SkeletonUtils.clone(template);
     model.scale.set(recipe.wide ?? 1, recipe.tall ?? 1, recipe.wide ?? 1).multiplyScalar(recipe.scale);
     const root = new THREE.Group();
@@ -221,7 +223,7 @@ export class CharacterFactory {
   action(rig: Rig, clip: string): THREE.AnimationAction {
     let a = rig.actions.get(clip);
     if (!a) {
-      const c = this.clips.get(clip);
+      const c = this.clips.get(clip) ?? this.part(clip);
       if (!c) throw new Error(`unknown clip "${clip}"`);
       rig.actions.set(clip, (a = rig.mixer.clipAction(this.own(rig.recipe, c))));
     }
@@ -256,6 +258,21 @@ export class CharacterFactory {
     }));
     mine.set(walk.name, clip);
     return clip;
+  }
+
+  /** "Name@from-to": these seconds of a clip. Cut by sampling, because many tracks have no keys in between. */
+  private part(name: string): THREE.AnimationClip | undefined {
+    const [, source, from, to] = /^(.+)@([\d.]+)-([\d.]+)$/.exec(name) ?? [];
+    const whole = this.clips.get(source);
+    if (!whole) return undefined;
+    const tracks = whole.tracks.map((t) => {
+      const at = (t as any).createInterpolant();
+      const times = [+from, ...[...t.times].filter((x) => x > +from && x < +to), +to];
+      return new (t.constructor as typeof THREE.KeyframeTrack)(t.name, times.map((x) => x - +from), times.flatMap((x) => [...at.evaluate(x)]) as any);
+    });
+    const c = new THREE.AnimationClip(name, +to - +from, tracks);
+    this.clips.set(name, c);
+    return c;
   }
 
   // ---- templates ---------------------------------------------------------
@@ -390,7 +407,7 @@ function dressed(g: THREE.BufferGeometry, look: Look): THREE.BufferGeometry {
   const dye = new THREE.Color(look.dye ?? 0xffffff).multiplyScalar(look.dyeGain ?? 1);
   fill('tone', [tint.r, tint.g, tint.b, look.sat]);
   fill('dye', [dye.r, dye.g, dye.b, look.dye === undefined ? 0 : look.dyeAmount ?? 1]);
-  fill('k', [look.dyeFrom ?? 0.3, look.metal ?? 0, look.wear ?? 0, look.gore ?? 0]);
+  fill('k', [(look.dyeFrom ?? 0.3) * (look.dyeCool ? -1 : 1), look.metal ?? 0, look.wear ?? 0, look.gore ?? 0]);
   return g;
 }
 /** Scales a limb or the torso across its length, in the pose it was modelled in (arms stretched out). */
@@ -430,4 +447,11 @@ function rigid(geometry: THREE.BufferGeometry, skeleton: THREE.Skeleton, bone: n
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : bone)), 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
   return g;
+}
+
+/** Hides every branch of the skeleton in which there is nothing to draw: the renderer would search all bones of all people again in each pass. They still move the skin. */
+function quiet(o: THREE.Object3D): THREE.Object3D {
+  const draws = (x: THREE.Object3D): boolean => (x as THREE.Mesh).isMesh || !!x.userData.part || x.children.some(draws);
+  for (const c of o.children) if (draws(c)) quiet(c); else c.visible = false;
+  return o;
 }
