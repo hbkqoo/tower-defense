@@ -1,3 +1,5 @@
+import { store } from './storage';
+
 /** Files live in public/audio/<name>.mp3; sources and licences are listed in CREDITS.md. */
 const SFX = {
   click: 0.35, build: 0.7, upgrade: 0.6, sell: 0.55, bolt: 0.3, heavybolt: 0.6, catapult: 0.55, explosion: 0.6, meteor: 0.85, ice: 0.32, freeze: 0.6, lightning: 0.4, smite: 0.85,
@@ -7,17 +9,24 @@ const LOOPS = { wind: 0.32, music: 0.34, boss: 0.45 } as const;
 export type Sfx = keyof typeof SFX;
 type Loop = keyof typeof LOOPS;
 
+function readVolume(): number {
+  const v = Number.parseFloat(store.get('td.volume') ?? '');
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.7;
+}
+
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly loops = new Map<Loop, GainNode>();
   private readonly lastPlayed = new Map<Sfx, number>();
-  volume = Number(localStorage.getItem('td.volume') ?? 0.7);
-  muted = localStorage.getItem('td.muted') === '1';
+  /** What every loop should be at, also while its file is still on the way. */
+  private readonly wanted = new Map<Loop, number>([['wind', 1], ['music', 1]]);
+  volume = readVolume();
+  muted = store.get('td.muted') === '1';
 
-  /** Must be called from a user gesture. */
-  async start(): Promise<void> {
+  /** Must be called from a user gesture. The opening sound plays as soon as it has arrived. */
+  async start(opening: Sfx): Promise<void> {
     if (this.ctx) return;
     this.ctx = new AudioContext();
     const limiter = this.ctx.createDynamicsCompressor();
@@ -31,15 +40,15 @@ export class GameAudio {
         const res = await fetch(`./audio/${name}.mp3`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         this.buffers.set(name, await this.ctx!.decodeAudioData(await res.arrayBuffer()));
+        if (name === opening) this.play(opening);
+        if (name in LOOPS) this.loop(name as Loop, this.wanted.get(name as Loop) ?? 0);
       } catch (e) { console.warn(`audio "${name}" unavailable:`, e); }
     }));
-    this.loop('wind', 1);
-    this.loop('music', 1);
   }
 
   private apply(): void { if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05); }
-  setVolume(v: number): void { this.volume = v; localStorage.setItem('td.volume', String(v)); this.apply(); }
-  toggleMute(): boolean { this.muted = !this.muted; localStorage.setItem('td.muted', this.muted ? '1' : '0'); this.apply(); return this.muted; }
+  setVolume(v: number): void { this.volume = v; store.set('td.volume', String(v)); this.apply(); }
+  toggleMute(): boolean { this.muted = !this.muted; store.set('td.muted', this.muted ? '1' : '0'); this.apply(); return this.muted; }
   suspend(on: boolean): void { if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()); }
 
   /** x is the board position (-24..24), used for stereo panning. */
@@ -61,6 +70,7 @@ export class GameAudio {
   }
 
   loop(name: Loop, level: number, fade = 2): void {
+    this.wanted.set(name, level);
     if (!this.ctx) return;
     let g = this.loops.get(name);
     if (!g) {

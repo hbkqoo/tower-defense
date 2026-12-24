@@ -25,7 +25,7 @@ export class CameraRig {
     const end = () => { this.drag = null; };
     dom.addEventListener('pointerup', end);
     dom.addEventListener('pointercancel', end);
-    window.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.code); });
+    window.addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) this.keys.add(e.code); });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
   }

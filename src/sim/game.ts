@@ -5,7 +5,7 @@ export interface Enemy {
   id: number; def: EnemyDef; hp: number; maxHp: number; shield: number; maxShield: number; dist: number; offset: number; x: number; z: number; dx: number; dz: number;
   /** seconds left of climbing out of the ground: cannot move or be hit */
   emerge: number; emergeTotal: number;
-  slow: number; slowT: number; freezeT: number; stunT: number; burnDps: number; burnT: number;
+  slow: number; slowT: number; freezeT: number; stunT: number; burnDps: number; burnT: number; burnBy: Tower | null;
   castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
 }
 export interface Tower {
@@ -109,7 +109,7 @@ export class Game {
     return true;
   }
 
-  sellValue(tower: Tower): number { return Math.floor(tower.spent * RULES.sellRefund); }
+  sellValue(tower: Tower): number { return Math.floor(tower.spent * RULES.sellRefund + 1e-6); } // 360 * 0.7 is 251.99…
 
   sell(tower: Tower): boolean {
     const i = this.towers.indexOf(tower);
@@ -132,7 +132,7 @@ export class Game {
     const dt = STEP;
     this.time += dt;
     this.stepSpawns(dt);
-    for (const e of this.enemies) if (!e.dead) this.stepEnemy(e, dt);
+    for (const e of this.enemies) { if (this.over) return; if (!e.dead) this.stepEnemy(e, dt); }
     if (this.over) return;
     for (const z of this.zones) {
       z.t -= dt;
@@ -171,7 +171,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, castT: 0, castCd: def.kind === 'mage' ? MAGE.interval * 0.6 : 0, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, castT: 0, castCd: def.kind === 'mage' ? MAGE.interval * 0.6 : 0, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);
@@ -195,7 +195,7 @@ export class Game {
 
   private stepEnemy(e: Enemy, dt: number): void {
     if (e.emerge > 0) { e.emerge -= dt; return; }
-    if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'magic', null, 0, true); if (e.dead) return; }
+    if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'magic', e.burnBy, 0, true); if (e.dead) return; }
     e.slowT = Math.max(0, e.slowT - dt);
     e.dist += this.speedOf(e) * dt;
     this.place(e);
@@ -287,7 +287,7 @@ export class Game {
     t.aimX = target.x;
     t.aimZ = target.z;
     if (s.aura) {
-      for (const e of candidates) { this.damage(e, s.damage, s.type, t); this.applyEffects(e, s); }
+      for (const e of candidates) { this.damage(e, s.damage, s.type, t); this.applyEffects(e, s, t); }
       this.emit({ type: 'aura', tower: t, hits: candidates.length });
       return;
     }
@@ -347,7 +347,7 @@ export class Game {
         const d = Math.hypot(e.x - p.tx, e.z - p.tz);
         if (d > s.splash + e.def.radius * 0.5) continue;
         this.damage(e, s.damage * (1 - 0.4 * Math.min(1, d / s.splash)), s.type, p.tower, s.pierce);
-        if (!e.dead) { this.applyEffects(e, s); if (p.freeze) e.freezeT = Math.max(e.freezeT, s.freezeTime! * (0.35 + 0.65 * e.def.slowEffect)); }
+        if (!e.dead) { this.applyEffects(e, s, p.tower); if (p.freeze) e.freezeT = Math.max(e.freezeT, s.freezeTime! * (0.35 + 0.65 * e.def.slowEffect)); }
       }
       if (p.freeze) this.emit({ type: 'freeze', x: p.tx, z: p.tz, r: s.splash });
     } else if (p.target && !p.target.dead) {
@@ -361,9 +361,10 @@ export class Game {
     this.emit({ type: 'impact', projectile: p, x: p.tx, z: p.tz });
   }
 
-  private applyEffects(e: Enemy, s: TowerStats): void {
-    if (s.slow && e.def.slowEffect > 0) { if (s.slow >= e.slow || e.slowT <= 0) e.slow = s.slow; e.slowT = Math.max(e.slowT, s.slowTime!); }
-    if (s.burnDps) { if (s.burnDps >= e.burnDps || e.burnT <= 0) e.burnDps = s.burnDps; e.burnT = s.burnTime!; }
+  private applyEffects(e: Enemy, s: TowerStats, tower: Tower): void {
+    // a weaker effect must not prolong a stronger one: it waits until that has run out
+    if (s.slow && e.def.slowEffect > 0 && (s.slow >= e.slow || e.slowT <= 0)) { e.slowT = Math.max(s.slow === e.slow ? e.slowT : 0, s.slowTime!); e.slow = s.slow; }
+    if (s.burnDps && (s.burnDps >= e.burnDps || e.burnT <= 0)) { e.burnDps = s.burnDps; e.burnT = s.burnTime!; e.burnBy = tower; }
     if (s.stun) e.stunT = Math.max(e.stunT, s.stun * (0.35 + 0.65 * e.def.slowEffect));
   }
 

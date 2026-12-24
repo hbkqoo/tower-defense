@@ -31,7 +31,7 @@ export class Stage {
 
   constructor(private readonly q: Quality, forceWebGL = false) {
     this.renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio) * (q.pixelRatio < 1 ? q.pixelRatio : 1));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled = true;

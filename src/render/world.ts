@@ -136,7 +136,7 @@ export class World {
       const light = new THREE.PointLight(0xffa14d, 30, 13, 1.7);
       light.position.set(lx, y, lz);
       if (i < 4 || this.q.volumeSteps > 50) light.layers.enable(VOLUME_LAYER);
-      this.group.add(light);
+      if (i < this.q.lamps) this.group.add(light);
       this.flames.push({ x: lx, y: y - 0.25, z: lz, size: 0.42, rate: 10, acc: 0, light, base: 30, phase: i * 1.7, kind: 'fire' });
     });
 

@@ -86,5 +86,7 @@ export class Particles {
     this.pos.needsUpdate = this.col.needsUpdate = this.rot.needsUpdate = true;
   }
 
+  clear(): void { this.n = 0; this.update(0); }
+
   get count(): number { return this.n; }
 }

@@ -316,7 +316,7 @@ export class TowerViews {
   // ---- lifecycle ---------------------------------------------------------
   place(t: Tower, upgraded: boolean): void {
     const old = this.views.get(t.id);
-    if (old) this.group.remove(old.root);
+    if (old) this.discard(old.root);
     const v = this.create(t.kind, t.level, t.branch);
     v.tower = t;
     v.built = upgraded ? 0.55 : 0;
@@ -333,13 +333,16 @@ export class TowerViews {
   remove(t: Tower): void {
     const v = this.views.get(t.id);
     if (!v) return;
-    this.group.remove(v.root);
+    this.discard(v.root);
     this.views.delete(t.id);
     this.fx.puff(t.x, 0.6, t.z, 22, 2.8, 1.3);
     this.fx.burst(t.x, 1.2, t.z, 24, 4, COLORS.gold, { size: 0.14, life: 0.9 });
   }
 
-  clear(): void { for (const v of this.views.values()) this.group.remove(v.root); this.views.clear(); this.preview(null, null, 0); }
+  /** The renderer remembers every object it has drawn until that object says it is gone. */
+  private discard(root: THREE.Object3D): void { this.group.remove(root); root.traverse((o) => o.dispose()); }
+
+  clear(): void { for (const v of this.views.values()) this.discard(v.root); this.views.clear(); this.preview(null, null, 0); }
 
   muzzle(t: Tower): THREE.Vector3 {
     const v = this.views.get(t.id);
@@ -366,20 +369,26 @@ export class TowerViews {
   preview(pad: number | null, kind: TowerKind | null, level: number): void {
     const key = pad === null || !kind ? '' : `${pad}/${kind}/${level}`;
     if ((this.ghost?.key ?? '') === key) return;
-    if (this.ghost) this.group.remove(this.ghost.root);
+    if (this.ghost) this.discard(this.ghost.root);
     this.ghost = null;
     if (pad === null || !kind) return;
     const v = this.create(kind, level, null);
     v.key = key;
+    const m = this.ghostMaterials[kind] ??= this.ghostMaterial(kind);
+    v.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = m; o.castShadow = false; } });
+    v.root.position.set(PADS[pad].x, PAD_TOP, PADS[pad].z);
+    this.ghost = v;
+    this.group.add(v.root);
+  }
+
+  private readonly ghostMaterials: Partial<Record<TowerKind, THREE.Material>> = {};
+  private ghostMaterial(kind: TowerKind): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
     const c = new THREE.Color(ACCENT[kind]);
     const f = (normalView as any).dot(positionViewDirection).clamp(0, 1).oneMinus();
     m.colorNode = vec3(c.r, c.g, c.b).mul(1.6);
     m.opacityNode = f.pow(1.3).mul(0.8).add(0.1);
-    v.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = m; o.castShadow = false; } });
-    v.root.position.set(PADS[pad].x, PAD_TOP, PADS[pad].z);
-    this.ghost = v;
-    this.group.add(v.root);
+    return m;
   }
 
   update(dt: number, now: number): void {

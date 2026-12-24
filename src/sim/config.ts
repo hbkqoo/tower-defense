@@ -63,7 +63,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
       { name: '風暴塔', desc: '閃電連鎖 4 個敵人，傷害提升。', cost: 150, range: 8.6, cooldown: 1.4, damage: 56, type: 'magic', chain: 4, chainFalloff: 0.78 },
     ],
     branches: {
-      a: { name: '雷暴之眼', desc: '閃電連鎖 8 個敵人，幾乎不衰減。', cost: 230, range: 9, cooldown: 1.35, damage: 70, type: 'magic', chain: 8, chainFalloff: 0.9 },
+      a: { name: '雷暴之眼', desc: '閃電連鎖 8 個敵人，每跳只減弱 10%。', cost: 230, range: 9, cooldown: 1.35, damage: 70, type: 'magic', chain: 8, chainFalloff: 0.9 },
       b: { name: '天罰', desc: '召喚落雷轟擊血量最高的敵人。', cost: 240, range: 11, cooldown: 2.6, damage: 330, type: 'magic', splash: 1.5, targeting: 'strongest' },
     },
   },
@@ -81,8 +81,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   rogue: { kind: 'rogue', name: '骷髏盜賊', desc: '跑得很快，血量低。', hp: 52, speed: 3.7, reward: 8, leak: 1, radius: 0.6, armor: 0, resist: 0, slowEffect: 1 },
   warrior: { kind: 'warrior', name: '骷髏戰士', desc: '護甲抵擋一半物理傷害，盾牌要先打破。', hp: 210, speed: 1.6, reward: 16, leak: 2, radius: 0.75, armor: 0.5, resist: 0, shield: 90, slowEffect: 1 },
   mage: { kind: 'mage', name: '死靈法師', desc: '復活附近倒下的同伴，優先擊殺。', hp: 170, speed: 1.75, reward: 20, leak: 2, radius: 0.65, armor: 0, resist: 0.4, slowEffect: 1 },
-  wraith: { kind: 'wraith', name: '幽靈', desc: '抵擋 70% 物理傷害，不受減速影響。', hp: 125, speed: 2.5, reward: 14, leak: 1, radius: 0.6, armor: 0.7, resist: 0, slowEffect: 0 },
-  boss: { kind: 'boss', name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4 },
+  wraith: { kind: 'wraith', name: '幽靈', desc: '抵擋 70% 物理傷害，不受減速影響，冰凍與擊暈也較短。', hp: 125, speed: 2.5, reward: 14, leak: 1, radius: 0.6, armor: 0.7, resist: 0, slowEffect: 0 },
+  boss: { kind: 'boss', name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。減速、冰凍與擊暈的效果較弱。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4 },
 };
 
 export const MAGE = { interval: 6, range: 6.5, corpseTime: 6, reviveHp: 0.55, maxPerCast: 2, castTime: 1.1 };

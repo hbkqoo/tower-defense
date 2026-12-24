@@ -9,15 +9,16 @@ import { VOLUME_LAYER } from './stage';
 
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 export const COLORS = {
-  fire: C(6, 2.3, 0.4), fireEnd: C(1.4, 0.1, 0.01), ice: C(0.9, 2.6, 4.2), iceEnd: C(0.1, 0.5, 1.2), storm: C(2.4, 1.7, 6), stormEnd: C(0.5, 0.15, 1.6), spark: C(5, 3.4, 1.6),
+  fire: C(6, 2.3, 0.4), ember: C(2, 0.62, 0.09), fireEnd: C(1.4, 0.1, 0.01), ice: C(0.9, 2.6, 4.2), iceEnd: C(0.1, 0.5, 1.2), storm: C(2.4, 1.7, 6), stormEnd: C(0.5, 0.15, 1.6), spark: C(5, 3.4, 1.6),
   dust: C(0.11, 0.095, 0.085), smoke: C(0.03, 0.026, 0.028), soul: C(0.4, 3.8, 2), hell: C(5, 0.5, 0.1), gold: C(4, 2.6, 0.7),
 };
 
 interface Ring { mesh: THREE.Mesh; t: number; life: number; r0: number; r1: number; peak: number; data: THREE.Vector4 }
-interface Flash { light: THREE.PointLight; t: number; life: number; peak: number }
+interface Flash { light: THREE.PointLight; t: number; life: number; peak: number; owner: number }
 interface Bolt { mesh: THREE.Mesh; t: number; life: number; from: THREE.Vector3; to: THREE.Vector3; width: number; jitter: number; next: number; wobble: Float32Array }
-interface Shot { mesh: THREE.Object3D; from: THREE.Vector3; lastX: number; lastY: number; lastZ: number; kind: Projectile['kind'] }
-interface ZoneView { mesh: THREE.Mesh; zone: Zone; data: THREE.Vector4; acc: number }
+interface Shot { mesh: THREE.Object3D; from: THREE.Vector3; lastX: number; lastY: number; lastZ: number; kind: Projectile['kind']; acc: number }
+/** left: seconds to fade out once the game is over and the zone itself no longer runs */
+interface ZoneView { mesh: THREE.Mesh; zone: Zone; data: THREE.Vector4; acc: number; left: number | null }
 
 const BOLT_POINTS = 18;
 
@@ -46,7 +47,7 @@ export class Fx {
       light.position.set(0, -20, 0);
       if (i < 4) light.layers.enable(VOLUME_LAYER);
       this.group.add(light);
-      this.flashes.push({ light, t: 1, life: 1, peak: 0 });
+      this.flashes.push({ light, t: 1, life: 1, peak: 0, owner: 0 });
     }
     const quad = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     const ringMat = this.ringMaterial();
@@ -98,15 +99,20 @@ export class Fx {
     const p = positionWorld as any;
     const n = (mx_noise_float as any)(vec3(p.xz.mul(2.2), time.mul(1.2))).mul(0.6).add((mx_noise_float as any)(vec3(p.xz.mul(5.5), time.mul(2))).mul(0.4)).add(0.5);
     const edge = smoothstep(1, 0.55, r.add(n.sub(0.5).mul(0.35)));
-    m.colorNode = mix(vec3(1.1, 0.07, 0.01), vec3(6, 2.2, 0.35), smoothstep(0.45, 0.9, n)) as any;
+    m.colorNode = mix(vec3(1.1, 0.07, 0.01), vec3(3, 0.95, 0.12), smoothstep(0.45, 0.95, n)) as any;
     m.opacityNode = edge.mul(smoothstep(0.25, 0.6, n)).mul(d.w).mul(float(0.9));
     return m;
   }
 
-  flash(x: number, y: number, z: number, color: THREE.Color, peak: number, life: number, range = 14): void {
-    let best = this.flashes[0];
-    for (const f of this.flashes) if (this.flashLevel(f) < this.flashLevel(best)) best = f;
-    if (!best || this.flashLevel(best) > peak) return;
+  /** A lasting source passes its id as owner and calls this every frame: it then keeps one light instead of taking a new one each time. */
+  flash(x: number, y: number, z: number, color: THREE.Color, peak: number, life: number, range = 14, owner = 0): void {
+    let best = owner ? this.flashes.find((f) => f.owner === owner && f.t < f.life) : undefined;
+    if (!best) {
+      best = this.flashes[0];
+      for (const f of this.flashes) if (this.flashLevel(f) < this.flashLevel(best)) best = f;
+      if (this.flashLevel(best) > peak) return;
+    }
+    best.owner = owner;
     best.light.position.set(x, y, z);
     const m = Math.max(color.r, color.g, color.b);
     best.light.color.setRGB(color.r / m, color.g / m, color.b / m);
@@ -155,10 +161,10 @@ export class Fx {
 
   explosion(x: number, z: number, r: number, big: boolean): void {
     this.burst(x, 0.4, z, big ? 90 : 42, big ? 11 : 7.5, COLORS.fire, { size: big ? 0.5 : 0.36, life: 0.65, end: COLORS.fireEnd, gravity: 9, drag: 2.4 });
-    this.burst(x, 0.5, z, big ? 26 : 12, 2.4, COLORS.fire, { size: big ? 2.4 : 1.5, life: 0.4, end: COLORS.fireEnd, gravity: -1.5, alpha: 0.45, drag: 3 });
+    this.burst(x, 0.5, z, big ? 26 : 12, 2.4, COLORS.fire, { size: big ? 2.4 : 1.5, life: 0.4, end: COLORS.fireEnd, gravity: -1.5, alpha: 0.22, drag: 3 });
     this.puff(x, 0.4, z, big ? 20 : 10, r * 0.9, big ? 1.5 : 1, COLORS.smoke, 0.5);
-    this.ring(x, z, 0.4, r * 1.15, 0.4, COLORS.fire, 0.8);
-    this.flash(x, 1.8, z, COLORS.fire, big ? 420 : 190, big ? 0.55 : 0.38, big ? 22 : 15);
+    this.ring(x, z, 0.4, r * 1.15, 0.4, COLORS.fire, 0.35);
+    this.flash(x, 3, z, COLORS.fire, big ? 300 : 130, big ? 0.55 : 0.38, big ? 22 : 15);
     this.shake = Math.min(1, this.shake + (big ? 0.42 : 0.12));
   }
 
@@ -212,7 +218,7 @@ export class Fx {
   }
 
   launch(p: Projectile, muzzle: THREE.Vector3): void {
-    this.shots.set(p.id, { mesh: this.model(p.kind), from: muzzle.clone(), lastX: muzzle.x, lastY: muzzle.y, lastZ: muzzle.z, kind: p.kind });
+    this.shots.set(p.id, { mesh: this.model(p.kind), from: muzzle.clone(), lastX: muzzle.x, lastY: muzzle.y, lastZ: muzzle.z, kind: p.kind, acc: 0 });
   }
 
   private updateShots(dt: number, live: Projectile[]): void {
@@ -230,18 +236,17 @@ export class Fx {
       s.mesh.position.set(x, y, z);
       if (lob) { s.mesh.rotation.x += dt * 7; s.mesh.rotation.z += dt * 4; }
       else if (Math.hypot(x - s.lastX, y - s.lastY, z - s.lastZ) > 1e-3) s.mesh.lookAt(2 * x - s.lastX, 2 * y - s.lastY, 2 * z - s.lastZ);
-      const steps = lob ? 3 : 2;
-      for (let i = 0; i < steps; i++) {
+      s.acc += dt * (lob ? 180 : 120) * this.density;
+      for (; s.acc >= 1; s.acc--) {
         const u = Math.random();
         const px = s.lastX + (x - s.lastX) * u;
         const py = s.lastY + (y - s.lastY) * u;
         const pz = s.lastZ + (z - s.lastZ) * u;
-        if (Math.random() > dt * 144 * this.density) continue;
         if (lob) this.glow.spawn({ x: px, y: py, z: pz, vx: (Math.random() - 0.5) * 0.8, vy: 0.4, vz: (Math.random() - 0.5) * 0.8, life: 0.5, size: s.kind === 'meteor' ? 1.1 : 0.7, endSize: 0.1, color: COLORS.fire, endColor: COLORS.fireEnd, alpha: 0.55 });
         else if (s.kind === 'ice') this.glow.spawn({ x: px, y: py, z: pz, life: 0.4, size: 0.4, endSize: 0.05, color: COLORS.ice, endColor: COLORS.iceEnd, alpha: 0.6 });
         else this.glow.spawn({ x: px, y: py, z: pz, life: 0.16, size: s.kind === 'heavybolt' ? 0.34 : 0.16, endSize: 0.02, color: COLORS.spark, alpha: 0.35 });
       }
-      if (lob) this.flash(x, y, z, COLORS.fire, 34, 0.1, 11);
+      if (lob && dt > 0) this.flash(x, y, z, COLORS.fire, 48, 0.1, 11, p.id);
       s.lastX = x; s.lastY = y; s.lastZ = z;
     }
     for (const [id, s] of this.shots) if (!alive.has(id)) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); this.shots.delete(id); }
@@ -256,10 +261,22 @@ export class Fx {
     const data = new THREE.Vector4(0, 0, 0, 0);
     mesh.userData.fx = data;
     this.group.add(mesh);
-    this.zones.set(zone.id, { mesh, zone, data, acc: 0 });
+    this.zones.set(zone.id, { mesh, zone, data, acc: 0, left: null });
+  }
+
+  /** The game is over: nothing may hang in the air until the next one starts. */
+  retire(): void {
+    for (const s of this.shots.values()) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); }
+    this.shots.clear();
+    for (const z of this.zones.values()) z.left = Math.min(1, z.zone.t);
   }
 
   clear(): void {
+    for (const f of this.flashes) { f.t = f.life; f.light.intensity = 0; }
+    for (const r of this.rings) { r.t = r.life; r.mesh.visible = false; }
+    for (const b of this.bolts) { b.t = b.life; b.mesh.visible = false; }
+    this.glow.clear();
+    this.smoke.clear();
     for (const s of this.shots.values()) { s.mesh.visible = false; (this.free[s.kind] ??= []).push(s.mesh); }
     this.shots.clear();
     for (const z of this.zones.values()) { this.group.remove(z.mesh); this.zonePool.push(z.mesh); }
@@ -288,16 +305,18 @@ export class Fx {
       if (b.t >= b.life) b.mesh.visible = false;
     }
     for (const [id, z] of this.zones) {
-      z.data.w = Math.min(1, z.zone.t * 1.5, (z.zone.total - z.zone.t) * 5 + 0.1);
-      z.acc += dt * 34 * this.density;
+      if (z.left !== null) z.left -= dt;
+      const t = z.left ?? z.zone.t;
+      z.data.w = Math.max(0, Math.min(1, t * 1.5, (z.zone.total - z.zone.t) * 5 + 0.1));
+      z.acc += dt * 20 * this.density;
       while (z.acc >= 1) {
         z.acc--;
         const a = Math.random() * 6.283;
         const r = Math.sqrt(Math.random()) * z.zone.r * 0.9;
-        this.glow.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.15, z: z.zone.z + Math.sin(a) * r, vy: 1.3 + Math.random() * 1.5, life: 0.5, size: 0.7, endSize: 0.08, color: COLORS.fire, endColor: COLORS.fireEnd, alpha: 0.4 });
+        this.glow.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.15, z: z.zone.z + Math.sin(a) * r, vy: 1.3 + Math.random() * 1.5, life: 0.5, size: 0.7, endSize: 0.08, color: COLORS.ember, endColor: COLORS.fireEnd, alpha: 0.4 });
       }
-      if (z.zone.t > 0.2) this.flash(z.zone.x, 1.2, z.zone.z, COLORS.fire, 42 + Math.random() * 14, 0.12, 10);
-      if (z.zone.t <= 0) { this.group.remove(z.mesh); this.zonePool.push(z.mesh); this.zones.delete(id); }
+      if (t > 0.2 && dt > 0) this.flash(z.zone.x, 2.4, z.zone.z, COLORS.fire, 34 + Math.random() * 10, 0.12, 10, id);
+      if (t <= 0) { this.group.remove(z.mesh); this.zonePool.push(z.mesh); this.zones.delete(id); }
     }
     this.glow.update(dt);
     this.smoke.update(dt);

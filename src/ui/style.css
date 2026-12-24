@@ -53,3 +53,4 @@ h1{font-size:64px;line-height:1.1;margin:0 0 14px;letter-spacing:.08em;color:#ff
 @media (max-width:900px){.help{display:none}.stat{min-width:70px;font-size:19px}.card{width:116px}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important}}
 .fatal{position:fixed;inset:auto 20px 20px;z-index:9;margin:0;padding:16px;background:#5a130e;color:#fff;font-size:17px;border-radius:4px}
+.gpu-note{margin:18px 0 0;padding:10px 14px;max-width:420px;font-size:15px;line-height:1.6;color:#f0dfc4;background:#2a1c14d9;border-left:3px solid var(--gold)}

@@ -5,13 +5,14 @@ import type { CharacterFactory } from './render/characters';
 import { EnemyViews, HEIGHT } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
-import type { Quality, QualityName } from './render/quality';
+import type { Gpu, Quality, QualityName } from './render/quality';
 import type { Stage } from './render/stage';
 import { TowerViews } from './render/towers';
 import type { World } from './render/world';
 import { TOWERS, TOWER_KINDS, type Branch, type EnemyKind, type TowerKind } from './sim/config';
 import { Game, type GameEvent, type Tower } from './sim/game';
 import { ALTAR, PADS } from './sim/level';
+import { store } from './storage';
 import { Hud } from './ui/hud';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -41,7 +42,7 @@ export class App {
   private readonly pointer = new THREE.Vector2(-1, -1);
   private downAt = { x: 0, y: 0 };
 
-  constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName) {
+  constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName, gpu: Gpu) {
     this.fx = new Fx(kit, quality);
     this.towers = new TowerViews(kit, this.fx);
     this.enemies = new EnemyViews(factory);
@@ -52,8 +53,8 @@ export class App {
       start: () => this.start(), callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t),
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
-      quality: (q) => { localStorage.setItem('td.quality', q); const u = new URL(location.href); u.searchParams.delete('q'); location.href = u.href; }, volume: (v) => this.audio.setVolume(v),
-    }, { backend: stage.backendName, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted });
+      quality: (q) => { const u = new URL(location.href); if (store.set('td.quality', q)) u.searchParams.delete('q'); else u.searchParams.set('q', q); location.href = u.href; }, volume: (v) => this.audio.setVolume(v),
+    }, { backend: stage.backendName, gpu, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted });
     this.hud.setMuted(this.audio.muted);
     canvas.addEventListener('pointermove', (e) => { this.pointer.set(e.clientX, e.clientY); });
     canvas.addEventListener('pointerleave', () => { this.pointer.set(-1, -1); });
@@ -92,17 +93,18 @@ export class App {
     if (this.started) return;
     this.started = true;
     this.hud.hideOverlay();
-    void this.audio.start().then(() => this.audio.play('horn'));
+    void this.audio.start('horn');
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
   }
   callWave(): void { if (this.started && !this.paused && this.game.callWave()) this.flush(); }
   build(pad: number, kind: TowerKind): void {
+    if (this.paused) return;
     const t = this.game.build(pad, kind);
     this.flush();
     if (t) this.select(-1);
   }
-  upgrade(t: Tower, b: Branch | null): void { if (this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
-  sell(t: Tower): void { if (this.game.sell(t)) { this.flush(); this.select(-1); } }
+  upgrade(t: Tower, b: Branch | null): void { if (!this.paused && this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
+  sell(t: Tower): void { if (!this.paused && this.game.sell(t)) { this.flush(); this.select(-1); } }
   cycleSpeed(): void { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; }
   togglePause(): void {
     if (!this.started || this.over) return;
@@ -115,6 +117,9 @@ export class App {
     this.enemies.clear();
     this.towers.clear();
     this.fx.clear();
+    this.hud.reset();
+    this.seen.clear();
+    this.seen.add('minion');
     this.select(-1);
     Object.assign(this, { paused: false, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1 });
     this.audio.suspend(false);
@@ -154,9 +159,10 @@ export class App {
     this.select(p === this.selected ? -1 : p);
   }
   private onKey(e: KeyboardEvent): void {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (!this.started) return;
-    if (e.code === 'Space') { e.preventDefault(); this.togglePause(); return; }
+    if (!this.started || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space') e.preventDefault(); // also for repeats: a held key must not press the button that has the focus
+    if (e.repeat) return;
+    if (e.code === 'Space') { this.togglePause(); return; }
     if (e.code === 'Escape') { if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
     if (e.code === 'KeyM') { this.hud.setMuted(this.audio.toggleMute()); return; }
     if (this.paused || this.over) return;
@@ -203,7 +209,7 @@ export class App {
         break;
       }
       case 'hit': {
-        this.enemies.hit(e.enemy, e.damage === 'physical' ? 0.55 : 0.4);
+        this.enemies.hit(e.enemy, e.enemy.def.kind === 'boss' ? 0.3 : 0.6);
         const y = HEIGHT[e.enemy.def.kind] * 0.55;
         if (e.shield) fx.burst(e.enemy.x, y, e.enemy.z, 7, 5, COLORS.spark, { size: 0.12, life: 0.3 });
         else if (e.damage === 'physical') fx.burst(e.enemy.x, y, e.enemy.z, 4, 3.6, COLORS.spark, { size: 0.1, life: 0.28 });
@@ -304,7 +310,7 @@ export class App {
       }
       case 'aura': fx.ring(e.tower.x, e.tower.z, 1, e.tower.stats.range, 0.5, COLORS.ice, 0.16, 0.3); if (e.tower.shots % 3 === 0) audio.play('ice', e.tower.x, 0.6); break;
       case 'zone': fx.addZone(e.zone); break;
-      case 'end': this.endDelay = e.won ? 4 : 2; this.select(-1); audio.play(e.won ? 'win' : 'lose'); break;
+      case 'end': this.endDelay = e.won ? 4 : 2; fx.retire(); this.select(-1); audio.play(e.won ? 'win' : 'lose'); break;
     }
   }
 

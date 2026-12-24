@@ -156,6 +156,83 @@ async def basics(r: Run) -> None:
     r.check("X sells the selected tower", await r.ev(towers) == n - 1)
 
 
+async def details(r: Run) -> None:
+    """Situations that went wrong once."""
+    p = r.page
+    await r.open("q=medium")
+    await r.start()
+    await p.wait_for_timeout(2500)
+    await r.ev("(() => { const g = __td.app.game; g.gold = 100; g.build(1, 'ballista'); g.gold = 80; })()")
+    await r.click_pad(1)
+    box = await p.locator(".up").bounding_box()
+    await p.mouse.move(box["x"] + 60, box["y"] + 20)
+    r.check("an upgrade that costs too much is marked", await r.ev("document.querySelector('.up').getAttribute('aria-disabled')") == "true")
+    await r.ev("__td.app.game.gold = 2000")
+    await p.wait_for_timeout(100)
+    await p.mouse.down()
+    await r.ev("__td.app.game.towerAt(1).kills++")
+    await p.wait_for_timeout(120)
+    r.check("the panel counts kills", await r.ev("document.querySelector('.kills')?.textContent") == "1")
+    await p.mouse.up()
+    await p.wait_for_timeout(60)
+    r.check("a kill during a click does not swallow the click", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    await p.mouse.click(box["x"] + 60, box["y"] + 20)
+    r.check("a double click does not buy a branch by accident", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    await p.keyboard.press("Escape")
+
+    await r.click_pad(4)
+    await p.keyboard.press(" ")
+    await p.wait_for_timeout(100)
+    for _ in range(6):
+        await p.keyboard.press("Tab")
+        if await r.ev("!!document.activeElement.closest('.hud')"):
+            r.check("the controls behind the pause sheet cannot be reached", False)
+            break
+    await r.ev("(() => { const a = __td.app; a.build(4, 'frost'); a.upgrade(a.game.towerAt(1), 'a'); a.sell(a.game.towerAt(1)); })()")
+    r.check("nothing can be bought or sold during a pause", await r.ev("__td.app.game.towers.length === 1 && __td.app.game.gold === 2000 - 90"), await r.ev("__td.app.game.gold"))
+    await r.ev("window.__marker = 1")
+    await p.click('[data-q="medium"]')
+    await p.wait_for_timeout(700)
+    r.check("choosing the current quality keeps the game", await r.ev("window.__marker === 1 && __td.app.game.towers.length === 1"))
+
+    await p.keyboard.press(" ")
+    await p.keyboard.down(" ")
+    for _ in range(4):
+        await p.keyboard.down(" ")  # the key repeats while it is held
+    await p.keyboard.up(" ")
+    await p.wait_for_timeout(100)
+    r.check("holding space pauses once", await r.ev("__td.app.paused"))
+    await p.keyboard.press(" ")
+    await r.ev("(() => { const h = __td.app.hud; h.toast('OLD 1', ''); h.toast('OLD 2', ''); h.float('+1', 200, 200, 'gold-up'); })()")
+    await p.wait_for_timeout(100)
+    await p.keyboard.press("Escape") if await r.ev("__td.app.selected >= 0") else None
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="restart"]')
+    r.check("a new game does not show old messages", await r.ev("__td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
+    await p.wait_for_timeout(1500)
+
+    overlaps = []
+    for w, h in ((1280, 720), (1366, 768), (820, 1180), (1920, 1080)):
+        await p.set_viewport_size({"width": w, "height": h})
+        await p.wait_for_timeout(200)
+        for tower in (False, True):
+            if tower:
+                await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t); __td.app.flush(); })()")
+            for i in range(14):
+                await r.ev(f"__td.app.select({i})")
+                await p.wait_for_timeout(60)
+                bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), b = document.querySelector('.next').getBoundingClientRect();
+                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || (a.right > b.left && a.bottom > b.top); })()""")
+                if bad:
+                    overlaps.append((w, tower, i))
+        await r.ev("(() => { const a = __td.app; for (const t of [...a.game.towers]) a.sell(t); })()")
+    r.check("panels stay on screen and off the wave button", not overlaps, overlaps)
+    await p.set_viewport_size({"width": 1600, "height": 900})
+    await r.ev("(() => { const g = __td.app.game; g.phase = 'playing'; g.finish(false); })()")
+    await p.wait_for_timeout(100)
+    r.check("the wave button is off once the game is lost", await r.ev("document.querySelector('.call').getAttribute('aria-disabled')") == "true")
+
+
 async def win(r: Run) -> None:
     """A whole game with the reference plan, at high speed."""
     await r.open()
@@ -205,6 +282,7 @@ async def lose(r: Run) -> None:
     await r.shot("leak")
     await r.ev("__td.app.speed = 8")
     r.check("the game is lost", await r.until("__td.app.game.phase === 'lost'", 60))
+    r.check("nothing marches on or hangs in the air after the defeat", await r.until("[...__td.app.enemies.views.values()].every((v) => v.dying >= 0 || v.rising > 0 && v.enemy.emerge > 0 || v.clip === 'Idle_Combat') && __td.app.fx.shots.size === 0", 2))
     r.check("defeat screen", await r.until("document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 8))
     await r.page.wait_for_timeout(400)
     await r.shot("defeat")
@@ -231,7 +309,24 @@ async def webgl(r: Run) -> None:
     await r.shot("low")
 
 
-SCENARIOS = {"basics": basics, "win": win, "lose": lose, "webgl": webgl}
+async def boot(r: Run) -> None:
+    """Unusual browsers: no storage, nonsense in the storage, a screen that only draws 30 pictures a second."""
+    await r.page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } })")
+    await r.open("q=low")
+    await r.start()
+    r.check("starts although the browser blocks storage", await r.until("__td.app.audio.buffers.size === 25", 15))
+    slow = "const raf = window.requestAnimationFrame.bind(window); let last = 0; const f = (cb) => raf((t) => { if (t !== last && t - last < 30) f(cb); else { last = t; cb(t); } }); window.requestAnimationFrame = f;"
+    for name, script, wanted in (("a 30 Hz screen keeps the quality", slow, "null"), ("nonsense as volume", "localStorage.setItem('td.volume', 'abc')", "null")):
+        context = await r.page.context.browser.new_context(viewport={"width": 1280, "height": 720})
+        page = await context.new_page()
+        await page.add_init_script(script)
+        await page.goto(f"{r.base}/")
+        await page.wait_for_function("document.querySelector('.go')?.textContent === '點燃聖火'", timeout=60000)
+        r.check(name, await page.evaluate("String(localStorage.getItem('td.auto'))") == wanted and await page.evaluate("__td.app.audio.volume") == 0.7, await page.evaluate("localStorage.getItem('td.auto')"))
+        await context.close()
+
+
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "win": win, "lose": lose, "webgl": webgl}
 
 
 async def main() -> int:

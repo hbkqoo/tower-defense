@@ -39,7 +39,7 @@ function bodyMaterial(map: THREE.Texture, look: Look): THREE.MeshStandardNodeMat
   const edge = smoothstep(fx.w.add(0.13), fx.w, n).mul(step(0.001, fx.w));
   // a little self-light and a strong rim keep the enemies readable in the darkest corners
   m.emissiveNode = fresnel.mul(upper).mul(new THREE.Color(look.rim) as any).mul(look.rimPower * 1.9).add(base.mul(look.ghost ? 0 : 0.13).mul(vec3(0.85, 0.95, 1.2)))
-    .add(vec3(1.5, 1.3, 1.1).mul(fx.x))
+    .add(base.mul(1.1).add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)) // hit flash: lit edges, so that the model stays readable
     .add(vec3(0.1, 0.35, 0.6).mul(fx.y).mul(fresnel.add(0.12)))
     .add(vec3(1.5, 0.32, 0.03).mul(fx.z).mul(smoothstep(0.62, 0.95, n)))
     .add(mix(vec3(6, 1.6, 0.25), vec3(0.6, 4, 5.5), look.ghost ? 1 : 0).mul(edge)) as any;

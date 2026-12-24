@@ -13,6 +13,7 @@ const WALK: Record<EnemyKind, string> = { minion: 'Walking_D_Skeletons', rogue: 
 export const HEIGHT: Record<EnemyKind, number> = { minion: 2.05, rogue: 2, warrior: 2.75, mage: 2.9, wraith: 2.7, boss: 5.6 };
 const FROST = new THREE.Color(0.5, 1.4, 2.2);
 const FIRE = new THREE.Color(4.5, 1.5, 0.25);
+const EMBER = new THREE.Color(2.2, 0.7, 0.1);
 const FIRE_END = new THREE.Color(1.2, 0.08, 0.01);
 const GHOST = new THREE.Color(0.25, 0.9, 1.3);
 const HELL = new THREE.Color(3.6, 0.45, 0.08);
@@ -48,7 +49,8 @@ export class EnemyViews {
     this.views.set(enemy.id, v);
     this.group.add(rig.root);
     const rise = revived ? 'Death_C_Skeletons_Resurrect' : enemy.def.kind === 'wraith' ? WALK.wraith : enemy.def.kind === 'boss' ? 'Taunt_Longer' : 'Spawn_Ground_Skeletons';
-    this.play(v, rise, { once: true, fit: enemy.emergeTotal + 0.15, fade: 0 });
+    // the ghost simply walks out of thin air, so its clip has to loop from the start
+    this.play(v, rise, enemy.def.kind === 'wraith' ? { fade: 0 } : { once: true, fit: enemy.emergeTotal + 0.15, fade: 0 });
     this.place(v, 0);
   }
 
@@ -67,7 +69,7 @@ export class EnemyViews {
     next.timeScale = o.fit ? next.getClip().duration / o.fit : o.speed ?? 1;
   }
 
-  hit(enemy: Enemy, strength: number): void { const v = this.views.get(enemy.id); if (v) v.flash = Math.min(1, v.flash + strength); }
+  hit(enemy: Enemy, strength: number): void { const v = this.views.get(enemy.id); if (v) v.flash = Math.max(v.flash, strength); }
   shieldBreak(enemy: Enemy): void { const v = this.views.get(enemy.id); if (v?.rig.shield) v.rig.shield.visible = false; }
 
   cast(enemy: Enemy, time: number): void {
@@ -103,18 +105,19 @@ export class EnemyViews {
 
   private place(v: View, dt: number): void {
     const e = v.enemy;
-    const k = dt > 0 ? 1 - Math.exp(-22 * dt) : 1;
+    const k = 1 - Math.exp(-22 * dt);
     v.x += (e.x - v.x) * k;
     v.z += (e.z - v.z) * k;
     const yaw = Math.atan2(e.dx, e.dz);
     const turn = Math.atan2(Math.sin(yaw - v.yaw), Math.cos(yaw - v.yaw));
-    v.yaw += turn * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1);
+    v.yaw += turn * (1 - Math.exp(-9 * dt));
     v.rig.root.position.set(v.x, 0, v.z);
     v.rig.root.rotation.y = v.yaw;
   }
 
   update(dt: number, now: number, game: Game, glow: Particles, smoke: Particles): void {
     this.bars.begin();
+    const over = game.phase === 'won' || game.phase === 'lost';
     for (const [id, v] of [...this.views]) {
       const { enemy: e, rig } = v;
       const kind = e.def.kind;
@@ -138,12 +141,13 @@ export class EnemyViews {
         continue;
       }
       this.place(v, dt);
-      const rising = e.emerge > 0;
-      if (v.casting && e.castT <= 0) v.casting = false;
+      const rising = e.emerge > 0 && !over;
+      if (v.casting && (over || e.castT <= 0)) v.casting = false;
       if (!rising && !v.casting) {
         const clip = WALK[kind];
         const natural = this.factory.stride.get(clip)! * RECIPES[kind].scale;
-        this.play(v, clip, { speed: e.def.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
+        if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
+        else this.play(v, clip, { speed: e.def.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
       rig.mixer.update(halted ? 0 : dt);
@@ -158,13 +162,12 @@ export class EnemyViews {
         const r = kind === 'boss' ? 1.7 : 0.6;
         smoke.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.15, z: v.z + (Math.random() - 0.5) * r * 2, vx: (Math.random() - 0.5) * 1.2, vy: 0.7, vz: (Math.random() - 0.5) * 1.2, life: 1, size: 0.6 * r + 0.2, endSize: 1.6 * r, color: DUST, alpha: 0.35, drag: 1.4 });
       }
-      if (v.burn > 0.3 && Math.random() < dt * 20) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * HEIGHT[kind] * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: FIRE, endColor: FIRE_END, alpha: 0.5 });
+      if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * HEIGHT[kind] * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });
       if (v.ice > 0.2 && Math.random() < dt * 9) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.3 + Math.random() * HEIGHT[kind] * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vy: -0.4, life: 0.8, size: 0.1, endSize: 0.02, color: FROST });
       if (kind === 'boss' && Math.random() < dt * 46) glow.spawn({ x: v.x + (Math.random() - 0.5) * 2, y: Math.random() * 4.2, z: v.z + (Math.random() - 0.5) * 2, vx: -e.dx * 0.7, vy: 1.1 + Math.random(), vz: -e.dz * 0.7, life: 1.3, size: 0.15, endSize: 0.03, color: HELL, drag: 0.4 });
       if (!rising && (e.hp < e.maxHp || e.shield < e.maxShield) && kind !== 'boss') this.bars.add(v.x, HEIGHT[kind] + 0.35 + (kind === 'wraith' ? 0.3 : 0), v.z, 1.15 + Math.min(0.9, e.def.hp / 400), e.hp / e.maxHp, e.maxShield ? e.shield / e.maxShield : 0);
     }
     this.bars.end();
-    void game;
   }
 }
 const DUST = new THREE.Color(0.1, 0.085, 0.075);
