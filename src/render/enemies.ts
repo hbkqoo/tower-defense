@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, float, mix, modelViewMatrix, positionGeometry, smoothstep, step, uv, vec3, vec4 } from 'three/tsl';
-import type { EnemyId } from '../sim/config';
+import type { BossId, EnemyId } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import type { CharacterFactory, Rig } from './characters';
 import { fateOf, outburst, perish, wayOf, type Fate } from './deaths';
 import type { Fx } from './fx';
 import { ENEMY_LOOKS } from './looks/enemies';
+import { BREAK, LORDS, presence, tread, type Lord, type Tread } from './lords';
 import type { Particles } from './particles';
 
 interface View {
@@ -13,6 +14,8 @@ interface View {
   /** how far a blow has thrown it off its feet (radians), sideways and backwards, and how fast it is swinging */
   reelX: number; reelZ: number; reelVX: number; reelVZ: number;
   fate: Fate; /** the way of the last blow */ dx: number; dz: number;
+  /** only the five lords */
+  lord: Lord | null; tread: Tread | null;
 }
 
 const FROST = new THREE.Color(0.5, 1.4, 2.2);
@@ -49,12 +52,14 @@ export class EnemyViews {
     const look = ENEMY_LOOKS[enemy.def.id];
     const rig = this.pool.get(enemy.def.id)?.pop() ?? this.factory.create(look);
     rig.fx.set(0, 0, 0, 0);
-    rig.doom.set(6, 1.6, 0.25, 0);
+    const lord = enemy.def.boss ? LORDS[enemy.def.id as BossId] : null;
+    if (lord) rig.doom.set(lord.hot.r, lord.hot.g, lord.hot.b, 0);
+    else rig.doom.set(6, 1.6, 0.25, 0);
     rig.root.scale.setScalar(1);
     rig.root.visible = true;
     rig.mixer.stopAllAction();
     if (rig.parts.shield) rig.parts.shield.visible = enemy.shield > 0;
-    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, flash: 0, ice: 0, burn: 0, poison: 0, bob: Math.random() * 6, reelX: 0, reelZ: 0, reelVX: 0, reelVZ: 0, fate: 'fall', dx: 0, dz: 0 };
+    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, flash: 0, ice: 0, burn: 0, poison: 0, bob: Math.random() * 6, reelX: 0, reelZ: 0, reelVX: 0, reelVZ: 0, fate: 'fall', dx: 0, dz: 0, lord, tread: lord && tread(rig) };
     this.views.set(enemy.id, v);
     this.group.add(rig.root);
     if (enemy.emerge <= 0) { this.place(v, 0); return; } // already on the road: a saved game goes on
@@ -111,7 +116,7 @@ export class EnemyViews {
     v.fate = boss ? 'fall' : fateOf(enemy, by);
     const look = ENEMY_LOOKS[enemy.def.id];
     const { edge, clip } = wayOf(v.fate);
-    v.rig.doom.set(edge.r, edge.g, edge.b, 0);
+    if (!v.lord) v.rig.doom.set(edge.r, edge.g, edge.b, 0);
     if (!boss) outburst(this.fx, v.fate, v.x, v.z, v.dx, v.dz, look.height, !!look.look.ghost, this.armor(enemy.def.id));
     if (clip === 'fall' || boss) this.play(v, enemy.def.kind === 'boss' ? 'Death_A' : enemy.def.kind === 'wraith' ? 'Death_B' : 'Death_C_Skeletons', { once: true, speed: enemy.def.kind === 'boss' ? 0.55 : 1.35, fade: 0.08 });
   }
@@ -171,14 +176,14 @@ export class EnemyViews {
         const way = wayOf(v.fate);
         const [hold, last] = boss ? [2.6, 4.8] : [way.from, way.last];
         const d = v.dying >= last ? 1 : Math.min(0.99, Math.max(0, (v.dying - hold) / (last - hold)));
-        rig.fx.set(v.fate === 'shock' ? (Math.random() < 0.5 ? 1 : 0) : v.flash, v.fate === 'freeze' ? 1 : v.ice, v.fate === 'melt' ? -1 : v.fate === 'burn' ? 1 : tinge, d);
-        rig.doom.w = boss ? 0 : way.char * Math.min(1, v.dying / 0.3);
+        rig.fx.set(v.fate === 'shock' ? (Math.random() < 0.4 ? 0.5 : 0) : v.flash, v.fate === 'freeze' ? 1 : v.ice, v.fate === 'melt' ? -1 : v.fate === 'burn' ? 1 : tinge, d);
+        rig.doom.w = boss ? Math.min(0.95, v.dying / 1.8) : way.char * Math.min(1, v.dying / 0.3);
         if (way.clip === 'fall' || boss) rig.mixer.update(dt);
         if (!boss) perish(this.fx, v.fate, rig, v.dying, dt, v, v.dx, v.dz, look.height);
         rig.head.scale.setScalar(rig.headScale);
         if (d > 0 && d < 1 && (boss || v.fate === 'fall') && Math.random() < dt * (boss ? 160 : 26)) {
           const r = boss ? 2 : 0.8;
-          glow.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.2 + Math.random() * r, z: v.z + (Math.random() - 0.5) * r * 2, vy: 1 + Math.random() * 1.6, life: 0.9, size: 0.16, endSize: 0.02, color: kind === 'wraith' ? AURA.get(e.def.id)! : FIRE, drag: 0.6 });
+          glow.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.2 + Math.random() * r, z: v.z + (Math.random() - 0.5) * r * 2, vy: 1 + Math.random() * 1.6, life: 0.9, size: 0.16, endSize: 0.02, color: kind === 'wraith' ? AURA.get(e.def.id)! : v.lord ? v.lord.hot : FIRE, drag: 0.6 });
         }
         if (d >= 1) this.release(id);
         continue;
@@ -206,9 +211,10 @@ export class EnemyViews {
         rig.model.position.y = 0.45 + 0.16 * Math.sin(now * 2.4 + v.bob);
         rig.model.rotation.x += 0.16;
       }
-      rig.fx.set(v.flash, v.ice, tinge, rising && kind === 'wraith' ? Math.max(0.002, e.emerge / e.emergeTotal) : 0);
-      if (rising && kind !== 'wraith' && Math.random() < dt * (kind === 'boss' ? 60 : 22)) {
-        const r = kind === 'boss' ? 1.7 : 0.6;
+      rig.fx.set(v.flash, v.ice, tinge, rising && kind === 'wraith' ? Math.max(0.002, e.emerge / e.emergeTotal) : rising && v.lord ? Math.min(1, Math.max(0.002, 1 - (e.emergeTotal - e.emerge - BREAK) / 0.7)) : 0);
+      if (v.lord && !rising) presence(this.fx, v.lord, v.tread!, e.id, v.x, v.z, e.dx, e.dz, look.height, 1 - e.hp / e.maxHp, halted ? 0 : dt);
+      if (rising && kind !== 'wraith' && !v.lord && Math.random() < dt * 22) {
+        const r = 0.6;
         smoke.spawn({ x: v.x + (Math.random() - 0.5) * r * 2, y: 0.15, z: v.z + (Math.random() - 0.5) * r * 2, vx: (Math.random() - 0.5) * 1.2, vy: 0.7, vz: (Math.random() - 0.5) * 1.2, life: 1, size: 0.6 * r + 0.2, endSize: 1.6 * r, color: DUST, alpha: 0.35, drag: 1.4 });
       }
       if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * look.height * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });

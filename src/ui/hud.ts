@@ -2,7 +2,7 @@ import type { Channel } from '../audio';
 import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
+  DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
@@ -37,6 +37,7 @@ export class Hud {
   private panelKey = '';
   private panelAt = 0;
   private toastTimer = 0;
+  private heraldTimer = 0;
   private readonly toasts: { title: string; text: string; icon: string; tone: string }[] = [];
   private last: Record<string, string> = {};
   private game: Game | null = null;
@@ -61,6 +62,7 @@ export class Hud {
         </div>
       </div>
       <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
+      <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
       <div class="aim plate" hidden>點選要焚燒的地方<small class="fine">右鍵或 Esc 取消</small><small class="coarse">按住拖到定位再放開</small></div>
       <button class="skill" data-a="skill"><span class="skill-ico">${ICON.pillar}</span><b class="skill-t"></b><kbd>G</kbd></button>
@@ -250,6 +252,7 @@ export class Hud {
       el(this.bossBar, 'i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     }
     this.renderPanel(g);
+    if (this.heraldTimer > 0 && (this.heraldTimer -= dt) <= 0) el(this.root, '.herald').hidden = true;
     this.toastTimer -= dt;
     const toast = el(this.root, '.toast');
     if (this.toastTimer <= 0) {
@@ -263,6 +266,18 @@ export class Hud {
         this.toastTimer = 4.2;
       } else toast.hidden = true;
     }
+  }
+
+  /** The name of a lord, large, at the moment he appears. */
+  herald(def: EnemyDef): void {
+    const box = el(this.root, '.herald');
+    const [title, name] = def.name.split(' ');
+    el(box, 'small').textContent = title;
+    el(box, 'b').textContent = name;
+    box.hidden = true;
+    void box.offsetWidth; // starts the animation again
+    box.hidden = false;
+    this.heraldTimer = 3.4;
   }
 
   private updateNext(g: Game): void {

@@ -76,7 +76,8 @@ export function outburst(fx: Fx, fate: Fate, x: number, z: number, dx: number, d
       break;
     case 'shock':
       for (let i = 0; i < 2; i++) { const a = Math.random() * 6.283; fx.lightning(new THREE.Vector3(x, size * (0.4 + Math.random() * 0.6), z), new THREE.Vector3(x + Math.cos(a) * 1.7, 0.1, z + Math.sin(a) * 1.7), 0.07, 0.32, 0.5, COLORS.storm); }
-      fx.flash(x, y, z, COLORS.storm, 70, 0.4, 9);
+      fx.flash(x, y, z, COLORS.storm, 34, 0.35, 7);
+      fx.later(0.45, () => { fx.puff(x, 0.7, z, 5, 0.9, 0.7 * k, ASH, 0.6); fx.bones(x, y * 0.7, z, 0, 0, 2, 0.3 * k, 4, ASH, false, true); fx.embers(x, y, z, 8, 0.6, COLORS.storm, COLORS.stormEnd, { life: 0.9 }); });
       break;
     case 'ascend':
       fx.pillar(x, z, 0.55 * k, 5.5, 0.9, COLORS.holy, COLORS.holyEnd, 0.7);

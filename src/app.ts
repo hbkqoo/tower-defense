@@ -7,6 +7,7 @@ import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
 import { ENEMY_LOOKS } from './render/looks/enemies';
+import { BREAK, LORDS, arrive, topple } from './render/lords';
 import type { Gpu, Quality, QualityName } from './render/quality';
 import { ShotViews } from './render/shots';
 import type { Show } from './render/show';
@@ -16,7 +17,7 @@ import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
-import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
+import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
@@ -413,15 +414,9 @@ export class App {
           fx.embers(enemy.x, 0.2, enemy.z, 12, 0.7, COLORS.soul, COLORS.soulEnd, { life: 1 });
         }
         if (enemy.def.kind === 'boss') {
-          fx.shake = 0.9;
-          fx.pillar(enemy.x, enemy.z, 1.8, 9, 1.1, COLORS.hell, COLORS.hellEnd);
-          fx.nova(enemy.x, enemy.z, 1, 7, 2.2, 0.8, COLORS.hell, COLORS.hellEnd, 0.7);
-          fx.mark('fissure', enemy.x, enemy.z, 5, COLORS.hell, { life: 4, last: 8, end: COLORS.hellEnd, lines: 0.9, body: 0.08, soot: 0.8, grow: 0.5 });
-          fx.rubble(enemy.x, 0.3, enemy.z, 22, 9, 0.45);
-          fx.ring(enemy.x, enemy.z, 0.5, 7, 1.1, COLORS.hell, 0.7);
-          fx.shock(enemy.x, 1, enemy.z, 11, 0.8);
-          fx.flash(enemy.x, 3, enemy.z, COLORS.hell, 420, 1.6, 26);
-          audio.play('roar', enemy.x);
+          arrive(fx, LORDS[enemy.def.id as BossId], enemy.x, enemy.z);
+          audio.play('cast', enemy.x);
+          fx.later(BREAK, () => { audio.play('roar', enemy.x); this.hud.herald(enemy.def); });
         }
         if (!this.seen.has(enemy.def.id)) { this.seen.add(enemy.def.id); if (enemy.def.id !== 'minion1') this.hud.announceEnemy(enemy.def.id); }
         break;
@@ -449,7 +444,7 @@ export class App {
         if (!boss) this.fall(enemy, ghost);
         if (enemy.freezeT > 0) audio.play('freeze', enemy.x, 0.7);
         if (boss) {
-          this.topple(enemy.x, enemy.z);
+          topple(fx, LORDS[enemy.def.id as BossId], enemy.x, enemy.z);
           if (!game.enemies.some((q) => q.def.kind === 'boss' && !q.dead)) { this.bloodTarget = 0; audio.loop('boss', 0); audio.loop('music', 1); }
         }
         if (e.reward) this.popup(`+${e.reward}`, enemy.x, ENEMY_LOOKS[enemy.def.id].height + 0.6, enemy.z, 'gold-up');
@@ -470,7 +465,7 @@ export class App {
       case 'cast': {
         const boss = e.enemy.def.kind === 'boss';
         this.enemies.cast(e.enemy, e.time);
-        const [tone, end] = boss ? [COLORS.hell, COLORS.hellEnd] : [COLORS.soul, COLORS.soulEnd];
+        const { hot: tone, end } = boss ? LORDS[e.enemy.def.id as BossId] : { hot: COLORS.soul, end: COLORS.soulEnd };
         fx.flash(e.enemy.x, 2.6, e.enemy.z, tone, boss ? 200 : 60, e.time * 1.3);
         fx.ring(e.enemy.x, e.enemy.z, boss ? 5 : 2.6, 0.3, e.time, tone, 0.5);
         fx.mark('hell', e.enemy.x, e.enemy.z, boss ? 4.2 : 1.9, tone, { life: e.time * 1.2, end, lines: 0.7, body: 0.04, soot: 0.5, spin: 1.2, steady: true, grow: 0.3 });
@@ -478,16 +473,18 @@ export class App {
         audio.play('cast', e.enemy.x);
         break;
       }
-      case 'roar':
+      case 'roar': {
+        const { hot, end } = LORDS[e.enemy.def.id as BossId];
         fx.shake = 0.85;
-        fx.nova(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 2, 0.8, COLORS.hell, COLORS.hellEnd, 0.8);
-        fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, COLORS.hell, 0.8);
-        fx.mark('cracks', e.enemy.x, e.enemy.z, 4, COLORS.hell, { life: 2, last: 5, end: COLORS.hellEnd, lines: 0.8, soot: 0.7, grow: 0.25 });
+        fx.nova(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 2, 0.8, hot, end, 0.8);
+        fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, hot, 0.8);
+        fx.mark('cracks', e.enemy.x, e.enemy.z, 4, hot, { life: 2, last: 5, end, lines: 0.8, soot: 0.7, grow: 0.25 });
         for (const wait of [0, 0.14, 0.28]) fx.later(wait, () => fx.shock(e.enemy.x, 2.5, e.enemy.z, e.enemy.def.boss!.roarRange, 0.6, 0.8));
         for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime, end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
         audio.play('roar', e.enemy.x);
         if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
+      }
       case 'build': this.towers.place(e.tower, 'new'); audio.play('build', e.tower.x); break;
       case 'upgrade': this.towers.place(e.tower, 'upgraded'); audio.play('upgrade', e.tower.x); break;
       case 'sell': this.towers.remove(e.tower); audio.play('sell', e.tower.x); this.popup(`+${e.refund}`, e.tower.x, 3, e.tower.z, 'gold-up'); break;
@@ -563,18 +560,6 @@ export class App {
     if (strong) { fx.wisp(x, 1.4, z, tone, 1.4, 0.8); fx.ring(x, z, 0.2, 1.8, 0.35, tone, 0.3); }
     fx.embers(x, 0.8, z, strong ? 8 : 4, 0.5, tone, end, { life: 1 });
     if (!ghost) fx.mark('splash', x, z, strong ? 1 : 0.7, tone, { life: 0.5, last: 2.5, lines: 0.12, soot: 0.55, minor: true });
-  }
-  /** A boss falls: the ground bursts, and all that he had devoured flies out of him. */
-  private topple(x: number, z: number): void {
-    const { fx } = this;
-    fx.shake = 1;
-    fx.explosion(x, z, 4.5, true, { hot: COLORS.hell, body: COLORS.flame, end: COLORS.hellEnd, mark: 'fissure', smoke: COLORS.fumes, rubble: true });
-    fx.flash(x, 3, z, COLORS.hell, 300, 1.8, 30);
-    fx.pillar(x, z, 1.6, 16, 1.6, COLORS.hell, COLORS.hellEnd);
-    fx.shock(x, 2, z, 16, 0.9, 1.4);
-    for (let i = 0; i < 3; i++) fx.later(i * 0.28, () => { fx.nova(x, z, 1, 6 + i * 3, 2.4, 0.9, COLORS.hell, COLORS.hellEnd, 0.6); fx.ring(x, z, 1, 7 + i * 3, 0.9, COLORS.hell, 0.6); });
-    for (let i = 0; i < 14; i++) fx.later(0.1 + i * 0.09, () => fx.wisp(x + Math.random() * 2 - 1, 1.5, z + Math.random() * 2 - 1, i % 3 ? COLORS.soul : COLORS.hell, 1.7, 1.6));
-    fx.later(0.5, () => fx.embers(x, 1, z, 70, 3, COLORS.hell, COLORS.hellEnd, { life: 2.6, up: 4, size: 0.15 }));
   }
 
   // ---- frame -------------------------------------------------------------
