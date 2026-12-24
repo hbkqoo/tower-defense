@@ -18,12 +18,20 @@ async def shoot(browser, base: str, out: pathlib.Path, spec: str, solo: bool) ->
     page = await browser.new_page(viewport={"width": 1600, "height": 900})
     logs: list[str] = []
     page.on("console", lambda m: logs.append(f"{m.type}: {m.text}") if m.type in ("error", "warning") else None)
-    page.on("pageerror", lambda e: logs.append(f"pageerror: {e}"))
+    crashed = asyncio.Event()
+    page.on("pageerror", lambda e: (logs.append(f"pageerror: {e}"), crashed.set()))
     bad = 0
     info = ""
     try:
-        await page.goto(f"{base}/?{query}")
-        await page.wait_for_function("window.__td && window.__td.frames() > 5", timeout=40000)
+        await page.goto(f"{base}?{query}" if base.endswith(".html") else f"{base}/?{query}")
+        ready = asyncio.ensure_future(page.wait_for_function("window.__td && window.__td.frames() > 5", timeout=30000))
+        stop = asyncio.ensure_future(crashed.wait())
+        await asyncio.wait({ready, stop}, return_when=asyncio.FIRST_COMPLETED)
+        stop.cancel()
+        if not ready.done():
+            ready.cancel()
+            raise RuntimeError("page error before the game was ready")
+        ready.result()
         if js:
             info += f" js -> {await page.evaluate(js)}"
         await asyncio.sleep(float(wait or 1.5))

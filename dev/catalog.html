@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>catalog</title><style>body{margin:0;background:#222}</style>
+<script type="module">
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const names = new URLSearchParams(location.search).get('n').split(',');
+const r = new THREE.WebGPURenderer({ antialias: true }); await r.init(); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x556070); s.add(new THREE.HemisphereLight(0xffffff, 0x556677, 2)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(3, 6, 5); s.add(d);
+const L = new GLTFLoader(); const props = (await L.loadAsync('/models/props.glb')).scene;
+const cols = Math.ceil(Math.sqrt(names.length * 1.8)); let i = 0;
+for (const n of names) {
+  const o = n.includes('/') ? props.children.find((c) => (c.userData.name ?? c.name) === n).clone() : (await L.loadAsync(`/models/${n}.glb`)).scene;
+  const b = new THREE.Box3().setFromObject(o); const c = b.getCenter(new THREE.Vector3()); const k = 2 / Math.max(...b.getSize(new THREE.Vector3()).toArray());
+  const g = new THREE.Group(); o.position.sub(c); g.add(o); g.scale.setScalar(k); g.position.set((i % cols) * 2.6, -Math.floor(i / cols) * 2.6, 0); g.rotation.set(0.35, -0.5, 0); s.add(g); i++;
+}
+const rows = Math.ceil(i / cols); const h = rows * 2.6; const w = h * innerWidth / innerHeight; const cx = (cols - 1) * 1.3; const cy = -(rows - 1) * 1.3;
+const W = Math.max(w, cols * 2.6); const H = W * innerHeight / innerWidth;
+const cam = new THREE.OrthographicCamera(cx - W / 2, cx + W / 2, cy + H / 2, cy - H / 2, 0.1, 50); cam.position.z = 10;
+let f = 0; r.setAnimationLoop(() => { r.render(s, cam); f++; }); window.__td = { frames: () => f, backend: 'catalog' };
+</script>

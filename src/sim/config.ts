@@ -82,7 +82,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   warrior: { kind: 'warrior', name: '骷髏戰士', desc: '護甲抵擋一半物理傷害，盾牌要先打破。', hp: 210, speed: 1.6, reward: 16, leak: 2, radius: 0.75, armor: 0.5, resist: 0, shield: 90, slowEffect: 1 },
   mage: { kind: 'mage', name: '死靈法師', desc: '復活附近倒下的同伴，優先擊殺。', hp: 170, speed: 1.75, reward: 20, leak: 2, radius: 0.65, armor: 0, resist: 0.4, slowEffect: 1 },
   wraith: { kind: 'wraith', name: '幽靈', desc: '抵擋 70% 物理傷害，不受減速影響。', hp: 125, speed: 2.5, reward: 14, leak: 1, radius: 0.6, armor: 0.7, resist: 0, slowEffect: 0 },
-  boss: { kind: 'boss', name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。', hp: 5200, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4 },
+  boss: { kind: 'boss', name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4 },
 };
 
 export const MAGE = { interval: 6, range: 6.5, corpseTime: 6, reviveHp: 0.55, maxPerCast: 2, castTime: 1.1 };
@@ -103,6 +103,9 @@ export const WAVES: Wave[] = [
   { groups: [g('warrior', 10, 1.4), g('rogue', 14, 0.5, 6), g('wraith', 8, 0.8, 12), g('mage', 3, 3, 8)], bonus: 90 },
   { groups: [g('boss', 1, 1), g('minion', 14, 1.4, 6), g('warrior', 6, 3, 14), g('wraith', 8, 1.5, 22)], bonus: 0 },
 ];
+
+/** Enemy hit points grow with every wave (index 0 = first wave). The boss is tuned separately. */
+export const hpScale = (wave: number, kind: EnemyKind): number => (kind === 'boss' ? 1 : 1 + 0.13 * wave + 0.03 * wave * wave);
 
 export const RULES = { startGold: 280, lives: 20, sellRefund: 0.7, prepTime: 22, firstPrepTime: 0, earlyBonusPerSecond: 2 };
 export const STEP = 1 / 60;
