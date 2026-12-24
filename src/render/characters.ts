@@ -62,7 +62,7 @@ export interface Recipe {
   head: number;
   attach: Attachment[];
   hold?: Hold[];
-  /** turns bones while walking (radians): a hunch, a lean */
+  /** turns bones (radians) in all upright clips: a hunch, a lean */
   bend?: Partial<Record<Bone, [number, number, number]>>;
   /** proportions: scale of single bones and everything that hangs on them */
   bones?: Partial<Record<Bone, number>>;
@@ -126,6 +126,8 @@ export interface Rig {
 }
 
 const WALKS = ['Walking_A', 'Walking_B', 'Walking_C', 'Walking_D_Skeletons', 'Running_A', 'Running_B', 'Running_C'];
+/** clips in which the figure keeps its posture and what it carries; dying and rising from the ground move freely */
+const UPRIGHT = /^(Walking|Running|Idle|Taunt|Spellcast)/;
 
 /** Builds a template for every recipe (parts merged to one skinned mesh per texture) and hands out copies. */
 export class CharacterFactory {
@@ -202,13 +204,13 @@ export class CharacterFactory {
     if (!a) {
       const c = this.clips.get(clip);
       if (!c) throw new Error(`unknown clip "${clip}"`);
-      rig.actions.set(clip, (a = rig.mixer.clipAction(WALKS.includes(clip) ? this.gait(rig.recipe, c) : c)));
+      rig.actions.set(clip, (a = rig.mixer.clipAction(UPRIGHT.test(clip) ? this.gait(rig.recipe, c) : c)));
     }
     return a;
   }
 
   private readonly gaits = new Map<Recipe, Map<string, THREE.AnimationClip>>();
-  /** A walking clip with the held limbs and the posture of this character built in. */
+  /** A clip with the held limbs and the posture of this character built in. */
   private gait(recipe: Recipe, walk: THREE.AnimationClip): THREE.AnimationClip {
     if (!recipe.hold && !recipe.bend) return walk;
     const mine = this.gaits.get(recipe) ?? new Map<string, THREE.AnimationClip>();

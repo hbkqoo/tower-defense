@@ -1,21 +1,28 @@
 import type { EnemyLook } from './look';
-import { CLOTH, GOLD, STEEL, ball, belt, both, box, cone, crescent, cyl, gem, lit, of, plate, put, ring, sheet, streamer } from './shapes';
+import { CLOTH, GOLD, STEEL, around, belt, both, box, crescent, cyl, horn, lathe, lit, of, plate, put, ring, rod, streamer } from './shapes';
 
 /** The fast ones: small, bent forward, running; something always flies behind them. */
 const BONES_ONLY = /_(Head|Jaw|Eyes)$/;
 
-/** 骷髏盜賊: a grey-violet hood, two daggers and a sack full of loot. */
+/** 骷髏盜賊: a teal hood, two bright daggers and a patched sack full of loot, nearly as big as himself. */
+const dagger = () => [
+  ...of(0xe8eef6, STEEL, plate([[-0.06, 0.1], [0.06, 0.1], [0.08, 0.42], [0, 0.72], [-0.05, 0.42]], 0.05, 0.02)),
+  ...of(0xe0b040, GOLD, put(box(0.24, 0.06, 0.09), [0, 0.1, 0])),
+  ...of(0x3a2a20, CLOTH, cyl(0.04, 0.045, 0.24, 6)),
+];
 export const rogue1: EnemyLook = {
   base: 'Skeleton_Rogue',
-  sources: [{ file: 'Skeleton_Rogue', include: BONES_ONLY }, { file: 'Skeleton_Rogue', include: /Arm|Leg|Body|Hood|Cape/, look: { dye: 0xa79ad0, dyeGain: 2.6, dyeFrom: 0.34 } }],
-  look: { tint: 0xeee6dc, sat: 0.6, rim: 0x9a90d8, rimPower: 0.55 }, eyes: [4.5, 3.4, 0.6], scale: 0.88, head: 0.8, walk: 'Running_C', height: 1.8, bend: { spine: [0.22, 0, 0], head: [-0.25, 0, 0] },
+  sources: [{ file: 'Skeleton_Rogue', include: BONES_ONLY }, { file: 'Skeleton_Rogue', include: /Arm|Leg|Body|Hood/, look: { dye: 0x0fa89c, dyeGain: 2.2, dyeFrom: 0.34 } }],
+  look: { tint: 0xeee6dc, sat: 0.6, rim: 0x40e0d0, rimPower: 0.5 }, eyes: [4.5, 3.4, 0.6], scale: 0.92, head: 0.8, walk: 'Running_C', height: 1.85, bend: { spine: [0.22, 0, 0], head: [-0.25, 0, 0] },
   attach: [
-    { prop: 'Skeletons/Skeleton_Blade', bone: 'handslotr', scale: 0.72 }, { prop: 'Skeletons/Skeleton_Blade', bone: 'handslotl', scale: 0.72 },
+    { shape: dagger, bone: 'handslotr' }, { shape: dagger, bone: 'handslotl' },
     { shape: () => [
-      ...of(0xc4a86c, CLOTH, put(ball(0.46), [0, 0, 0], [0.3, 0.2, 0], [1, 0.95, 0.85]), put(cone(0.2, 0.34, 7), [0.05, 0.48, 0.1], [Math.PI, 0, 0.2])),
-      ...of(0x5a3d22, CLOTH, put(ring(0.13, 0.04, 8, 4), [0.05, 0.38, 0.06], [Math.PI / 2 - 0.1, 0, 0])),
-      ...of(0xffc83a, { ...GOLD, glow: 0.5 }, ...[[0.2, 0.42, 0.1, 0.4], [-0.1, 0.5, 0.16, 1.2], [0.02, 0.56, -0.02, 2]].map(([x, y, z, a]) => put(cyl(0.1, 0.1, 0.03, 8), [x, y, z], [a, a, 0]))),
-    ], bone: 'chest', at: [0.1, -0.02, -0.56] },
+      // the sack stands upright on his bent back: folds run up to the tied neck
+      ...of(0xd8a850, CLOTH, put(lathe([[0.04, -0.48], [0.32, -0.45], [0.5, -0.22], [0.48, 0.02], [0.3, 0.26], [0.13, 0.4]], 9), [0, 0, 0], [0, 0, 0], [1, 1, 0.9]), lathe([[0.13, 0.4], [0.28, 0.58], [0.24, 0.6], [0.1, 0.46]], 9)),
+      ...of(0x6a3f1c, CLOTH, put(ring(0.15, 0.05, 9, 4), [0, 0.41, 0], [Math.PI / 2, 0, 0]), ...around(5, () => rod([0, 0.38, 0.17], [0, 0.0, 0.47], 0.02, 4), 0.3, Math.PI * 2 + 0.3)),
+      ...of(0xa8431e, CLOTH, put(plate([[-0.14, -0.15], [0.15, -0.12], [0.13, 0.16], [-0.16, 0.12]], 0.05), [0.02, -0.12, -0.46], [0, Math.PI, 0.1])),
+      ...of(0xffd040, { ...GOLD, glow: 0.7 }, ...([[0.1, 0.6, 0.04, 0.5], [-0.09, 0.62, 0.06, 1.1], [0, 0.64, -0.09, 2]] as const).map(([x, y, z, k]) => put(cyl(0.11, 0.11, 0.035, 8), [x, y, z], [k, k, 0]))),
+    ], bone: 'chest', at: [0, -0.4, -0.52], turn: [-0.95, 0, 0] },
   ],
 };
 
@@ -45,31 +52,29 @@ export const rogue2: EnemyLook = {
   ],
 };
 
-/** 影刃宗師: a black shadow under a wide pointed hat; neon edges, a crescent blade on each arm. */
+/** 影刃宗師: black from head to foot, a long white mane, glowing horns; runs with his arms stretched back, a great moon blade in each hand. */
 const NEON = 0xb23cff;
-const BLACK = 0x17131f;
-const crescentBlade = (r: number, width: number) => [
-  ...of(0x2a2236, STEEL, plate(crescent(r, width, -1.25, 1.25, 10), 0.07, 0.02)),
-  ...of(NEON, lit(2.2), plate(crescent(r + 0.04, 0.07, -1.25, 1.25, 10), 0.04)),
-];
+const BLACK = 0x1c1726;
+const moonBlade = () => [
+  ...of(0xdcdcf0, { ...STEEL, glow: 0.12 }, plate(crescent(0.8, 0.36, -1.25, 1.25, 10), 0.07, 0.03)),
+  ...of(NEON, lit(1.9), plate(crescent(0.85, 0.09, -1.25, 1.25, 10), 0.04)),
+  ...of(0x3a2458, CLOTH, rod([0.26, -0.75, 0], [0.26, 0.75, 0], 0.045, 6)),
+].map((s) => ({ ...s, geometry: s.geometry.translate(-0.2, 0, 0) }));
 export const rogue3: EnemyLook = {
   base: 'Skeleton_Rogue',
-  sources: [{ file: 'Skeleton_Rogue', include: BONES_ONLY, look: { tint: 0x8a80a0 } }, { file: 'Skeleton_Rogue', include: /Arm|Leg|Body/, look: { tint: 0x4a4458, dye: 0x201a30, dyeFrom: 0.1 } }],
-  look: { tint: 0xf4ecdc, sat: 0.4, rim: NEON, rimPower: 0.9 }, eyes: [4.5, 0.8, 7], scale: 1.02, head: 0.78, walk: 'Running_C', height: 2.25, bend: { spine: [0.24, 0, 0], head: [-0.16, 0, 0] },
+  sources: [{ file: 'Skeleton_Rogue', include: BONES_ONLY, look: { tint: 0xd8d0e8 } }, { file: 'Skeleton_Rogue', include: /Arm|Leg|Body/, look: { tint: 0x6a6080, dye: 0x2a2140, dyeFrom: 0.1 } }],
+  look: { tint: 0xf4ecdc, sat: 0.4, rim: NEON, rimPower: 0.8 }, eyes: [4.5, 0.8, 7], scale: 1.06, head: 0.78, walk: 'Running_C', height: 2.2,
+  hold: [{ clip: '1H_Ranged_Aiming', at: 0.2, bones: /(arm|wrist|hand|handslot)r$/ }, { clip: 'Block_Hit', at: 0.1, bones: /(arm|wrist|hand|handslot)l$/ }],
+  bend: { spine: [0.24, 0, 0], head: [-0.16, 0, 0], upperarmr: [0, -0.8, 0], upperarml: [0, 0.8, 0] },
   attach: [
     { shape: () => [
-      ...of(BLACK, { rough: 0.55, glow: 0.4 }, put(cone(0.86, 0.66, 10), [0, 1.0, 0])),
-      ...of(0x0b0912, CLOTH, put(cone(0.85, 0.1, 10), [0, 0.66, 0], [Math.PI, 0, 0])),
-      ...of(NEON, lit(2), put(ring(0.86, 0.03, 10, 4), [0, 0.67, 0], [Math.PI / 2, 0, 0]), put(gem(0.08, 1.5), [0, 1.36, 0])),
-      ...of(BLACK, CLOTH, put(belt(0.49, 2.0, 2.9, 10, 2), [0, 0.5, 0])),
+      ...of(BLACK, { rough: 0.6, glow: 0.3 }, put(belt(0.53, 0, 1.36, 12, 4), [0, 0.5, 0]), put(belt(0.51, 1.95, 2.9, 12, 2), [0, 0.5, 0])),
+      ...of(0xf2ecff, { ...CLOTH, glow: 0.22, wave: 0.14 }, ...([[0, 0.92, 2.0, 0.2], [0.17, 0.78, 1.6, 0.16], [-0.17, 0.78, 1.7, 0.16], [0.08, 0.6, 1.25, 0.13], [-0.09, 0.62, 1.35, 0.13]] as const).map(([x, y, l, r]) => horn([[x * 0.6, y, -0.2], [x, y + 0.12, -0.55], [x * 1.4, y + 0.02, -0.4 - l * 0.5], [x * 1.9, y - 0.2, -0.4 - l]], r, { sides: 5, steps: 7 }))),
+      ...of(0x5a2a90, CLOTH, put(ring(0.2, 0.06, 8, 4), [0, 0.94, -0.42], [0.15, 0, 0])),
+      ...of(NEON, lit(1.8), ...both(horn([[0.2, 0.86, 0.36], [0.3, 1.04, 0.5], [0.3, 1.32, 0.52]], 0.08, { sides: 5, steps: 4 }))),
     ], bone: 'head' },
-    { shape: () => [
-      ...of(0x1d1828, { ...CLOTH, wave: 0.16, glow: 0.5 }, put(streamer(0.4, 0.5, 1.5, { drop: 0.5, twist: 0.2, split: 0.3 }), [0.24, 0.05, -0.28], [0, 0.22, 0]), put(streamer(0.4, 0.5, 1.5, { drop: 0.5, twist: -0.2, split: 0.3 }), [-0.24, 0.05, -0.28], [0, -0.22, 0])),
-      ...of(NEON, { ...lit(1.6), wave: 0.16 }, ...both(sheet(1, 6, (u, v) => [0.24 + Math.sin(0.22) * -1.5 * v + (0.2 + 0.05 * v) + (u - 0.5) * 0.06, 0.06 - 0.5 * v, -0.28 - Math.cos(0.22) * 1.5 * v]))),
-    ], bone: 'chest' },
-    // two great crescents on his back, like the wings of a beetle
-    { shape: () => crescentBlade(1.0, 0.42).flatMap((s) => both(put(put(s.geometry, [0.32, 0, 0], [0, 0, -0.3]), [0, 0.3, -0.34], [-1.95, 0, 0])).map((geometry) => ({ ...s, geometry }))), bone: 'chest' },
-    ...(['handslotr', 'handslotl'] as const).map((bone) => ({ shape: () => crescentBlade(0.62, 0.22), bone, at: [-0.5, 0.25, 0] as [number, number, number], turn: [0, 0, 0.5] as [number, number, number] })),
+    { shape: () => of(BLACK, { ...CLOTH, glow: 0.3 }, put(ring(0.27, 0.11, 10, 5), [0, 0.24, 0.02], [Math.PI / 2 - 0.2, 0, 0], [1.1, 1, 1])), bone: 'chest' },
+    { shape: moonBlade, bone: 'handslotr', turn: [-0.79, -0.11, -0.4] }, { shape: moonBlade, bone: 'handslotl', turn: [-1.55, 0.63, -0.54] },
   ],
-  aura: { color: [0.55, 0.12, 1.2], rate: 14, size: 0.34 },
+  aura: { color: [0.55, 0.12, 1.2], rate: 10, size: 0.34 },
 };
