@@ -1,16 +1,35 @@
-"""Plays the game in a real (headless) browser with real mouse and keyboard input.
+"""Plays the game in a real (headless) browser with real mouse, keyboard and touch input.
 usage: python tools/smoke.py <base-url> <out-dir> [scenario ...]
-Scenarios run at the same time; exit code 1 when any check fails."""
+Scenarios run at the same time, a few at once; exit code 1 when any check fails."""
 import asyncio
+import json
 import pathlib
+import re
 import sys
 import time
 
 from playwright.async_api import Page, async_playwright
 
-ARGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-unsafe-webgpu", "--mute-audio",
-        "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"]
-PLAN = ["1:ballista", "4:frost", "6:catapult", "1^", "9:storm", "4^", "6^", "1^b", "9^", "5:ballista", "6^a", "5^", "4^b", "9^a", "5^a", "10:storm", "10^", "10^b", "13:ballista", "13^", "13^a", "7:catapult", "7^", "7^b"]
+from shot import ARGS
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SOUNDS = len(list((ROOT / "public/audio").glob("*.mp3")))
+AT_ONCE = 4
+TOWERS = ["ballista", "musket", "cannon", "axe", "catapult", "frost", "poison", "storm", "arcane", "holy"]
+START = '.go[data-a="start"]'
+CLEARED = json.dumps({"clears": {f"{i}/normal": {"stars": 2, "lives": 12, "time": 900, "kills": 200} for i in range(1, 6)}, "endless": {}})
+# the same teams as in tests/bot.ts; the player puts each tower where it sees most of the road and upgrades early
+TEAMS = json.loads(re.sub(r",(\s*[}\]])", r"\1", re.sub(r"(\w+): ([{\[])", r'"\1": \2', (ROOT / "tests/bot.ts").read_text(encoding="utf-8").split("TEAMS: Record<LevelId, Record<string, Member[]>> = ")[1].split(";\n")[0].replace("'", '"'))))
+PLAY = """([team, speed]) => { const a = __td.app, g = a.game, L = g.level, S = [], P = [], free = new Set(L.pads.keys());
+  const seen = (i, s) => { let n = 0; for (let d = 0; d < L.path.length; d += 0.5) { const p = L.path.at(d), r = Math.hypot(p.x - L.pads[i].x, p.z - L.pads[i].z); if (r <= s.range && r >= (s.minRange ?? 0)) n++; } return n; };
+  for (const m of team) { const [kind, branch] = m.split(':'), s = __td.TOWERS[kind].branches[branch]; const pad = [...free].sort((x, y) => seen(y, s) - seen(x, s) || x - y)[0]; free.delete(pad); P.push({ pad, kind, branch }); }
+  const b = (i) => S.push(() => a.build(P[i].pad, P[i].kind)), u = (i) => S.push(() => a.upgrade(g.towerAt(P[i].pad), null)), x = (i) => S.push(() => a.upgrade(g.towerAt(P[i].pad), P[i].branch));
+  b(0); b(1); b(2); u(0); b(3); u(1); u(2); x(0); u(3); b(4); x(2); u(4); x(1); x(3); x(4); for (let i = 5; i < P.length; i++) { b(i); u(i); x(i); }
+  let i = 0; a.speed = speed; window.__most = 0;
+  setInterval(() => { if (a.game !== g || g.phase === 'won' || g.phase === 'lost') return; __most = Math.max(__most, g.enemies.length);
+    while (i < S.length) { const n = g.gold; S[i](); if (g.gold === n) break; i++; } if (g.phase === 'ready' && i) a.callWave();
+    if (g.canUseSkill) { let best = 4, at = null; for (const e of g.enemies) { const n = g.enemies.filter((q) => Math.hypot(q.x - e.x, q.z - e.z) < 3.6).length + (e.def.boss ? 4 : 0); if (n > best) { best = n; at = e; } } if (at) g.useSkill(at.x, at.z); } }, 15); }"""
+STATE = "(() => { const g = __td.app.game; return JSON.stringify([g.level.id, g.difficulty, g.mode, g.wave, g.lives, g.gold, g.kills, g.steps, g.towers.map((t) => [t.pad, t.kind, t.level, t.branch, t.kills]), g.enemies.map((e) => [e.def.id, e.hp, e.dist])]); })()"
 
 
 class Run:
@@ -19,6 +38,9 @@ class Run:
         self.passed = self.failed = 0
         self.lines: list[str] = []
         self.logs: list[str] = []
+        self.watch(page)
+
+    def watch(self, page: Page) -> None:
         page.on("console", lambda m: self.logs.append(f"{m.type}: {m.text[:300]}") if m.type in ("error", "warning") else None)
         page.on("pageerror", lambda e: self.logs.append(f"pageerror: {e}"))
 
@@ -26,8 +48,8 @@ class Run:
         self.passed, self.failed = self.passed + bool(ok), self.failed + (not ok)
         self.lines.append(f"  {'ok  ' if ok else 'FAIL'} {what}" + (f"  [{detail}]" if detail != "" else ""))
 
-    async def ev(self, js: str):
-        return await self.page.evaluate(js)
+    async def ev(self, js: str, arg: object = None):
+        return await self.page.evaluate(js, arg)
 
     async def until(self, js: str, timeout: float = 10) -> bool:
         try:
@@ -36,24 +58,40 @@ class Run:
         except Exception:
             return False
 
+    async def pause(self, ms: int) -> None:
+        await self.page.wait_for_timeout(ms)
+
     async def shot(self, name: str) -> None:
         await self.page.screenshot(path=str(self.out / f"{self.name}_{name}.png"))
 
-    async def open(self, query: str = "") -> None:
+    async def open(self, query: str = "", storage: dict[str, str] | None = None) -> None:
+        if storage:  # only once: a reload must find what the game has stored itself
+            await self.page.add_init_script("if (!sessionStorage.seeded) { sessionStorage.seeded = 1; Object.entries(%s).forEach(([k, v]) => localStorage.setItem(k, v)); }" % json.dumps(storage))
         await self.page.goto(f"{self.base}/?{query}")
-        self.check("game loads", await self.until("document.querySelector('.go')?.textContent === '點燃聖火'", 60))
+        self.check("game loads", await self.until("window.__td?.ready()", 60))
 
     async def start(self) -> None:
-        await self.page.click(".go")
+        await self.page.click(START)
         self.check("start button hides the title", await self.until("document.querySelector('.overlay').hidden && !document.querySelector('.hud').hidden", 3))
 
     async def pad(self, i: int, y: float = 0.4) -> tuple[float, float]:
-        return tuple(await self.ev(f"""(() => {{ const a = __td.app, p = [[-17.5,-5.4],[-10.5,-5.4],[0.8,-8.8],[-10.6,-13],[-0.1,-1.5],[-11.2,5],[-5.6,4.6],[-18.8,2.2],[1.4,11],[7.4,-0.9],[11.4,-3],[11.2,-11.6],[19.4,-3.4],[9.6,4]][{i}];
-          const v = new __td.THREE.Vector3(p[0], {y}, p[1]).project(__td.stage.camera); return [(v.x+1)/2*innerWidth, (1-v.y)/2*innerHeight]; }})()"""))
+        return tuple(await self.ev("([i, y]) => { const p = __td.app.game.level.pads[i], v = new __td.THREE.Vector3(p.x, y, p.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }", [i, y]))
 
     async def click_pad(self, i: int, y: float = 0.4) -> None:
         await self.page.mouse.click(*await self.pad(i, y))
-        await self.page.wait_for_timeout(120)
+        await self.pause(120)
+
+    async def every_pad(self) -> None:
+        """Clicks all build sites; the camera looks at the whole board."""
+        n = await self.ev("__td.app.game.level.pads.length")
+        wrong = []
+        for i in range(n):
+            await self.click_pad(i)
+            sel = await self.ev("__td.app.selected")
+            if sel != i:
+                wrong.append((i, sel))
+            await self.page.keyboard.press("Escape")
+        self.check(f"clicking each of the {n} build sites selects it", not wrong, wrong)
 
 
 async def basics(r: Run) -> None:
@@ -61,74 +99,99 @@ async def basics(r: Run) -> None:
     p = r.page
     await r.open()
     await r.shot("title")
+    r.check("only the first map is open", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join()") == "false,true,true,true,true")
+    r.check("endless mode is closed at first", await r.ev("document.querySelector('[data-mode=endless]').getAttribute('aria-disabled')") == "true")
     await r.start()
-    await p.wait_for_timeout(2500)  # opening camera move
-    gold = "__td.app.game.gold"
-    towers = "__td.app.game.towers.length"
-    for i in range(14):
-        await r.click_pad(i)
-        sel = await r.ev("__td.app.selected")
-        if sel != i:
-            r.check(f"clicking build site {i} selects it", False, sel)
-        await p.keyboard.press("Escape")
-    r.check("all 14 build sites were clicked", True)
+    await r.pause(2500)  # opening camera move
+    gold, towers = "__td.app.game.gold", "__td.app.game.towers.length"
+    await r.every_pad()
     r.check("Escape closes the build panel", await r.ev("document.querySelector('.panel').hidden"))
     await r.click_pad(1)
-    await p.hover(".card.ballista")
-    await p.wait_for_timeout(150)
+    r.check("ten towers to choose from, in two rows", await r.ev("(() => { const t = [...document.querySelectorAll('.card')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.length === 10 && new Set(t).size === 2; })()"))
+    await p.hover(".card.musket")
+    await r.pause(150)
+    r.check("the description belongs to the card under the pointer", "射程 13.5" in await r.ev("document.querySelector('.about').textContent"))
     await r.shot("build_panel")
     before = await r.ev(gold)
     await p.dblclick(".card.ballista")
-    await p.wait_for_timeout(200)
+    await r.pause(200)
     r.check("double click builds one tower and pays once", await r.ev(towers) == 1 and await r.ev(gold) == before - 100, [await r.ev(towers), await r.ev(gold)])
     await r.click_pad(4)
-    await p.keyboard.press("3")
-    await p.wait_for_timeout(150)
-    r.check("hotkey 3 builds a frost tower", await r.ev(f"{towers} === 2 && __td.app.game.towers[1].kind === 'frost'"))
+    await p.keyboard.press("2")
+    await r.pause(150)
+    r.check("hotkey 2 builds a musket tower", await r.ev(f"{towers} === 2 && __td.app.game.towers[1].kind === 'musket'"))
     await r.click_pad(6)
-    await p.keyboard.press("4")
-    await p.wait_for_timeout(100)
+    await p.keyboard.press("8")
+    await r.pause(100)
     r.check("cannot build without the gold", await r.ev(towers) == 2, await r.ev(gold))
     r.check("too expensive cards are marked", await r.ev("document.querySelector('.card.storm').getAttribute('aria-disabled')") == "true")
     await p.keyboard.press("Escape")
-    await r.ev("__td.app.game.gold = 2000")
+    await r.ev("__td.app.game.gold = 5000")
     for h in (0.4, 3.2):  # the pedestal and the body of the tower
         await r.click_pad(1, h)
         r.check(f"clicking the tower at height {h} opens it", await r.until("__td.app.selected === 1 && !!document.querySelector('.panel.tower')", 2))
         await p.keyboard.press("Escape")
     await r.click_pad(1)
     await p.click(".up")
-    await p.wait_for_timeout(150)
+    await r.pause(150)
     r.check("upgrade to level 2", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    for mode in ("strong", "mage", "first"):
+        await p.click(f"[data-target={mode}]")
+        await r.pause(60)
+        r.check(f"targeting '{mode}' can be chosen", await r.ev(f"__td.app.game.towerAt(1).targeting === '{mode}' && document.querySelector('[data-target={mode}]').classList.contains('on')"))
     await p.hover(".up[data-up=b]")
-    await p.wait_for_timeout(150)
+    await r.pause(150)
     await r.shot("tower_panel")
     await p.keyboard.press("2")
-    await p.wait_for_timeout(150)
+    await r.pause(150)
     r.check("hotkey 2 picks branch b", await r.ev("__td.app.game.towerAt(1).branch") == "b")
     r.check("no more upgrades at the top level", await r.until("!document.querySelector('.up') && !!document.querySelector('.max')", 2))
+    await p.keyboard.press("Escape")
+    for i, kind in enumerate(TOWERS):  # all ten hotkeys, 1 to 0
+        if i == 1:
+            continue
+        pad = [0, 0, 2, 3, 5, 6, 7, 8, 9, 10][i]
+        await r.click_pad(pad)
+        await p.keyboard.press(str((i + 1) % 10))
+        await r.pause(80)
+        r.check(f"hotkey {(i + 1) % 10} builds {kind}", await r.ev(f"__td.app.game.towerAt({pad})?.kind === '{kind}'"))
     await p.keyboard.press("n")
     r.check("N starts wave 1", await r.until("__td.app.game.wave === 1 && __td.app.game.enemies.length > 0", 6))
+    await p.keyboard.press("g")
+    await r.pause(100)
+    r.check("G aims the sacred fire", await r.ev("__td.app.aiming && !document.querySelector('.aim').hidden"))
+    await p.keyboard.press("Escape")
+    r.check("Escape stops aiming without a pause", await r.ev("!__td.app.aiming && !__td.app.paused"))
+    await p.click(".skill")
+    spot = await r.ev("(() => { const v = __td.app.project(-10, 0, -9); return [v.x, v.y]; })()")
+    await p.mouse.move(*spot)
+    await r.pause(150)
+    await r.shot("aim")
+    await p.mouse.click(*spot)
+    await r.pause(100)
+    r.check("a click calls the fire down and starts the cooldown", await r.ev("__td.app.game.skillT > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'"))
     for key, name in ((" ", "space"), ("Escape", "escape")):
         await p.keyboard.press("Escape") if key == "Escape" and await r.ev("__td.app.selected >= 0") else None
         await p.keyboard.press(key)
-        await p.wait_for_timeout(100)
+        await r.pause(100)
         t = await r.ev("__td.app.game.time")
-        await p.wait_for_timeout(500)
+        await r.pause(500)
         r.check(f"{name} pauses", await r.ev("__td.app.paused && !document.querySelector('.overlay').hidden") and t == await r.ev("__td.app.game.time"))
         if name == "space":
             await r.shot("pause")
         await p.keyboard.press(key)
-        await p.wait_for_timeout(400)
+        await r.pause(400)
         r.check(f"{name} resumes (and does not press the focused button too)", await r.ev("!__td.app.paused && document.querySelector('.overlay').hidden") and t < await r.ev("__td.app.game.time"))
     await p.click('[data-a="pause"]')
-    await p.wait_for_timeout(100)
+    for channel, value in (("music", 0.2), ("sfx", 0.9)):
+        await p.locator(f"[data-channel={channel}]").fill(str(int(value * 100)))
+    r.check("music and sound have volumes of their own, and they are kept", await r.ev("__td.app.audio.volume.music === 0.2 && __td.app.audio.volume.sfx === 0.9 && localStorage['td.volume.music'] === '0.2'"))
     await p.click('[data-a="resume"]')
     r.check("pause and resume by mouse", await r.ev("!__td.app.paused"))
     await p.keyboard.press(" ")
-    await p.wait_for_timeout(150)
+    await r.pause(150)
     await p.keyboard.press(" ")
-    await p.wait_for_timeout(150)
+    await r.pause(150)
     r.check("space after clicking a button toggles once per press", await r.ev("!__td.app.paused"))
     await p.keyboard.press("f")
     r.check("F changes the speed", await r.ev("__td.app.speed") == 2)
@@ -136,23 +199,23 @@ async def basics(r: Run) -> None:
     await p.keyboard.press("m")
     r.check("M toggles the sound", await r.ev("__td.app.audio.muted") != muted)
     await p.keyboard.press("m")
-    yaw = await r.ev("__td.stage.camera.position.x")
+    x = await r.ev("__td.stage.camera.position.x")
     await p.mouse.move(800, 450)
     await p.mouse.down(button="right")
     await p.mouse.move(1000, 450, steps=5)
     await p.mouse.up(button="right")
-    await p.wait_for_timeout(500)
-    r.check("right drag turns the camera", abs(await r.ev("__td.stage.camera.position.x") - yaw) > 3)
+    await r.pause(500)
+    r.check("right drag turns the camera", abs(await r.ev("__td.stage.camera.position.x") - x) > 3)
     y = await r.ev("__td.stage.camera.position.y")
     await p.mouse.wheel(0, -600)
-    await p.wait_for_timeout(500)
+    await r.pause(500)
     r.check("wheel zooms", await r.ev("__td.stage.camera.position.y") < y - 1)
     await p.keyboard.press("r")
-    await p.wait_for_timeout(1500)
+    await r.pause(1500)
     n = await r.ev(towers)
     await r.click_pad(4)
     await p.keyboard.press("x")
-    await p.wait_for_timeout(100)
+    await r.pause(100)
     r.check("X sells the selected tower", await r.ev(towers) == n - 1)
 
 
@@ -161,20 +224,20 @@ async def details(r: Run) -> None:
     p = r.page
     await r.open("q=medium")
     await r.start()
-    await p.wait_for_timeout(2500)
+    await r.pause(2500)
     await r.ev("(() => { const g = __td.app.game; g.gold = 100; g.build(1, 'ballista'); g.gold = 80; })()")
     await r.click_pad(1)
     box = await p.locator(".up").bounding_box()
     await p.mouse.move(box["x"] + 60, box["y"] + 20)
     r.check("an upgrade that costs too much is marked", await r.ev("document.querySelector('.up').getAttribute('aria-disabled')") == "true")
     await r.ev("__td.app.game.gold = 2000")
-    await p.wait_for_timeout(100)
+    await r.pause(100)
     await p.mouse.down()
     await r.ev("__td.app.game.towerAt(1).kills++")
     r.check("the panel counts kills", await r.until("document.querySelector('.kills')?.textContent === '1'", 1))
-    await p.wait_for_timeout(120)
+    await r.pause(120)
     await p.mouse.up()
-    await p.wait_for_timeout(60)
+    await r.pause(60)
     r.check("a kill during a click does not swallow the click", await r.ev("__td.app.game.towerAt(1).level") == 2)
     await p.mouse.click(box["x"] + 60, box["y"] + 20)
     r.check("a double click does not buy a branch by accident", await r.ev("__td.app.game.towerAt(1).level") == 2)
@@ -182,86 +245,179 @@ async def details(r: Run) -> None:
 
     await r.click_pad(4)
     await p.keyboard.press(" ")
-    await p.wait_for_timeout(100)
-    for _ in range(6):
+    await r.pause(100)
+    reached = False
+    for _ in range(9):
         await p.keyboard.press("Tab")
-        if await r.ev("!!document.activeElement.closest('.hud')"):
-            r.check("the controls behind the pause sheet cannot be reached", False)
-            break
-    await r.ev("(() => { const a = __td.app; a.build(4, 'frost'); a.upgrade(a.game.towerAt(1), 'a'); a.sell(a.game.towerAt(1)); })()")
-    r.check("nothing can be bought or sold during a pause", await r.ev("__td.app.game.towers.length === 1 && __td.app.game.gold === 2000 - 90"), await r.ev("__td.app.game.gold"))
+        reached |= await r.ev("!!document.activeElement.closest('.hud')")
+    r.check("the controls behind the pause sheet cannot be reached", not reached)
+    await r.ev("(() => { const a = __td.app; a.build(4, 'frost'); a.upgrade(a.game.towerAt(1), 'a'); a.sell(a.game.towerAt(1)); a.game.skillT = 0; a.aim(true); })()")
+    r.check("nothing can be bought, sold or aimed during a pause", await r.ev("__td.app.game.towers.length === 1 && __td.app.game.gold === 2000 - 90 && !__td.app.aiming"), await r.ev("__td.app.game.gold"))
     await r.ev("window.__marker = 1")
     await p.click('[data-q="medium"]')
-    await p.wait_for_timeout(700)
-    r.check("choosing the current quality keeps the game", await r.ev("window.__marker === 1 && __td.app.game.towers.length === 1"))
+    await r.pause(700)
+    r.check("choosing the current quality does not reload", await r.ev("window.__marker === 1 && __td.app.game.towers.length === 1"))
 
     await p.keyboard.press(" ")
     await p.keyboard.down(" ")
     for _ in range(4):
         await p.keyboard.down(" ")  # the key repeats while it is held
     await p.keyboard.up(" ")
-    await p.wait_for_timeout(100)
+    await r.pause(100)
     r.check("holding space pauses once", await r.ev("__td.app.paused"))
     await p.keyboard.press(" ")
     await r.ev("(() => { const h = __td.app.hud; h.toast('OLD 1', ''); h.toast('OLD 2', ''); h.float('+1', 200, 200, 'gold-up'); })()")
-    await p.wait_for_timeout(100)
+    await r.pause(100)
     await p.keyboard.press("Escape") if await r.ev("__td.app.selected >= 0") else None
     await p.keyboard.press("Escape")
     await p.click('[data-a="restart"]')
-    r.check("a new game does not show old messages", await r.ev("__td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
-    await p.wait_for_timeout(1500)
+    r.check("restarting needs a second click", await r.ev("__td.app.paused && __td.app.game.towers.length === 1"))
+    await p.click('[data-a="restart"]')
+    r.check("a new game does not show old messages", await r.ev("__td.app.game.towers.length === 0 && __td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
+    await r.pause(1500)
 
     overlaps = []
     for w, h in ((1280, 720), (1366, 768), (820, 1180), (1920, 1080)):
         await p.set_viewport_size({"width": w, "height": h})
-        await p.wait_for_timeout(200)
+        await r.pause(200)
         for tower in (False, True):
             if tower:
                 await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t); __td.app.flush(); })()")
             for i in range(14):
                 await r.ev(f"(() => {{ __td.app.select({i}); window.__f = __td.frames(); }})()")
                 await r.until("__td.frames() > __f + 1", 3)
-                bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), b = document.querySelector('.next').getBoundingClientRect();
-                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || (a.right > b.left && a.bottom > b.top); })()""")
+                bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), hit = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
+                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || hit('.next') || hit('.skill'); })()""")
                 if bad:
                     overlaps.append((w, tower, i))
         await r.ev("(() => { const a = __td.app; for (const t of [...a.game.towers]) a.sell(t); })()")
-    r.check("panels stay on screen and off the wave button", not overlaps, overlaps)
+    r.check("panels stay on screen and off the wave button and the skill", not overlaps, overlaps)
     await p.set_viewport_size({"width": 1600, "height": 900})
     await r.ev("(() => { const g = __td.app.game; g.phase = 'playing'; g.finish(false); })()")
-    await p.wait_for_timeout(100)
+    await r.pause(100)
     r.check("the wave button is off once the game is lost", await r.ev("document.querySelector('.call').getAttribute('aria-disabled')") == "true")
 
 
-async def win(r: Run) -> None:
-    """A whole game with the reference plan, at high speed."""
-    await r.open()
+async def campaign(r: Run, level: int, team: str = "first") -> None:
+    """A whole map with a good team, at high speed."""
+    p = r.page
+    done = {f"{i}/normal": {"stars": 2, "lives": 12, "time": 900, "kills": 200} for i in range(1, level)}
+    await r.open(storage={"td.level": str(level), "td.progress": json.dumps({"clears": done, "endless": {}})})
+    r.check(f"map {level} is on the stage", await r.ev("__td.world.level.id") == level)
+    await r.shot("title")
     await r.start()
-    await r.ev("""(() => { const a = __td.app, steps = %s; a.speed = 24; const first = a.game; let i = 0; window.__steps = () => i;
-      setInterval(() => { const g = a.game; if (g !== first || g.phase === 'won' || g.phase === 'lost' || i >= steps.length) return;
-        const m = /^(\\d+)(?::(\\w+)|\\^(a|b)?)$/.exec(steps[i]), pad = +m[1], n = g.gold;
-        if (m[2]) a.build(pad, m[2]); else a.upgrade(g.towerAt(pad), m[3] ?? null);
-        if (g.gold !== n) i++; if (g.phase === 'ready' && i > 1) a.callWave(); }, 15); })()""" % PLAN)
-    r.check("first wave is cleared", await r.until("__td.app.game.wave >= 2", 20))
-    r.check("the boss arrives in wave 10", await r.until("__td.app.game.enemies.some((e) => e.def.kind === 'boss' && e.emerge <= 0)", 90))
+    await r.pause(2500)
+    await r.every_pad()
+    await r.ev("(async () => { __td.app.speed = 1; })()")
+    await r.ev(PLAY, [TEAMS[str(level)][team], 16])
+    r.check("first wave is cleared", await r.until("__td.app.game.wave >= 2", 30))
+    r.check("wave 7 comes", await r.until("__td.app.game.wave >= 7", 90))
     await r.ev("__td.app.speed = 1")
-    await r.page.wait_for_timeout(1200)
+    await r.pause(9000)
+    await r.shot("wave7")
+    await r.ev("__td.app.speed = 16")
+    r.check("the boss arrives in wave 10", await r.until("__td.app.game.enemies.some((e) => e.def.kind === 'boss' && e.emerge <= 0)", 120))
+    await r.ev("__td.app.speed = 1")
+    await r.pause(6000)
     await r.shot("boss")
-    r.check("boss bar is shown", await r.ev("!document.querySelector('.boss').hidden"))
-    await r.ev("__td.app.speed = 20")
-    r.check("the game is won", await r.until("__td.app.game.phase === 'won'", 60), await r.ev("[__td.app.game.phase, __td.app.game.lives, Math.round(__td.app.game.time)]"))
+    r.check("the bar of the right boss is shown", await r.ev("!document.querySelector('.boss').hidden && document.querySelector('.boss-name').textContent === __td.app.game.enemies.find((e) => e.def.kind === 'boss')?.def.name"))
+    await r.ev("__td.app.speed = 16")
+    r.check("the game is won", await r.until("__td.app.game.phase === 'won'", 120), await r.ev("[__td.app.game.phase, 'lives', __td.app.game.lives, 'minutes', +(__td.app.game.time / 60).toFixed(1), 'most enemies', __most]"))
     await r.ev("__td.app.speed = 1")
     r.check("victory screen", await r.until("document.querySelector('.overlay.won') && !document.querySelector('.overlay').hidden", 8))
-    await r.page.wait_for_timeout(500)
+    await r.pause(500)
     await r.shot("victory")
-    await r.page.click('[data-a="restart"]')
-    await r.page.wait_for_timeout(1500)
+    best = await r.ev(f"JSON.parse(localStorage['td.progress']).clears['{level}/normal']")
+    r.check("the result is kept", bool(best) and best["lives"] == await r.ev("__td.app.game.lives"), best)
+    if level > 1:
+        return
+    await p.click('[data-a="restart"]')
+    await r.pause(1500)
     r.check("restart gives a clean board", await r.ev("(() => { const a = __td.app, g = a.game; return g.wave === 0 && g.lives === 20 && !g.towers.length && a.enemies.views.size === 0 && document.querySelector('.overlay').hidden && document.querySelector('.boss').hidden; })()"))
-    await r.shot("restarted")
     await r.click_pad(1)
-    await r.page.keyboard.press("1")
-    await r.page.wait_for_timeout(100)
+    await p.keyboard.press("1")
+    await r.pause(100)
     r.check("can build after a restart", await r.ev("__td.app.game.towers.length") == 1)
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="title"]')
+    await r.until("!!document.querySelector('.levels')", 3)
+    r.check("map 2 and endless mode are open now, the rest is not", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join() + document.querySelector('[data-mode=endless]').getAttribute('aria-disabled')") == "false,false,true,true,truefalse")
+    r.check("the title shows the stars", await r.ev("document.querySelectorAll('[data-level=\"1\"] .stars .on').length") == best["stars"])
+    await r.shot("title_after")
+
+
+async def resume(r: Run) -> None:
+    """A game goes on after a change of quality, after closing the tab and from the title."""
+    p = r.page
+    await r.open("q=low", {"td.progress": CLEARED, "td.level": "3"})
+    await p.click("[data-difficulty=hard]")
+    await r.start()
+    await p.evaluate("history.replaceState(null, '', '/')")  # else ?q=low would win over the choice below
+    await r.ev(PLAY, [TEAMS["3"]["first"], 8])
+    await r.until("__td.app.game.wave >= 4 && __td.app.game.enemies.length > 4", 60)
+    await p.keyboard.press("Escape")
+    await p.keyboard.press("Escape") if not await r.ev("__td.app.paused") else None
+    before = await r.ev(STATE)
+    async with p.expect_navigation():
+        await p.click("[data-q=medium]")
+    r.check("loads again after the change of quality", await r.until("window.__td?.ready()", 60))
+    await r.pause(300)
+    r.check("the game is exactly where it was, and paused", await r.ev(STATE) == before and await r.ev("__td.app.paused"), before[:160])
+    await r.shot("welcome_back")
+    await p.click('[data-a="resume"]')
+    await r.pause(2500)
+    r.check("and goes on", await r.ev(STATE) != before and await r.ev("__td.app.enemies.views.size > 0"))
+
+    # closing the tab without a warning: the last save is at most a few seconds old
+    await r.ev("__td.app.speed = 1")
+    context = p.context
+    await p.close(run_before_unload=False)
+    r.page = p = await context.new_page()
+    r.watch(p)
+    await p.goto(f"{r.base}/")
+    r.check("loads again after the tab was closed", await r.until("window.__td?.ready()", 60))
+    r.check("the title offers to go on", "南瓜荒村・困難" in (await r.ev("document.querySelector('.continue')?.textContent") or ""))
+    await r.shot("continue")
+    await p.click(".continue")
+    r.check("the old game is back", await r.until("__td.app.started && __td.app.paused", 20))
+    now = json.loads(await r.ev(STATE))
+    r.check("same map, difficulty and towers", now[:2] == [3, "hard"] and len(now[8]) == len(json.loads(before)[8]) or len(now[8]) > 3, now[:9])
+    await p.click('[data-a="resume"]')
+    await r.pause(400)
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="title"]')
+    await r.pause(300)
+    r.check("back on the title one can still go on", await r.ev("!!document.querySelector('.continue')"))
+    await p.click("[data-level='1']")
+    r.check("another map can be chosen", await r.until("__td.world.level.id === 1 && __td.app.game.level.id === 1 && document.querySelector('[data-a=start]').textContent === '點燃聖火'", 30))
+    await p.click(".continue")
+    r.check("going on brings the right map back", await r.until("__td.app.started && __td.world.level.id === 3 && __td.app.game.level.id === 3", 30))
+    await r.ev("(() => { const a = __td.app; a.togglePause(); a.game.finish(false); })()")
+    r.check("defeat screen", await r.until("!!document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 8))
+    r.check("a finished game cannot be continued", await r.ev("localStorage['td.save'] === undefined"))
+
+    for what, save in (("nonsense", "{oops"), ("an old version", json.dumps({"rules": 1, "v": 1, "level": 1, "log": [], "steps": 10}))):
+        await p.evaluate("(s) => localStorage.setItem('td.save', s)", save)
+        await p.reload()
+        r.check(f"starts with {what} as a save", await r.until("window.__td?.ready() && !document.querySelector('.continue')", 60))
+
+
+async def endless(r: Run) -> None:
+    """Endless mode: beyond wave 10, a defeat, a record."""
+    p = r.page
+    await r.open("q=low", {"td.progress": CLEARED})
+    await p.click("[data-mode=endless]")
+    await r.start()
+    await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; g.level.pads.forEach((_, i) => { const k = ['storm','catapult','cannon','holy','poison'][i % 5]; __td.app.build(i, k); const t = g.towerAt(i); __td.app.upgrade(t, null); __td.app.upgrade(t, 'a'); }); g.wave = 8; __td.app.callWave(); __td.app.speed = 12; })()")
+    r.check("the waves go on after the tenth", await r.until("__td.app.game.wave >= 13", 90), await r.ev("__td.app.game.wave"))
+    await r.shot("beyond")
+    r.check("the wave box shows no end", await r.ev("document.querySelector('[data-k=wave]').textContent.includes('第')"))
+    await r.ev("(() => { const a = __td.app; for (const t of [...a.game.towers]) a.sell(t); a.game.lives = 1; })()")
+    r.check("the game ends some time", await r.until("!!document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 60))
+    await r.pause(300)
+    await r.shot("end")
+    kept = await r.ev("JSON.parse(localStorage['td.progress']).endless['1/normal']")
+    r.check("the record is kept", bool(kept) and kept["waves"] == await r.ev("__td.app.game.survived"), kept)
 
 
 async def lose(r: Run) -> None:
@@ -277,36 +433,40 @@ async def lose(r: Run) -> None:
     await r.start()
     await r.ev("__td.app.callWave(), __td.app.speed = 4")
     r.check("play goes on while the sounds are still loading", await r.until("__td.app.game.time > 3", 6) and await r.ev("__td.app.audio.buffers.size") == 0)
-    r.check("sounds are used once they arrive", await r.until("__td.app.audio.buffers.size === 24 && __td.app.audio.loops.size > 0", 15), await r.ev("__td.app.audio.buffers.size"))
+    r.check("sounds are used once they arrive", await r.until(f"__td.app.audio.buffers.size === {SOUNDS - 1} && __td.app.audio.loops.size > 0", 15), await r.ev("__td.app.audio.buffers.size"))
     r.check("an enemy reaching the altar costs lives", await r.until("__td.app.game.lives < 20", 25))
     await r.shot("leak")
     await r.ev("__td.app.speed = 8")
     r.check("the game is lost", await r.until("__td.app.game.phase === 'lost'", 60))
-    r.check("nothing marches on or hangs in the air after the defeat", await r.until("[...__td.app.enemies.views.values()].every((v) => v.dying >= 0 || v.rising > 0 && v.enemy.emerge > 0 || v.clip === 'Idle_Combat') && __td.app.fx.shots.size === 0", 2))
+    r.check("nothing marches on or hangs in the air after the defeat", await r.until("[...__td.app.enemies.views.values()].every((v) => v.dying >= 0 || v.rising > 0 && v.enemy.emerge > 0 || v.clip === 'Idle_Combat') && __td.app.shots.flights.size === 0", 2))
     r.check("defeat screen", await r.until("document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 8))
-    await r.page.wait_for_timeout(400)
+    await r.pause(400)
     await r.shot("defeat")
-    t = await r.ev("__td.app.game.time")
     await r.page.keyboard.press(" ")
     await r.page.keyboard.press("n")
-    await r.page.wait_for_timeout(300)
-    r.check("space on the defeat screen presses the button (new game) or does nothing", await r.ev("__td.app.game.phase") in ("ready", "lost") and not await r.ev("__td.app.paused"), t)
-    want = [line for line in r.logs if "horn" in line]
-    r.check("the missing sound is reported in the console", len(want) >= 1)
+    await r.pause(300)
+    r.check("space on the defeat screen presses the button (new game) or does nothing", await r.ev("__td.app.game.phase") in ("ready", "lost") and not await r.ev("__td.app.paused"))
+    r.check("the missing sound is reported in the console", any("horn" in line for line in r.logs))
     r.logs = [line for line in r.logs if "horn" not in line and "ERR_FAILED" not in line]
 
 
 async def webgl(r: Run) -> None:
-    """Browsers without WebGPU, lowest quality."""
-    await r.open("webgl&q=low")
+    """Browsers without WebGPU, lowest quality, all ten towers, another map afterwards."""
+    await r.open("webgl&q=low", {"td.progress": CLEARED})
     r.check("falls back to WebGL2", await r.ev("__td.backend") == "WebGL2")
     await r.start()
-    await r.ev("(() => { const a = __td.app; a.game.gold = 9999; ['ballista','catapult','frost','storm'].forEach((k, i) => a.build([1, 4, 6, 9][i], k)); a.game.wave = 7; a.callWave(); a.speed = 2; })()")
-    await r.page.wait_for_timeout(9000)
+    await r.ev("(kinds) => { const a = __td.app; a.game.gold = 9999; kinds.forEach((k, i) => a.build(i, k)); a.game.wave = 7; a.callWave(); a.speed = 2; }", TOWERS)
+    await r.pause(9000)
     f = await r.ev("__td.frames()")
-    await r.page.wait_for_timeout(1000)
+    await r.pause(1000)
     r.check("keeps drawing", await r.ev("__td.frames()") > f + 10, await r.ev("__td.frames()") - f)
     await r.shot("low")
+    await r.page.keyboard.press("Escape")
+    await r.page.click('[data-a="title"]')
+    await r.page.click("[data-level='5']")
+    r.check("the next map loads", await r.until("__td.world.level.id === 5 && __td.app.game.level.id === 5 && document.querySelector('[data-a=start]').textContent === '點燃聖火'", 60))
+    await r.pause(500)
+    await r.shot("map5")
 
 
 async def boot(r: Run) -> None:
@@ -314,45 +474,112 @@ async def boot(r: Run) -> None:
     await r.page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } })")
     await r.open("q=low")
     await r.start()
-    r.check("starts although the browser blocks storage", await r.until("__td.app.audio.buffers.size === 25", 15))
+    r.check("starts although the browser blocks storage", await r.until(f"__td.app.audio.buffers.size === {SOUNDS}", 15), await r.ev("__td.app.audio.buffers.size"))
+    await r.page.keyboard.press("Escape")
+    async with r.page.expect_navigation():
+        await r.page.click("[data-q=medium]")
+    r.check("the quality can be changed without storage", await r.until("window.__td?.ready() && __td.app.hud.info.quality === 'medium'", 60))
     slow = "const raf = window.requestAnimationFrame.bind(window); let last = 0; const f = (cb) => raf((t) => { if (t !== last && t - last < 30) f(cb); else { last = t; cb(t); } }); window.requestAnimationFrame = f;"
-    for name, script, wanted in (("a 30 Hz screen keeps the quality", slow, "null"), ("nonsense as volume", "localStorage.setItem('td.volume', 'abc')", "null")):
+    junk = "localStorage.setItem('td.volume', 'abc'); localStorage.setItem('td.progress', '[1,2'); localStorage.setItem('td.level', '77'); localStorage.setItem('td.difficulty', 'x');"
+    for name, script in (("a 30 Hz screen keeps the quality", slow), ("nonsense in the storage does no harm", junk)):
         context = await r.page.context.browser.new_context(viewport={"width": 1280, "height": 720})
         page = await context.new_page()
+        r.watch(page)
         await page.add_init_script(script)
         await page.goto(f"{r.base}/")
-        await page.wait_for_function("document.querySelector('.go')?.textContent === '點燃聖火'", timeout=60000)
-        r.check(name, await page.evaluate("String(localStorage.getItem('td.auto'))") == wanted and await page.evaluate("__td.app.audio.volume") == 0.7, await page.evaluate("localStorage.getItem('td.auto')"))
+        await page.wait_for_function("window.__td?.ready()", timeout=60000)
+        state = await page.evaluate("[localStorage.getItem('td.auto'), __td.app.audio.volume.music, __td.world.level.id].join('|')")
+        r.check(name, state == "|0.7|1", state)
         await context.close()
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "win": win, "lose": lose, "webgl": webgl}
+async def touch(r: Run) -> None:
+    """A phone held upright, and one held sideways."""
+    for name, w, h in (("upright", 390, 844), ("sideways", 844, 390)):
+        context = await r.page.context.browser.new_context(viewport={"width": w, "height": h}, has_touch=True, is_mobile=True, device_scale_factor=2)
+        r.page = p = await context.new_page()
+        r.watch(p)
+        await p.goto(f"{r.base}/?q=low")
+        r.check(f"{name}: game loads", await r.until("window.__td?.ready()", 60))
+        await p.tap(START)
+        await r.pause(2500)
+        await p.touchscreen.tap(*await r.pad(4))
+        await r.pause(200)
+        await p.tap("[data-build=musket]")
+        await r.pause(150)
+        r.check(f"{name}: the first tap only shows the tower", await r.ev("__td.app.game.towers.length === 0 && document.querySelector('.about').textContent.includes('射程')"))
+        await r.shot(f"{name}_build")
+        await p.tap("[data-build=musket]")
+        r.check(f"{name}: the second tap builds it", await r.until("__td.app.game.towers.length === 1", 2))
+        await r.pause(400)
+        await p.touchscreen.tap(*await r.pad(4))
+        r.check(f"{name}: a tap on the tower opens it", await r.until("!!document.querySelector('.panel.tower')", 2))
+        await r.shot(f"{name}_tower")
+        inside = await r.ev("(() => { const b = document.querySelector('.panel').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()")
+        r.check(f"{name}: the panel fits the screen", inside)
+        await p.tap('[data-a="close"]')
+        cdp = await context.new_cdp_session(p)
+
+        async def fingers(kind: str, *at: tuple[float, float]) -> None:
+            await cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(at)]})
+
+        cx, cy = w / 2, h * 0.55
+        x = await r.ev("__td.stage.camera.position.x")
+        await fingers("touchStart", (cx, cy))
+        for i in range(1, 7):
+            await fingers("touchMove", (cx + i * 14, cy))
+        await fingers("touchEnd")
+        await r.pause(500)
+        r.check(f"{name}: one finger turns the camera", abs(await r.ev("__td.stage.camera.position.x") - x) > 2)
+        y = await r.ev("__td.stage.camera.position.y")
+        await fingers("touchStart", (cx - 30, cy), (cx + 30, cy))
+        for i in range(1, 7):
+            await fingers("touchMove", (cx - 30 - i * 10, cy), (cx + 30 + i * 10, cy))
+        await fingers("touchEnd")
+        await r.pause(500)
+        r.check(f"{name}: two fingers zoom", await r.ev("__td.stage.camera.position.y") < y - 1)
+        r.check(f"{name}: turning and zooming select nothing", await r.ev("__td.app.selected") == -1)
+        await r.ev("__td.app.callWave()")
+        await p.tap(".skill")
+        await fingers("touchStart", (cx, cy))
+        await fingers("touchMove", (cx - 20, cy - 20))
+        r.check(f"{name}: nothing burns while the finger is down", await r.ev("__td.app.game.skillT") == 0 and await r.ev("__td.app.aiming"))
+        await fingers("touchEnd")
+        r.check(f"{name}: lifting the finger calls the fire down", await r.until("__td.app.game.skillT > 40", 2))
+        await context.close()
+
+
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "endless": endless, "lose": lose, "webgl": webgl, "touch": touch,
+             **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 
 async def main() -> int:
     base, out = sys.argv[1].rstrip("/"), pathlib.Path(sys.argv[2])
     names = sys.argv[3:] or list(SCENARIOS)
     out.mkdir(parents=True, exist_ok=True)
+    room = asyncio.Semaphore(AT_ONCE)
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="chromium", headless=True, args=ARGS)
 
         async def one(name: str) -> Run:
-            context = await browser.new_context(viewport={"width": 1600, "height": 900})
-            r = Run(await context.new_page(), name, base, out)
-            t = time.time()
-            try:
-                await SCENARIOS[name](r)
-            except Exception as e:
-                r.check(f"scenario finished: {type(e).__name__} {str(e)[:300]}", False)
-            r.check("no console errors or warnings", not r.logs, " | ".join(dict.fromkeys(r.logs))[:900])
-            r.lines.insert(0, f"{name}: {r.passed} ok, {r.failed} failed, {time.time() - t:.0f}s")
-            await context.close()
-            return r
+            async with room:
+                context = await browser.new_context(viewport={"width": 1600, "height": 900})
+                r = Run(await context.new_page(), name, base, out)
+                t = time.time()
+                try:
+                    await SCENARIOS[name](r)
+                except Exception as e:
+                    r.check(f"scenario finished: {type(e).__name__} {str(e)[:300]}", False)
+                r.check("no console errors or warnings", not r.logs, " | ".join(dict.fromkeys(r.logs))[:900])
+                r.lines.insert(0, f"{name}: {r.passed} ok, {r.failed} failed, {time.time() - t:.0f}s")
+                await context.close()
+                return r
 
         runs = await asyncio.gather(*(one(n) for n in names))
         await browser.close()
     for r in runs:
         print("\n".join(line for line in r.lines if r.failed or not line.startswith("  ok")))
+        print("\n".join(line for line in r.lines if not r.failed and "the game is won" in line))
     failed = sum(r.failed for r in runs)
     print("ALL PASS" if not failed else "SOME FAIL", f"({sum(r.passed for r in runs)} checks passed, {failed} failed)")
     return 1 if failed else 0

@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { App } from './app';
 import { CharacterFactory } from './render/characters';
+import { COLORS } from './render/fx';
 import { Kit } from './render/kit';
 import { QUALITY, chooseQuality, detectGpu, frameTime, stepDown } from './render/quality';
 import { Stage } from './render/stage';
 import { World } from './render/world';
-import { ENEMIES } from './sim/config';
+import { ENEMIES, TOWERS } from './sim/config';
 
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -39,7 +40,7 @@ async function boot(): Promise<void> {
     frames++;
     for (const resolve of waiting.splice(0)) resolve();
   });
-  Object.assign(window, { __td: { app, stage, world, THREE, ENEMIES, frames: () => frames, ready: () => usable, backend: stage.backendName } });
+  Object.assign(window, { __td: { app, stage, world, THREE, ENEMIES, TOWERS, COLORS, frames: () => frames, ready: () => usable, backend: stage.backendName } });
   const nextFrame = () => new Promise<void>((resolve) => { waiting.push(resolve); });
   app.nextFrame = nextFrame;
   await app.boot();
