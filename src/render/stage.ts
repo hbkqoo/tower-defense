@@ -11,6 +11,8 @@ import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import type { Quality } from './quality';
 
 export const VOLUME_LAYER = 10;
+/** How many waves of pressure can bend the picture at the same time. */
+export const SHOCKS = 4;
 
 type RGB = readonly [number, number, number];
 /** Light and air of a place. Pairs: normally, and under the blood moon that rises with a boss. */
@@ -50,6 +52,9 @@ export class Stage {
   /** Full-screen flash / damage pulse, 0..1. */
   readonly danger = uniform(0);
   readonly fogAmount = uniform(1);
+  /** Waves in the picture: centre (0..1), radius and strength, both as a part of the picture's height. */
+  private readonly shocks = Array.from({ length: SHOCKS }, () => uniform(new THREE.Vector4()));
+  private readonly aspect = uniform(1);
   private pipeline!: THREE.RenderPipeline;
   private readonly noise3d = noiseTexture(64);
 
@@ -104,6 +109,16 @@ export class Stage {
     const scenePass = pass(scene, camera, { samples: q.msaa });
     const depth = scenePass.getTextureNode('depth');
     let rgb: any = (scenePass.getTextureNode('output') as any).rgb;
+    if (q.waves) {
+      let bend: any = vec2(0);
+      for (const s of this.shocks as any[]) {
+        const away = (screenUV as any).sub(s.xy).mul((vec2 as any)(this.aspect, 1.2));
+        const far = away.length();
+        const x = far.sub(s.z).div(s.z.mul(0.22).add(0.012));
+        bend = bend.add(away.div(far.max(0.001)).mul(x.mul(x).negate().exp()).mul(s.w));
+      }
+      rgb = (scenePass.getTextureNode('output') as any).sample((screenUV as any).sub(bend)).rgb;
+    }
 
     if (q.ssao) {
       const pre = pass(scene, camera, { type: THREE.UnsignedByteType, samples: 0 });
@@ -181,10 +196,24 @@ export class Stage {
     this.hemi.color.copy(this.tone.sky.value);
   }
 
+  /** Called in every frame with the waves that are under way. */
+  setShocks(list: { x: number; y: number; z: number; r: number; strength: number; t: number; life: number }[]): void {
+    const v = new THREE.Vector3();
+    const reach = 1 / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    (this.shocks as any[]).forEach((u, i) => {
+      const s = list[i];
+      if (!s) { u.value.w = 0; return; }
+      const k = s.t / s.life;
+      const size = reach / this.camera.position.distanceTo(v.set(s.x, s.y, s.z));
+      v.project(this.camera);
+      u.value.set((v.x + 1) / 2, (1 - v.y) / 2, s.r * (1 - (1 - k) ** 2) * size, 0.55 * s.strength * (1 - k) * size);
+    });
+  }
+
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.camera.aspect = w / h;
+    this.camera.aspect = this.aspect.value = w / h;
     // keep the whole board visible on narrow windows
     this.camera.fov = w / h > 1.6 ? 32 : Math.min(62, (2 * Math.atan(Math.tan((32 * Math.PI) / 360) * (1.6 / (w / h))) * 180) / Math.PI);
     this.camera.updateProjectionMatrix();

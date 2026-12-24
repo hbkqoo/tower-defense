@@ -14,9 +14,10 @@ import type { Stage } from './render/stage';
 import { TOWER_LOOKS } from './render/towers';
 import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
+import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
 import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
-import { Game, type GameEvent, type Tower } from './sim/game';
+import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
 import { Hud } from './ui/hud';
@@ -65,7 +66,6 @@ export class App {
   private upgradeRange: number | null = null;
   /** choosing where the sacred fire comes down */
   private aiming = false;
-  private readonly pillars: { x: number; z: number; t: number }[] = [];
   private blood = 0;
   private bloodTarget = 0;
   private danger = 0;
@@ -126,7 +126,7 @@ export class App {
     const level = this.again ? saved!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
     this.hud.choose(level);
     await this.bring(level);
-    await this.warm([...this.fx.samples(), ...this.shots.samples(), ...this.towers.samples(), ...this.enemies.samples(cast(LEVELS[level], 'campaign', 10).keys())]);
+    await this.warm([...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.enemies.samples(cast(LEVELS[level], 'campaign', 10).keys())]);
   }
   private again = false;
   /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
@@ -135,6 +135,7 @@ export class App {
   /** Puts another map on the stage. */
   private async bring(id: LevelId): Promise<boolean> {
     if (!(await this.world.load(id))) return false;
+    setGround((x, z) => this.world.terrain.height(x, z));
     this.stage.setPalette(this.world.scenery.palette);
     this.blood = this.bloodTarget = 0;
     this.towers.setPads(this.world.level.pads);
@@ -260,7 +261,6 @@ export class App {
     this.fx.clear();
     this.hud.reset();
     this.seen.clear();
-    this.pillars.length = 0;
     this.select(-1);
     Object.assign(this, { paused: false, aiming: false, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1, saveIn: SAVE_EVERY });
     this.camera.reset();
@@ -407,8 +407,22 @@ export class App {
       case 'spawn': {
         const { enemy } = e;
         this.enemies.spawn(enemy, e.revived);
-        if (e.revived) { fx.ring(enemy.x, enemy.z, 0.2, 1.7, 0.7, COLORS.soul, 1); fx.burst(enemy.x, 0.3, enemy.z, 20, 3, COLORS.soul, { gravity: -2, life: 0.9 }); }
-        if (enemy.def.kind === 'boss') { fx.shake = 0.9; fx.ring(enemy.x, enemy.z, 0.5, 7, 1.4, COLORS.hell, 1); fx.flash(enemy.x, 3, enemy.z, COLORS.hell, 500, 1.6, 26); audio.play('roar', enemy.x); }
+        if (e.revived) {
+          fx.pillar(enemy.x, enemy.z, 0.6, 3.4, 0.7, COLORS.soul, COLORS.soulEnd, 0.8);
+          fx.mark('hell', enemy.x, enemy.z, 1.3, COLORS.soul, { life: 1, lines: 0.6, spin: 2, steady: true });
+          fx.embers(enemy.x, 0.2, enemy.z, 12, 0.7, COLORS.soul, COLORS.soulEnd, { life: 1 });
+        }
+        if (enemy.def.kind === 'boss') {
+          fx.shake = 0.9;
+          fx.pillar(enemy.x, enemy.z, 1.8, 9, 1.1, COLORS.hell, COLORS.hellEnd);
+          fx.nova(enemy.x, enemy.z, 1, 7, 2.2, 0.8, COLORS.hell, COLORS.hellEnd, 0.7);
+          fx.mark('fissure', enemy.x, enemy.z, 5, COLORS.hell, { life: 4, last: 8, end: COLORS.hellEnd, lines: 0.9, body: 0.08, soot: 0.8, grow: 0.5 });
+          fx.rubble(enemy.x, 0.3, enemy.z, 22, 9, 0.45);
+          fx.ring(enemy.x, enemy.z, 0.5, 7, 1.1, COLORS.hell, 0.7);
+          fx.shock(enemy.x, 1, enemy.z, 11, 0.8);
+          fx.flash(enemy.x, 3, enemy.z, COLORS.hell, 420, 1.6, 26);
+          audio.play('roar', enemy.x);
+        }
         if (!this.seen.has(enemy.def.id)) { this.seen.add(enemy.def.id); if (enemy.def.id !== 'minion1') this.hud.announceEnemy(enemy.def.id); }
         break;
       }
@@ -419,19 +433,23 @@ export class App {
         else if (e.damage === 'physical') fx.burst(e.enemy.x, y, e.enemy.z, 4, 3.6, COLORS.spark, { size: 0.1, life: 0.28 });
         break;
       }
-      case 'shieldBreak': this.enemies.shieldBreak(e.enemy); fx.burst(e.enemy.x, 1.6, e.enemy.z, 26, 6, COLORS.spark, { size: 0.18, life: 0.6 }); audio.play('shield', e.enemy.x); break;
+      case 'shieldBreak':
+        this.enemies.shieldBreak(e.enemy);
+        fx.burst(e.enemy.x, 1.6, e.enemy.z, 34, 9, COLORS.spark, { size: 0.18, life: 0.6, gravity: 15, bounce: true });
+        fx.rubble(e.enemy.x, 1.4, e.enemy.z, 8, 5, 0.3, COLORS.spark, 0.25);
+        fx.shock(e.enemy.x, 1.4, e.enemy.z, 2.6, 0.3, 0.6);
+        audio.play('shield', e.enemy.x);
+        break;
       case 'death': {
         const { enemy } = e;
         this.enemies.die(enemy, false);
         const boss = enemy.def.kind === 'boss';
         const ghost = enemy.def.kind === 'wraith';
         audio.play(boss ? 'roar' : ghost ? 'ghost' : 'bones', enemy.x);
-        fx.burst(enemy.x, 1, enemy.z, boss ? 160 : 12, boss ? 11 : 3.2, ghost ? COLORS.ice : boss ? COLORS.hell : COLORS.fire, { size: boss ? 0.4 : 0.15, life: boss ? 1.6 : 0.5, gravity: boss ? 3 : 5 });
-        if (enemy.freezeT > 0) { fx.burst(enemy.x, 1, enemy.z, 34, 6, COLORS.ice, { size: 0.2, life: 0.7, end: COLORS.iceEnd }); audio.play('freeze', enemy.x, 0.7); }
+        if (!boss) this.fall(enemy, ghost);
+        if (enemy.freezeT > 0) { fx.burst(enemy.x, 1, enemy.z, 34, 8, COLORS.ice, { size: 0.2, life: 0.6, end: COLORS.iceEnd, gravity: 14, bounce: true }); fx.rubble(enemy.x, 1, enemy.z, 6, 5, 0.32, COLORS.ice, 0.5); audio.play('freeze', enemy.x, 0.7); }
         if (boss) {
-          fx.shake = 1;
-          fx.flash(enemy.x, 3, enemy.z, COLORS.fire, 900, 1.8, 34);
-          fx.ring(enemy.x, enemy.z, 1, 12, 1.5, COLORS.fire, 1);
+          this.topple(enemy.x, enemy.z);
           if (!game.enemies.some((q) => q.def.kind === 'boss' && !q.dead)) { this.bloodTarget = 0; audio.loop('boss', 0); audio.loop('music', 1); }
         }
         if (e.reward) this.popup(`+${e.reward}`, enemy.x, ENEMY_LOOKS[enemy.def.id].height + 0.6, enemy.z, 'gold-up');
@@ -441,8 +459,10 @@ export class App {
         this.enemies.die(e.enemy, true);
         this.danger = 1;
         fx.shake = Math.max(fx.shake, 0.55);
-        fx.burst(altar.x, 3, altar.z, 60, 7, COLORS.fire, { size: 0.3, life: 0.8 });
-        fx.puff(altar.x, 3, altar.z, 12, 2, 1.4, COLORS.smoke, 0.5);
+        fx.burst(altar.x, 3, altar.z, 60, 9, COLORS.hell, { size: 0.24, life: 0.9, end: COLORS.hellEnd, bounce: true });
+        fx.nova(altar.x, altar.z, 1.5, 6, 2.6, 0.7, COLORS.hell, COLORS.hellEnd, 0.6);
+        fx.shock(altar.x, 2, altar.z, 9, 0.6);
+        fx.puff(altar.x, 3, altar.z, 12, 2, 1.4, COLORS.fumes, 0.5);
         audio.play('leak', altar.x);
         this.hud.pulse('lives');
         this.popup(`−${e.enemy.def.leak}`, altar.x, 5.5, altar.z, 'bad');
@@ -450,15 +470,21 @@ export class App {
       case 'cast': {
         const boss = e.enemy.def.kind === 'boss';
         this.enemies.cast(e.enemy, e.time);
-        fx.flash(e.enemy.x, 2.6, e.enemy.z, boss ? COLORS.hell : COLORS.soul, boss ? 240 : 70, e.time * 1.3);
-        fx.ring(e.enemy.x, e.enemy.z, boss ? 5 : 2.6, 0.3, e.time, boss ? COLORS.hell : COLORS.soul, 0.8);
+        const [tone, end] = boss ? [COLORS.hell, COLORS.hellEnd] : [COLORS.soul, COLORS.soulEnd];
+        fx.flash(e.enemy.x, 2.6, e.enemy.z, tone, boss ? 200 : 60, e.time * 1.3);
+        fx.ring(e.enemy.x, e.enemy.z, boss ? 5 : 2.6, 0.3, e.time, tone, 0.5);
+        fx.mark('hell', e.enemy.x, e.enemy.z, boss ? 4.2 : 1.9, tone, { life: e.time * 1.2, end, lines: 0.7, body: 0.04, soot: 0.5, spin: 1.2, steady: true, grow: 0.3 });
+        fx.embers(e.enemy.x, 0.2, e.enemy.z, boss ? 40 : 14, boss ? 4 : 1.8, tone, end, { life: e.time, up: 2.6 });
         audio.play('cast', e.enemy.x);
         break;
       }
       case 'roar':
         fx.shake = 0.85;
-        fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, COLORS.hell, 1);
-        fx.ring(e.enemy.x, e.enemy.z, 0.5, e.enemy.def.boss!.roarRange * 0.7, 1.2, COLORS.hell, 0.7);
+        fx.nova(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 2, 0.8, COLORS.hell, COLORS.hellEnd, 0.8);
+        fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, COLORS.hell, 0.8);
+        fx.mark('cracks', e.enemy.x, e.enemy.z, 4, COLORS.hell, { life: 2, last: 5, end: COLORS.hellEnd, lines: 0.8, soot: 0.7, grow: 0.25 });
+        for (const wait of [0, 0.14, 0.28]) fx.later(wait, () => fx.shock(e.enemy.x, 2.5, e.enemy.z, e.enemy.def.boss!.roarRange, 0.6, 0.8));
+        for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime, end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
         audio.play('roar', e.enemy.x);
         if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
@@ -475,9 +501,7 @@ export class App {
       case 'impact': this.shots.land(show, e.projectile, e.x, e.z); break;
       case 'strike': this.shots.strike(show, e.projectile, e.enemy, show.enemyAt(e.enemy.id) ?? new THREE.Vector3(e.enemy.x, 1.1, e.enemy.z)); break;
       case 'freeze':
-        fx.ring(e.x, e.z, 0.3, e.r * 1.6, 0.6, COLORS.ice, 1);
-        fx.burst(e.x, 0.8, e.z, 46, 7, COLORS.ice, { size: 0.24, life: 0.7, end: COLORS.iceEnd });
-        fx.flash(e.x, 1.6, e.z, COLORS.ice, 170, 0.45);
+        fx.frost(e.x, e.z, e.r, true);
         audio.play('freeze', e.x);
         break;
       case 'chain': case 'smite': case 'aura': case 'beam': {
@@ -491,21 +515,26 @@ export class App {
         break;
       }
       case 'plague':
-        fx.ring(e.x, e.z, 0.3, e.r, 0.6, COLORS.venom, 0.8);
+        fx.nova(e.x, e.z, 0.3, e.r, 1.5, 0.6, COLORS.venom, COLORS.venomEnd, 0.4);
+        fx.ring(e.x, e.z, 0.3, e.r, 0.5, COLORS.venom, 0.4);
+        fx.mark('splash', e.x, e.z, e.r * 0.75, COLORS.venom, { life: 1.6, last: 3, end: COLORS.venomEnd, lines: 0.35, body: 0.06, soot: 0.6 });
         fx.puff(e.x, 0.6, e.z, 10, e.r * 0.8, 1.2, COLORS.miasma, 0.5);
         audio.play('plague', e.x);
         break;
       case 'skill':
-        fx.ring(e.x, e.z, e.r * 1.6, e.r, e.delay, COLORS.fire, 0.9);
-        fx.flash(e.x, 5, e.z, COLORS.fire, 160, e.delay, 18);
+        fx.ring(e.x, e.z, e.r * 1.7, e.r * 0.3, e.delay, COLORS.holy, 0.6);
+        fx.mark('holy', e.x, e.z, e.r, COLORS.holy, { life: e.delay + 1.4, end: COLORS.flame, lines: 0.75, body: 0.05, spin: 0.9, grow: e.delay * 0.6, steady: true });
+        fx.embers(e.x, 0.2, e.z, 40, e.r, COLORS.holy, COLORS.holyEnd, { life: e.delay * 1.6, up: 4 });
+        fx.flash(e.x, 5, e.z, COLORS.flame, 90, e.delay, 18);
         audio.play('skill', e.x);
         break;
       case 'skillHit':
-        this.pillars.push({ x: e.x, z: e.z, t: 0 });
+        fx.pillar(e.x, e.z, e.r * 0.62, 17, 1, COLORS.fire, COLORS.flameEnd, 0.6);
         fx.explosion(e.x, e.z, e.r, true);
-        fx.ring(e.x, e.z, 0.5, e.r * 1.7, 0.7, COLORS.fire, 1);
-        fx.burst(e.x, 0.5, e.z, 90, 13, COLORS.fire, { size: 0.42, life: 0.9, end: COLORS.fireEnd, gravity: 7, up: 4 });
-        fx.flash(e.x, 4, e.z, COLORS.fire, 800, 0.9, 30);
+        for (const [wait, reach] of [[0, 1.7], [0.16, 1.3]]) fx.later(wait, () => fx.nova(e.x, e.z, e.r * 0.5, e.r * reach, 2.6, 0.7, COLORS.fire, COLORS.flameEnd, 0.5));
+        fx.embers(e.x, 1, e.z, 90, e.r * 1.1, COLORS.fire, COLORS.fireEnd, { life: 2.4, up: 5, size: 0.14 });
+        fx.shock(e.x, 1, e.z, e.r * 3.4, 0.7, 1.4);
+        fx.flash(e.x, 4, e.z, COLORS.flame, 260, 0.9, 26);
         fx.shake = Math.max(fx.shake, 0.75);
         audio.play('skillhit', e.x);
         break;
@@ -522,6 +551,30 @@ export class App {
         audio.play(e.won ? 'win' : 'lose');
         break;
     }
+  }
+
+  /** Something small has been destroyed: bones scatter and the soul gets away. */
+  private fall({ x, z, def }: Enemy, ghost: boolean): void {
+    const { fx } = this;
+    const strong = ENEMY_LOOKS[def.id].height > 2.8;
+    const [tone, end] = ghost ? [COLORS.ice, COLORS.iceEnd] : [COLORS.soul, COLORS.soulEnd];
+    fx.burst(x, 1.2, z, strong ? 16 : 9, 6, ghost ? COLORS.ice : COLORS.fire, { size: 0.15, life: 0.45, gravity: 12, bounce: true });
+    fx.wisp(x, 1.1, z, tone);
+    if (strong) { fx.wisp(x, 1.4, z, tone, 1.4, 0.8); fx.ring(x, z, 0.2, 1.8, 0.35, tone, 0.3); }
+    fx.embers(x, 0.8, z, strong ? 8 : 4, 0.5, tone, end, { life: 1 });
+    if (!ghost) fx.mark('splash', x, z, strong ? 1 : 0.7, tone, { life: 0.5, last: 2.5, lines: 0.12, soot: 0.55, minor: true });
+  }
+  /** A boss falls: the ground bursts, and all that he had devoured flies out of him. */
+  private topple(x: number, z: number): void {
+    const { fx } = this;
+    fx.shake = 1;
+    fx.explosion(x, z, 4.5, true, { hot: COLORS.hell, body: COLORS.flame, end: COLORS.hellEnd, mark: 'fissure', smoke: COLORS.fumes, rubble: true });
+    fx.flash(x, 3, z, COLORS.hell, 300, 1.8, 30);
+    fx.pillar(x, z, 1.6, 16, 1.6, COLORS.hell, COLORS.hellEnd);
+    fx.shock(x, 2, z, 16, 0.9, 1.4);
+    for (let i = 0; i < 3; i++) fx.later(i * 0.28, () => { fx.nova(x, z, 1, 6 + i * 3, 2.4, 0.9, COLORS.hell, COLORS.hellEnd, 0.6); fx.ring(x, z, 1, 7 + i * 3, 0.9, COLORS.hell, 0.6); });
+    for (let i = 0; i < 14; i++) fx.later(0.1 + i * 0.09, () => fx.wisp(x + Math.random() * 2 - 1, 1.5, z + Math.random() * 2 - 1, i % 3 ? COLORS.soul : COLORS.hell, 1.7, 1.6));
+    fx.later(0.5, () => fx.embers(x, 1, z, 70, 3, COLORS.hell, COLORS.hellEnd, { life: 2.6, up: 4, size: 0.15 }));
   }
 
   // ---- frame -------------------------------------------------------------
@@ -558,9 +611,9 @@ export class App {
     this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
     this.towers.update(fxDt, now);
     this.shots.update(this.show, fxDt, game.projectiles);
-    this.updatePillars(fxDt);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);
     fx.update(fxDt, this.stage.camera);
+    this.stage.setShocks(fx.shocks);
 
     if (this.started) {
       const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
@@ -568,18 +621,5 @@ export class App {
       if (this.selected >= 0) { const p = this.project(pads[this.selected].x, 1.6, pads[this.selected].z); if (p) this.hud.placePanel(p.x, p.y); }
     }
     this.stage.render();
-  }
-
-  /** The sacred fire comes down as a column of light. */
-  private updatePillars(dt: number): void {
-    for (const p of this.pillars) {
-      p.t += dt;
-      const k = Math.max(0, 1 - p.t / 0.8);
-      const foot = new THREE.Vector3(p.x, 0, p.z);
-      const sky = new THREE.Vector3(p.x, 34, p.z);
-      this.fx.beam(foot, sky, 1.7 * k ** 0.6, k, COLORS.fire);
-      this.fx.beam(foot, sky, 0.6 * k ** 0.6, k, COLORS.holy);
-    }
-    while (this.pillars.length && this.pillars[0].t > 0.8) this.pillars.shift();
   }
 }

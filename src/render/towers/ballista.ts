@@ -47,17 +47,25 @@ const model = (scale: number) => (w: Workshop): THREE.Object3D => {
 };
 
 export const bolt: ShotLook = {
-  model: model(1.1), rate: 120,
-  trail: ({ fx }, x, y, z) => fx.glow.spawn({ x, y, z, life: 0.16, size: 0.16, endSize: 0.02, color: COLORS.spark, alpha: 0.35 }),
+  model: model(1.1), ribbon: { color: COLORS.spark, width: 0.07, life: 0.16, strength: 0.5 },
   fire: (show, _v, _p, m) => show.play('bolt', m.x),
+  land: ({ fx }, p, x, z) => fx.spray(x, 1.15, z, p.tx - p.x0, 1, p.tz - p.z0, 7, 7, 0.45, COLORS.spark, { size: 0.12, life: 0.3, bounce: true }),
 };
 export const heavybolt: ShotLook = {
-  model: model(2.2), rate: 120,
-  trail: ({ fx }, x, y, z) => fx.glow.spawn({ x, y, z, life: 0.16, size: 0.34, endSize: 0.02, color: COLORS.spark, alpha: 0.35 }),
+  model: model(2.2), rate: 60, ribbon: { color: COLORS.gold, width: 0.24, life: 0.26 },
+  trail: ({ fx }, x, y, z) => fx.embers(x, y, z, 1, 0.1, COLORS.gold, COLORS.ember, { life: 0.5, up: 0.4 }),
   fire(show, _v, _p, m) {
     show.play('heavybolt', m.x);
     show.fx.burst(m.x, m.y, m.z, 10, 4, COLORS.spark, { size: 0.14, life: 0.3 });
     show.fx.flash(m.x, m.y, m.z, COLORS.spark, 60, 0.15);
   },
-  land({ fx }, _p, x, z) { fx.burst(x, 1.2, z, 22, 7, COLORS.spark, { size: 0.16, life: 0.4 }); fx.shake = Math.max(fx.shake, 0.12); },
+  land({ fx }, p, x, z) {
+    const [dx, dz] = [p.tx - p.x0, p.tz - p.z0];
+    fx.spray(x, 1.2, z, dx, 2, dz, 26, 13, 0.35, COLORS.spark, { size: 0.16, life: 0.45, end: COLORS.ember, bounce: true });
+    fx.mark('gouge', x, z, 1.9, COLORS.gold, { life: 0.8, last: 2.6, end: COLORS.fireEnd, lines: 0.6, soot: 0.7, turn: Math.atan2(dz, dx), grow: 0.08 });
+    fx.rubble(x, 0.3, z, 4, 5, 0.22);
+    fx.ring(x, z, 0.2, 1.9, 0.25, COLORS.gold, 0.4);
+    fx.shock(x, 1, z, 2.4, 0.3, 0.4);
+    fx.shake = Math.max(fx.shake, 0.12);
+  },
 };

@@ -55,17 +55,19 @@ const boulder = (scale: number) => (w: Workshop): THREE.Object3D => {
   mesh.scale.setScalar(scale);
   return mesh;
 };
-const burning = (size: number): ShotLook['trail'] => ({ fx }, x, y, z) =>
-  fx.glow.spawn({ x, y, z, vx: (Math.random() - 0.5) * 0.8, vy: 0.4, vz: (Math.random() - 0.5) * 0.8, life: 0.5, size, endSize: 0.1, color: COLORS.fire, endColor: COLORS.fireEnd, alpha: 0.55 });
+const burning = (size: number): ShotLook['trail'] => ({ fx }, x, y, z) => {
+  fx.flames(x, y, z, 1, 0.2, size, COLORS.flame, COLORS.flameEnd, { life: 0.5, speed: 0.8, up: 0.5, alpha: 0.6 });
+  if (Math.random() < 0.3) fx.embers(x, y, z, 1, 0.2, COLORS.fire, COLORS.fireEnd, { life: 0.8, up: 0.3 });
+};
 const light = { color: COLORS.fire, peak: 48, range: 11 };
 
 export const rock: ShotLook = {
-  model: boulder(3.4), arc: 4, endY: 0.3, tumble: [7, 0, 4], rate: 180, trail: burning(0.7), light,
+  model: boulder(3.4), arc: 4, endY: 0.3, tumble: [7, 0, 4], rate: 90, trail: burning(0.8), ribbon: { color: COLORS.flame, width: 0.3, life: 0.3 }, light,
   fire: (show, _v, _p, m) => show.play('catapult', m.x),
   land(show, p, x, z) { show.fx.explosion(x, z, p.stats.splash!, false); show.play('explosion', x); },
 };
 export const meteor: ShotLook = {
-  model: boulder(6), arc: 7, endY: 0.3, tumble: [7, 0, 4], rate: 180, trail: burning(1.1), light,
+  model: boulder(6), arc: 7, endY: 0.3, tumble: [7, 0, 4], rate: 110, trail: burning(1.3), ribbon: { color: COLORS.flame, width: 0.55, life: 0.42 }, light,
   fire: (show, _v, _p, m) => show.play('catapult', m.x),
   land(show, p, x, z) { show.fx.explosion(x, z, p.stats.splash!, true); show.play('meteor', x); },
 };

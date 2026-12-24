@@ -41,6 +41,13 @@ export const frost: TowerLook = {
   live({ fx }, v, dt) {
     const t = v.tower;
     const storm = t.stats.attack === 'aura';
+    if (storm) v.memo.gust = (v.memo.gust ?? 0) + dt * 2.6;
+    if (storm && dt > 0) for (let i = 0; i < 3; i++) { // gusts that race around the tower
+      const a = v.memo.gust;
+      const b = a + i * 2.09;
+      const d = t.stats.range * (0.55 + 0.35 * Math.sin(a * 0.7 + i * 2));
+      fx.trail(-(t.id * 8 + i), t.x + Math.cos(b) * d, 1.1 + 0.6 * Math.sin(a * 1.3 + i), t.z + Math.sin(b) * d, COLORS.iceEnd, 0.5, 0.6, 0.5);
+    }
     if (Math.random() >= dt * (storm ? 46 : 8)) return;
     const r = storm ? t.stats.range * Math.sqrt(Math.random()) : 1.1;
     const a = Math.random() * 6.283;
@@ -48,18 +55,20 @@ export const frost: TowerLook = {
   },
   aura(show, { tower: t }) {
     show.fx.ring(t.x, t.z, 1, t.stats.range, 0.5, COLORS.ice, 0.16, 0.3);
+    const a = Math.random() * 6.283;
+    const d = t.stats.range * (0.4 + Math.random() * 0.5);
+    show.fx.spikes(t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, 0.7, 4, 0.8, COLORS.ice, 0.7);
+    show.fx.mark('frost', t.x + Math.cos(a) * d, t.z + Math.sin(a) * d, 1.5, COLORS.ice, { life: 1, end: COLORS.iceEnd, lines: 0.25, body: 0.03, grow: 0.3, minor: true });
     if (t.shots % 3 === 0) show.play('ice', t.x, 0.6);
   },
 };
 
 export const ice: ShotLook = {
   model: (w) => w.crystal(new THREE.OctahedronGeometry(0.24).scale(1, 1, 2.1), [0.35, 1.2, 2.2], [0.6, 2, 3.2]),
-  rate: 120,
+  rate: 70, ribbon: { color: COLORS.ice, width: 0.2, life: 0.28 },
   trail: ({ fx }, x, y, z) => fx.glow.spawn({ x, y, z, life: 0.4, size: 0.4, endSize: 0.05, color: COLORS.ice, endColor: COLORS.iceEnd, alpha: 0.6 }),
   fire(show, _v, _p, m) { show.play('ice', m.x); show.fx.flash(m.x, m.y, m.z, COLORS.ice, 24, 0.2, 9); },
   land({ fx }, _p, x, z) {
-    fx.burst(x, 1, z, 14, 4, COLORS.ice, { size: 0.2, life: 0.45, end: COLORS.iceEnd });
-    fx.ring(x, z, 0.2, 1.5, 0.35, COLORS.ice, 0.55);
-    fx.flash(x, 1.2, z, COLORS.ice, 45, 0.25, 9);
+    fx.frost(x, z, 1.3, false);
   },
 };

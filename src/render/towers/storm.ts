@@ -43,11 +43,14 @@ export const storm: TowerLook = {
     const { fx } = show;
     const from = v.muzzle();
     let a = from;
+    fx.burst(from.x, from.y, from.z, 8, 4, COLORS.storm, { size: 0.14, life: 0.25, end: COLORS.stormEnd, gravity: 2 });
     points.forEach((p, i) => {
       const b = show.enemyAt(p.id) ?? new THREE.Vector3(p.x, 1.1, p.z);
-      fx.lightning(a, b, 0.17 - Math.min(0.09, i * 0.015), 0.28);
-      if (i === 0) fx.lightning(a, b, 0.07, 0.2, 0.26);
-      fx.burst(b.x, b.y, b.z, 9, 5, COLORS.storm, { size: 0.16, life: 0.35, end: COLORS.stormEnd });
+      fx.lightning(a, b, 0.12 - Math.min(0.06, i * 0.011), 0.28);
+      if (i === 0) fx.lightning(a, b, 0.05, 0.2, 0.26);
+      fx.burst(b.x, b.y, b.z, 14, 8, COLORS.storm, { size: 0.16, life: 0.4, end: COLORS.stormEnd, gravity: 14, bounce: true });
+      fx.mark('burn', b.x, b.z, i ? 1 : 1.5, COLORS.storm, { life: 0.45, last: 1.8, end: COLORS.stormEnd, lines: 0.6, soot: 0.45, grow: 0.07, minor: i > 0 });
+      if (!i) fx.ring(b.x, b.z, 0.2, 1.7, 0.25, COLORS.storm, 0.4);
       if (i < 3) fx.flash(b.x, b.y + 0.8, b.z, COLORS.storm, 100, 0.2, 11);
       a = b;
     });
@@ -60,10 +63,13 @@ export const storm: TowerLook = {
     const sky = new THREE.Vector3(x + 3, 26, z - 5);
     const hit = new THREE.Vector3(x, 0.3, z);
     fx.lightning(m, m.clone().addScaledVector(UP, 22), 0.12, 0.25);
-    for (const w of [0.42, 0.2, 0.12]) fx.lightning(sky, hit, w, 0.42, 0.1);
-    fx.ring(x, z, 0.3, r * 1.8, 0.5, COLORS.storm, 1);
-    fx.burst(x, 0.6, z, 60, 9, COLORS.storm, { size: 0.26, life: 0.6, end: COLORS.stormEnd });
-    fx.flash(x, 3, z, COLORS.storm, 520, 0.4, 24);
+    for (const w of [0.24, 0.12, 0.08]) fx.lightning(sky, hit, w, 0.4, 0.12);
+    // what is left of it runs along the ground
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.283 + Math.random(); fx.lightning(hit, new THREE.Vector3(x + Math.cos(a) * r * 1.5, 0.25, z + Math.sin(a) * r * 1.5), 0.05, 0.22 + Math.random() * 0.3, 0.2); }
+    fx.explosion(x, z, r, false, { hot: COLORS.storm, body: COLORS.stormEnd, end: COLORS.stormEnd, mark: 'burn', smoke: COLORS.fumes, rubble: true });
+    fx.nova(x, z, 0.3, r * 1.5, 1.6, 0.4, COLORS.storm, COLORS.stormEnd, 0.35);
+    fx.shock(x, 0.6, z, r * 2.6, 0.45, 0.9);
+    fx.flash(x, 3, z, COLORS.storm, 330, 0.4, 22);
     fx.shake = Math.max(fx.shake, 0.38);
     show.play('smite', x);
   },

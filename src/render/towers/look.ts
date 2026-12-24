@@ -69,6 +69,8 @@ export interface ShotLook {
   /** trail particles per second, and how to make one of them */
   rate?: number;
   trail?(show: Show, x: number, y: number, z: number): void;
+  /** glowing ribbon behind it (life in seconds); with tips, one behind each end of something that wide on both sides of the middle (its x axis): spinning blades */
+  ribbon?: { color: THREE.Color; width: number; life?: number; strength?: number; tips?: number };
   /** light it carries */
   light?: { color: THREE.Color; peak: number; range: number };
   /** sound and flash when it leaves the muzzle; for a volley this is called for every shot */

@@ -4,13 +4,13 @@ export type QualityName = 'high' | 'medium' | 'low';
 
 export interface Quality {
   pixelRatio: number; msaa: number; ssao: boolean; volumetric: boolean; volumeScale: number; volumeSteps: number;
-  moonShadow: number; altarShadow: boolean; particles: number; dynamicLights: number; lamps: number;
+  moonShadow: number; altarShadow: boolean; particles: number; dynamicLights: number; lamps: number; waves: boolean;
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  high: { pixelRatio: 1.5, msaa: 4, ssao: true, volumetric: true, volumeScale: 0.34, volumeSteps: 72, moonShadow: 4096, altarShadow: true, particles: 1, dynamicLights: 8, lamps: 6 },
-  medium: { pixelRatio: 1, msaa: 4, ssao: false, volumetric: true, volumeScale: 0.25, volumeSteps: 44, moonShadow: 2048, altarShadow: true, particles: 0.7, dynamicLights: 6, lamps: 6 },
-  low: { pixelRatio: 0.6, msaa: 0, ssao: false, volumetric: false, volumeScale: 0.25, volumeSteps: 32, moonShadow: 1024, altarShadow: false, particles: 0.45, dynamicLights: 2, lamps: 4 },
+  high: { pixelRatio: 1.5, msaa: 4, ssao: true, volumetric: true, volumeScale: 0.34, volumeSteps: 72, moonShadow: 4096, altarShadow: true, particles: 1, dynamicLights: 8, lamps: 6, waves: true },
+  medium: { pixelRatio: 1, msaa: 4, ssao: false, volumetric: true, volumeScale: 0.25, volumeSteps: 44, moonShadow: 2048, altarShadow: true, particles: 0.7, dynamicLights: 6, lamps: 6, waves: true },
+  low: { pixelRatio: 0.6, msaa: 0, ssao: false, volumetric: false, volumeScale: 0.25, volumeSteps: 32, moonShadow: 1024, altarShadow: false, particles: 0.45, dynamicLights: 2, lamps: 4, waves: false },
 };
 const NAMES = Object.keys(QUALITY) as QualityName[];
 const valid = (v: string | null | undefined): QualityName | null => (NAMES.includes(v as QualityName) ? (v as QualityName) : null);

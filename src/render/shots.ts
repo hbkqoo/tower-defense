@@ -86,6 +86,11 @@ export class ShotViews {
         f.acc += dt * (look.rate ?? 100) * this.density;
         for (; f.acc >= 1; f.acc--) { const u = Math.random(); look.trail(show, last.x + (at.x - last.x) * u, last.y + (at.y - last.y) * u, last.z + (at.z - last.z) * u); }
       }
+      if (look.ribbon && dt > 0) {
+        const { color, width, life, strength, tips } = look.ribbon;
+        if (!tips) show.fx.trail(p.id * 2, at.x, at.y, at.z, color, width, life, strength);
+        else for (const s of [0, 1]) { const tip = new THREE.Vector3(s ? tips : -tips, 0, 0).applyEuler(mesh.rotation); show.fx.trail(p.id * 2 + s, at.x + tip.x, at.y + tip.y, at.z + tip.z, color, width, life, strength); }
+      }
       if (look.light && dt > 0) show.fx.flash(at.x, at.y, at.z, look.light.color, look.light.peak, 0.1, look.light.range, p.id);
       last.copy(at);
     }
