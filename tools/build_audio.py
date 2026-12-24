@@ -1,6 +1,6 @@
 """Download CC0 sounds, mix them into the game's effects and write public/audio/*.mp3.
 Every page is checked for its CC0 licence before anything is taken from it.
-usage: python -I tools/build_audio.py      (needs ffmpeg; downloads are kept in assets_src/audio)"""
+usage: python -I tools/build_audio.py [effect ...]      (needs ffmpeg; downloads are kept in assets_src/audio)"""
 import pathlib
 import re
 import subprocess
@@ -49,6 +49,20 @@ MIX = {
     "horn": ([("fs/horn", 1.45, 1, "silenceremove=start_periods=1:start_threshold=-30dB")], 4.2, "lowpass=f=5000"),
     "win": ([("fs/fanfare", 1, 1, "")], 5, ""),
     "lose": ([("fs/bell", 0.6, 1, "silenceremove=start_periods=1:start_threshold=-26dB"), ("fs/horn", 0.6, 0.5, "adelay=300")], 7, "lowpass=f=4500"),
+    "musket": ([("fs/boom", 2.1, 1, "silenceremove=start_periods=1:start_threshold=-30dB,highpass=f=200"), ("fs/thunder", 2.3, 0.55, "silenceremove=start_periods=1:start_threshold=-22dB,highpass=f=1100"), ("sfx/switch_02", 1.2, 0.4, "")], 0.75, "aecho=0.8:0.35:70|150:0.22|0.12"),
+    "volley": ([("fs/boom", 2.2, 0.8, "silenceremove=start_periods=1:start_threshold=-30dB,highpass=f=200"), ("fs/boom", 1.95, 0.8, "silenceremove=start_periods=1:start_threshold=-30dB,highpass=f=200,adelay=75"), ("fs/boom", 2.35, 0.8, "silenceremove=start_periods=1:start_threshold=-30dB,highpass=f=200,adelay=140"), ("fs/thunder", 2.2, 0.5, "silenceremove=start_periods=1:start_threshold=-22dB,highpass=f=1100")], 1, "aecho=0.8:0.35:80|170:0.22|0.12"),
+    "marksman": ([("fs/boom", 1.55, 1, "silenceremove=start_periods=1:start_threshold=-30dB,highpass=f=120"), ("fs/thunder", 1.9, 0.7, "silenceremove=start_periods=1:start_threshold=-22dB,highpass=f=1100")], 1.5, "aecho=0.8:0.5:130|290:0.3|0.18"),
+    "cannon": ([("fs/boom", 1.3, 1, "silenceremove=start_periods=1:start_threshold=-30dB"), ("sfx/metal_hit_02", 0.55, 0.4, "")], 1.3, "bass=g=4:f=90"),
+    "siege": ([("fs/boom", 0.95, 1, "silenceremove=start_periods=1:start_threshold=-30dB"), ("sfx/metal_hit_02", 0.4, 0.5, ""), ("fall/rock_breaking_03", 0.6, 0.4, "adelay=80")], 2.2, "bass=g=5:f=75"),
+    "axe": ([("sfx/air_03", 0.85, 1, ""), ("rpg/blade_02", 0.8, 0.5, "")], 0.5, ""),
+    "axehit": ([("rpg/blade_01", 0.8, 0.7, ""), ("fall/hit_03", 0.9, 1, "")], 0.4, ""),
+    "flask": ([("sfx/glass_05", 0.9, 0.9, ""), ("rpg/creature_slime_02", 0.8, 0.8, "adelay=60"), ("sfx/air_01", 1.4, 0.3, "adelay=80")], 0.9, ""),
+    "plague": ([("creature/burble_01", 0.7, 1, ""), ("rpg/creature_slime_03", 0.7, 0.7, "adelay=70")], 1, "lowpass=f=3500"),
+    "arcane": ([("rpg/spell_02", 1.35, 1, ""), ("rpg/item_gem_02", 1.3, 0.35, "")], 0.6, "aecho=0.8:0.4:70:0.25"),
+    "arcanehit": ([("rpg/item_gem_01", 0.9, 0.8, ""), ("sfx/glass_02", 0.8, 0.5, "")], 0.5, "aecho=0.8:0.4:60:0.25"),
+    "beam": ([("rpg/spell_01", 1.5, 1, ""), ("rpg/item_gem_03", 0.5, 0.3, "")], 1, "tremolo=f=14:d=0.35"),
+    "skill": ([("fs/fireball", 0.65, 1, ""), ("rpg/spell_fire_03", 0.7, 0.7, "")], 1.6, "aecho=0.8:0.5:120|240:0.3|0.2"),
+    "skillhit": ([("fs/boom", 0.9, 1, "silenceremove=start_periods=1:start_threshold=-30dB"), ("fs/fireball", 0.8, 0.9, ""), ("fs/bell", 1.2, 0.35, "silenceremove=start_periods=1:start_threshold=-26dB")], 2.8, "bass=g=4:f=80"),
 }
 LOOPS = {"wind": ("fs/wind", -27, "96k"), "music": ("shrine", -20, "112k"), "boss": ("pursuit", -17, "128k")}
 
@@ -139,6 +153,10 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     SRC.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
+    if sys.argv[1:]:
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(mix, sys.argv[1:]))
+        raise SystemExit
     with ThreadPoolExecutor(6) as pool:
         jobs = [pool.submit(fetch_pack, i) for i in PACKS.items()] + [pool.submit(fetch_freesound)]
         for j in jobs:
