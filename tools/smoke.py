@@ -274,6 +274,8 @@ async def details(r: Run) -> None:
     r.check("restarting needs a second click", await r.ev("__td.app.paused && __td.app.game.towers.length === 1"))
     await p.click('[data-a="restart"]')
     r.check("a new game does not show old messages", await r.ev("__td.app.game.towers.length === 0 && __td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
+    await r.ev("(() => { const h = __td.app.hud; for (const id of ['minion2', 'rogue1', 'warrior1']) { h.announceEnemy(id); h.toast('A', ''); h.toast('B', ''); } })()")
+    r.check("other news does not push out the introduction of an enemy", await r.ev("__td.app.hud.toasts.filter((t) => t.foe).length") == 3 and await r.ev("__td.app.hud.toasts.filter((t) => !t.foe).length") == 2)
     await r.pause(1500)
 
     overlaps = []
@@ -402,6 +404,126 @@ async def resume(r: Run) -> None:
         r.check(f"starts with {what} as a save", await r.until("window.__td?.ready() && !document.querySelector('.continue')", 60))
 
 
+async def trouble(r: Run) -> None:
+    """Going on with a game while maps load slowly, fail to load, or other maps are clicked; damaged and refused storage."""
+    p = r.page
+    title = "document.querySelector('[data-a=start]')?.textContent === '點燃聖火'"
+    note = "document.querySelector('.resume-box')?.textContent"
+    delay, broken = 0.0, False
+
+    async def textures(route):
+        if broken:
+            return await route.abort()
+        await asyncio.sleep(delay)
+        await route.continue_()
+
+    async def reload() -> None:
+        nonlocal delay
+        slow, delay = delay, 0
+        await p.reload()
+        r.check("loads again", await r.until("window.__td?.ready()", 60))
+        r.logs = [line for line in r.logs if "Failed to fetch" not in line]  # sounds that were still loading when the page was left
+        delay = slow
+
+    await r.open("q=low", {"td.progress": CLEARED, "td.level": "3"})
+    await p.route("**/textures/*", textures)
+    await p.click("[data-difficulty=hard]")
+    await r.start()
+    await r.ev(PLAY, [TEAMS["3"]["first"], 8])
+    await r.until("__td.app.game.wave >= 2 && __td.app.game.towers.length > 2", 60)
+    await r.ev("__td.app.paused || __td.app.togglePause()")
+    before = await r.ev(STATE)
+    await p.click('[data-a="title"]')
+    save = await r.ev("localStorage['td.save']")
+    await p.click("[data-level='1']")
+    await r.until(title, 30)
+
+    # another map is asked for, and before it has arrived the first one again
+    delay = 1.5
+    await reload()
+    await p.click("[data-level='4']")
+    await r.pause(300)
+    await p.click("[data-level='1']")
+    r.check("back to the present map at once", await r.until(title, 5))
+    await r.pause(3500)
+    r.check("the map that was called off does not appear later", await r.ev("[__td.world.level.id, __td.app.game.level.id].join()") == "1,1" and await r.ev(title))
+
+    # impatient clicks while the game is brought back
+    await p.click(".continue")
+    await r.pause(400)
+    for js in ("document.querySelector(\"[data-level='5']\").click()", "void __td.app.open(5)", "__td.app.start()", "void __td.app.resume()", "document.querySelector('.continue')?.click()"):
+        await r.ev(js)
+    r.check("the saved game comes back", await r.until("__td.app.started && __td.app.paused", 30))
+    await r.pause(2500)
+    r.check("on its own map, exactly as it was", await r.ev("__td.world.level.id") == 3 and await r.ev(STATE) == before, (await r.ev(STATE))[:120])
+    await r.ev("window.dispatchEvent(new Event('pagehide'))")
+    r.check("and its save is still the same", await r.ev("localStorage['td.save']") == save)
+    await p.click('[data-a="title"]')
+    await p.click("[data-level='1']")
+    await r.until(title, 30)
+
+    # the map cannot be loaded
+    delay = 0
+    await reload()
+    broken = True
+    await p.click(".continue")
+    r.check("says that the map could not be loaded", await r.until(f"{note}.includes('還在')", 15), await r.ev(note))
+    r.check("nothing was started, nothing is lost", not await r.ev("__td.app.started") and await r.ev("localStorage['td.save']") == save and await r.ev("__td.world.level.id") == 1 and await r.ev(title))
+    await r.shot("not_loaded")
+    broken = False
+    await p.click(".continue")
+    r.check("the second try succeeds", await r.until("__td.app.started && __td.world.level.id === 3", 30) and await r.ev(STATE) == before)
+    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "isTrusted" not in line and "Event" not in line]
+
+    # the results are gone, the save is not
+    await p.evaluate("(s) => { __td.app.toTitle(); localStorage.clear(); localStorage.setItem('td.save', s); }", save)
+    await reload()
+    r.check("only the first map is open", await r.ev("document.querySelectorAll('.level[aria-disabled=false]').length") == 1)
+    await p.click(".continue")
+    r.check("the save on a locked map still works", await r.until("__td.app.started && __td.world.level.id === 3", 30) and await r.ev(STATE) == before)
+
+    # another tab has finished the game meanwhile
+    await p.click('[data-a="title"]')
+    await r.ev("localStorage.removeItem('td.save')")
+    await p.click(".continue")
+    r.check("a save that is gone is not offered again", await r.until("!document.querySelector('.continue') && document.querySelector('.resume-box').textContent.includes('無法讀取')", 5) and not await r.ev("__td.app.started"))
+    await p.click("[data-level='1']")
+    await r.until(title, 30)
+
+    # another tab has left a different game: the end of this one does not touch it
+    await r.start()
+    await p.evaluate("(s) => { const a = __td.app; a.build(0, 'ballista'); a.callWave(); localStorage.setItem('td.save', s); a.game.finish(false); }", save)
+    await r.until("!!document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 8)
+    r.check("the end of a game leaves the save of another one alone", await r.ev("localStorage['td.save']") == save)
+
+    # a gap in the save must not keep the game from starting
+    for key in ("difficulty", "mode"):
+        await p.evaluate("([s, k]) => { const o = JSON.parse(s); delete o[k]; localStorage.setItem('td.save', JSON.stringify(o)); }", [save, key])
+        await reload()
+        r.check(f"starts with a save without {key}", await r.ev("!document.querySelector('.continue')") and await r.ev(title))
+
+    # the storage is full
+    await r.ev("void (Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); })")
+    await r.start()
+    await r.ev("(() => { const a = __td.app; a.build(0, 'ballista'); a.callWave(); })()")
+    await r.pause(1500)
+    await p.keyboard.press("Escape")
+    r.check("the pause says that nothing can be stored", "不讓遊戲儲存" in await r.ev("document.querySelector('.overlay').textContent"))
+    await p.click("[data-q=medium]")
+    await r.pause(300)
+    r.check("a change of quality, which would end the game, asks first", await r.ev("document.querySelector('[data-q=medium]').textContent") == "結束這一局？")
+    await r.shot("full")
+    before = await r.ev(STATE)
+    await p.click('[data-a="title"]')
+    await p.click(".continue")
+    r.check("one can still go on from the title", await r.until("__td.app.started && __td.app.paused", 20) and await r.ev(STATE) == before)
+    await r.ev("(() => { const a = __td.app; a.togglePause(); a.game.finish(true); })()")
+    await r.until("!!document.querySelector('.overlay.won') && !document.querySelector('.overlay').hidden", 12)
+    r.check("the result is said to be gone with the tab", "關閉分頁後" in await r.ev("document.querySelector('.overlay').textContent"))
+    await p.click('[data-a="next-level"]')
+    r.check("the next map opens all the same", await r.until(f"__td.world.level.id === 2 && {title}", 30))
+
+
 async def endless(r: Run) -> None:
     """Endless mode: beyond wave 10, a defeat, a record."""
     p = r.page
@@ -418,6 +540,12 @@ async def endless(r: Run) -> None:
     await r.shot("end")
     kept = await r.ev("JSON.parse(localStorage['td.progress']).endless['1/normal']")
     r.check("the record is kept", bool(kept) and kept["waves"] == await r.ev("__td.app.game.survived"), kept)
+    # given up: by starting again, or by starting something else later
+    better = "(() => { const a = __td.app, g = a.game; a.build(0, 'ballista'); for (let i = 0; i < %d; i++) g.cleared.add(i); })()"
+    await r.ev("__td.app.restart()")
+    await r.ev(better % 40)
+    await r.ev("__td.app.restart()")
+    r.check("a game that is given up counts too", await r.ev("JSON.parse(localStorage['td.progress']).endless['1/normal'].waves") == 40)
 
 
 async def lose(r: Run) -> None:
@@ -518,6 +646,22 @@ async def touch(r: Run) -> None:
         inside = await r.ev("(() => { const b = document.querySelector('.panel').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()")
         r.check(f"{name}: the panel fits the screen", inside)
         await p.tap('[data-a="close"]')
+        hidden = []
+        for i in range(await r.ev("__td.app.game.level.pads.length")) if w > h else []:
+            await r.ev("(i) => __td.app.select(i)", i)
+            await r.pause(120)
+            x, y = await r.pad(i)
+            if await r.ev("([x, y]) => { const b = document.querySelector('.panel').getBoundingClientRect(); return x > b.left - 8 && x < b.right + 8 && y > b.top && y < b.bottom; }", [x, y]):
+                hidden.append(i)
+        r.check(f"{name}: the panel leaves the chosen place visible", not hidden, hidden)
+        await r.ev("__td.app.select(-1)")
+        await r.pause(100)
+        r.check(f"{name}: one sees who comes next", await r.ev("[...document.querySelectorAll('.next .foe')].some((f) => f.getBoundingClientRect().width > 30)"))
+        await p.tap(".next .foe")
+        r.check(f"{name}: a tap tells what it is", await r.until("!document.querySelector('.toast').hidden && document.querySelector('.toast').textContent.includes(__td.ENEMIES.minion1.name)", 2))
+        small = await r.ev("[...document.querySelectorAll('.tools button, .call, .skill')].filter((b) => { const q = b.getBoundingClientRect(); return q.width < 44 || q.height < 44; }).length")
+        r.check(f"{name}: the buttons are large enough for a finger", small == 0, small)
+        await r.shot(f"{name}_next")
         cdp = await context.new_cdp_session(p)
 
         async def fingers(kind: str, *at: tuple[float, float]) -> None:
@@ -549,12 +693,13 @@ async def touch(r: Run) -> None:
         await context.close()
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "endless": endless, "lose": lose, "webgl": webgl, "touch": touch,
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "endless": endless, "lose": lose, "webgl": webgl, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 
 async def main() -> int:
     base, out = sys.argv[1].rstrip("/"), pathlib.Path(sys.argv[2])
+    sys.stdout.reconfigure(encoding="utf-8")  # the console of Windows does not know every character
     names = sys.argv[3:] or list(SCENARIOS)
     out.mkdir(parents=True, exist_ok=True)
     room = asyncio.Semaphore(AT_ONCE)

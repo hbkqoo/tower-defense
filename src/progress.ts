@@ -50,7 +50,7 @@ export class Progress {
   /** Endless mode opens on every map that has been beaten. */
   endlessUnlocked(level: LevelId): boolean { return this.cleared(level); }
 
-  /** Call once when a game has ended. record: better than anything before; stored: false when the browser keeps nothing. */
+  /** Call once when a game has ended. record: better than anything before; stored: false when it will be gone with the page. */
   finish(g: Game): { record: boolean; unlocked: LevelId | null; stored: boolean } {
     const data = read();
     const key: Key = `${g.level.id}/${g.difficulty}`;
@@ -75,18 +75,22 @@ export class Progress {
 
 /** The game that was left unfinished: kept when the page closes or reloads. */
 export const unfinished = {
-  /** false when the browser keeps nothing */
-  keep(g: Game): boolean {
+  /** refused: the browser stores nothing, the game can only be continued until the page closes */
+  keep(g: Game): 'kept' | 'refused' | 'nothing' {
     const s = g.save();
-    return !!s && store.set(SAVE, JSON.stringify({ rules: RULES_ID, ...s }));
+    return !s ? 'nothing' : store.set(SAVE, JSON.stringify({ rules: RULES_ID, ...s })) ? 'kept' : 'refused';
   },
-  drop(): void { store.remove(SAVE); },
+  /** With a game: only if it is the one that is stored. Another tab may have left a different one meanwhile. */
+  drop(g?: Game): void {
+    const s = this.peek();
+    if (!g || !s || (s.seed === g.firstSeed && s.level === g.level.id)) store.remove(SAVE);
+  },
   /** For showing what can be continued, without playing it again. */
   peek(): SavedGame | null {
     try {
       const s = JSON.parse(store.get(SAVE) ?? 'null');
-      return s && s.rules === RULES_ID && s.v === 1 && LEVEL_IDS.includes(s.level) && Array.isArray(s.log) && num(s.steps) ? s : null;
+      const valid = s && s.rules === RULES_ID && s.v === 1 && LEVEL_IDS.includes(s.level) && ['normal', 'hard'].includes(s.difficulty) && ['campaign', 'endless'].includes(s.mode) && Array.isArray(s.log) && num(s.steps);
+      return valid ? s : null;
     } catch { return null; }
   },
-  load(): Game | null { const s = this.peek(); return s && Game.restore(s); },
 };

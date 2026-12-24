@@ -77,7 +77,12 @@ export class App {
   private readonly pointer = new THREE.Vector2(-1, -1);
   private touch = false;
   private downAt = { x: 0, y: 0 };
+  /** counts the maps that were asked for: only the latest one is finished */
   private opening = 0;
+  private loading = false;
+  /** the map that is on the stage with everything drawn once */
+  private warmed: LevelId | null = null;
+  private refused = false;
 
   constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName, gpu: Gpu) {
     this.fx = new Fx(quality);
@@ -126,53 +131,64 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? saved!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
     this.hud.choose(level);
-    await this.bring(level);
-    await this.warm([...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.enemies.samples(cast(LEVELS[level], 'campaign', 10).keys())]);
+    await this.bring(level, () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()]);
   }
   private again = false;
   /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
-  async ready(): Promise<void> { if (this.again) await this.resume(); else this.hud.ready(); }
+  async ready(): Promise<void> {
+    if (this.again) return this.resume();
+    this.hud.lock(false);
+    this.hud.ready();
+  }
 
-  /** Puts another map on the stage. */
-  private async bring(id: LevelId): Promise<boolean> {
-    if (!(await this.world.load(id))) return false;
-    setGround((x, z) => this.world.terrain.height(x, z));
-    this.stage.setPalette(this.world.scenery.palette);
-    this.blood = this.bloodTarget = 0;
-    this.towers.setPads(this.world.level.pads);
-    this.game = new Game({ level: id });
-    this.enemies.prewarm(cast(this.world.level, 'campaign', 10));
-    return true;
+  /** Puts another map on the stage and draws everything on it once. False when yet another one was asked for meanwhile. */
+  private async bring(id: LevelId, more: () => THREE.Object3D[] = () => []): Promise<boolean> {
+    const turn = ++this.opening;
+    const latest = () => turn === this.opening;
+    this.loading = true;
+    try {
+      const there = this.warmed === id;
+      if (!there) { this.hud.loading('載入中…'); await this.nextFrame(); if (!latest()) return false; }
+      if (!(await this.world.load(id)) || !latest()) return false; // asking for the present map calls off the one still being loaded
+      if (there) return true;
+      this.warmed = null;
+      setGround((x, z) => this.world.terrain.height(x, z));
+      this.stage.setPalette(this.world.scenery.palette);
+      this.blood = this.bloodTarget = 0;
+      this.towers.setPads(this.world.level.pads);
+      this.game = new Game({ level: id });
+      const enemies = cast(this.world.level, 'campaign', 10);
+      this.enemies.prewarm(enemies);
+      await this.warm([...more(), ...this.enemies.samples(enemies.keys())], latest);
+      if (latest()) this.warmed = id;
+      return latest();
+    } catch (e) {
+      if (latest()) throw e;
+      return false; // nobody waits for this map any more
+    } finally { if (latest()) this.loading = false; }
   }
 
   /** Chosen on the title. */
   async open(id: LevelId): Promise<void> {
-    if (this.started || !this.progress.unlocked(id)) return;
-    const turn = ++this.opening;
+    if (this.started || this.hud.locked || !this.progress.unlocked(id)) return;
     this.hud.choose(id);
     store.set('td.level', String(id));
-    if (this.world.level.id === id && this.game.level.id === id) { this.hud.ready(); return; }
-    this.hud.loading('載入中…');
-    await this.nextFrame();
     try {
-      if (!(await this.bring(id)) || turn !== this.opening) return;
-      await this.warm(this.enemies.samples(cast(LEVELS[id], 'campaign', 10).keys()));
+      if (await this.bring(id)) this.hud.ready();
     } catch (e) {
       console.error(e);
-      if (turn === this.opening) this.hud.loading('這張地圖載入失敗，請再選一次');
-      return;
+      this.hud.loading('這張地圖載入失敗，請再選一次');
     }
-    if (turn === this.opening) this.hud.ready();
   }
 
   /** Draws everything once below the ground for a few frames: shaders and buffers are then ready before they are needed. */
-  private async warm(samples: THREE.Object3D[]): Promise<void> {
+  private async warm(samples: THREE.Object3D[], wanted: () => boolean): Promise<void> {
     const warm = new THREE.Group();
     warm.position.y = -40;
     this.stage.scene.add(warm);
     const culled: THREE.Object3D[] = [];
     await this.nextFrame();
-    for (let i = 0; i < samples.length; i += 5) { // a few at a time, to show progress: the first time, compiling takes ten seconds
+    for (let i = 0; i < samples.length && wanted(); i += 5) { // a few at a time, to show progress: the first time, compiling takes ten seconds
       this.hud.loading(`載入中 ${Math.round((i / samples.length) * 100)}%`);
       for (const s of samples.slice(i, i + 5)) {
         s.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
@@ -186,12 +202,14 @@ export class App {
     warm.removeFromParent();
     for (const o of [...warm.children]) o.removeFromParent();
     for (const o of culled) o.frustumCulled = true;
-    this.fx.clear();
+    if (wanted()) this.fx.clear();
   }
 
   // ---- beginning and ending ----------------------------------------------
   start(difficulty: Difficulty = 'normal', mode: Mode = 'campaign'): void {
-    if (this.started) return;
+    if (this.started || this.loading) return;
+    const left = unfinished.peek();
+    if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
     this.begin(new Game({ level: this.world.level.id, difficulty, mode, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
   }
@@ -211,14 +229,27 @@ export class App {
     this.bloodTarget = boss ? 1 : 0;
   }
 
-  /** Goes on with the game that was left. */
+  /** Goes on with the game that was left. Until then no other map can be chosen: it must come back on its own one. */
   async resume(): Promise<void> {
+    if (this.started || this.loading) return;
     const saved = unfinished.peek();
-    if (this.started || !saved) return;
+    if (!saved) { this.hud.lock(false); this.hud.lostSave(); return; } // another tab may have finished it
+    this.hud.lock(true);
+    this.hud.choose(saved.level);
+    try {
+      if (!(await this.bring(saved.level))) { this.hud.lock(false); return; }
+    } catch (e) {
+      console.error(e);
+      this.hud.lock(false);
+      if (this.warmed) { this.hud.choose(this.warmed); this.hud.ready(); } else this.hud.loading('請選一張地圖');
+      this.hud.mayContinue('地圖載入失敗，上次的進度還在，請再試一次。');
+      return;
+    }
     this.hud.loading('載入上次的進度…');
-    if (this.world.level.id !== saved.level) { await this.open(saved.level); this.hud.loading('載入上次的進度…'); }
     await this.nextFrame();
-    const game = unfinished.load();
+    this.hud.lock(false);
+    if (this.started) return;
+    const game = Game.restore(saved);
     if (!game) { unfinished.drop(); this.hud.lostSave(); return; }
     this.begin(game);
     for (const t of game.towers) this.towers.place(t, 'quiet');
@@ -231,9 +262,13 @@ export class App {
 
   restart(): void {
     const { difficulty, mode, level } = this.game;
-    unfinished.drop();
+    this.record(this.game);
+    unfinished.drop(this.game);
     this.begin(new Game({ level: level.id, difficulty, mode, seed: Date.now() >>> 0 }));
   }
+
+  /** An endless game that is given up counts as far as it went. */
+  private record(g: Game | null): void { if (g?.mode === 'endless' && g.phase !== 'lost') this.progress.finish(g); }
 
   /** Back to the choice of maps; an unfinished game can be taken up again from there. */
   toTitle(): void {
@@ -270,12 +305,17 @@ export class App {
   }
 
   /** Stores the running game, so that it can go on after the page was closed. */
-  private keep(): void { if (this.started && !this.over) unfinished.keep(this.game); }
+  private keep(): ReturnType<typeof unfinished.keep> {
+    const how = this.started && !this.over ? unfinished.keep(this.game) : 'nothing';
+    if (how === 'refused' && !this.refused) this.hud.toast('進度存不進瀏覽器', '關閉或重新整理這個分頁，這一局就會消失。');
+    this.refused = how === 'refused' || (this.refused && how === 'nothing');
+    return how;
+  }
 
   private changeQuality(q: QualityName): void {
     const u = new URL(location.href);
     if (store.set('td.quality', q)) u.searchParams.delete('q'); else u.searchParams.set('q', q);
-    if (this.started && !this.over && unfinished.keep(this.game)) store.set(RESUME, '1');
+    if (this.keep() === 'kept') store.set(RESUME, '1');
     location.href = u.href;
   }
 
@@ -296,7 +336,7 @@ export class App {
     this.paused = !this.paused;
     this.aim(false);
     this.audio.suspend(this.paused);
-    if (this.paused) { this.keep(); this.hud.showPause(); } else { void this.audio.start('horn'); this.hud.hideOverlay(); }
+    if (this.paused) { this.keep(); this.hud.showPause('暫停', this.refused); } else { void this.audio.start('horn'); this.hud.hideOverlay(); }
   }
   private get over(): boolean { return this.game.phase === 'won' || this.game.phase === 'lost'; }
 
@@ -545,7 +585,7 @@ export class App {
         this.select(-1);
         this.aim(false);
         for (const t of game.towers) t.beams = [];
-        unfinished.drop();
+        unfinished.drop(game);
         // recorded at once: the page may be closed before the result is shown
         this.result = { first: !this.progress.cleared(game.level.id), ...this.progress.finish(game) };
         audio.play(e.won ? 'win' : 'lose');

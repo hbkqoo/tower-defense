@@ -38,7 +38,7 @@ export class Hud {
   private panelAt = 0;
   private toastTimer = 0;
   private heraldTimer = 0;
-  private readonly toasts: { title: string; text: string; icon: string; tone: string }[] = [];
+  private toasts: { title: string; text: string; icon: string; tone: string; foe?: string }[] = [];
   private last: Record<string, string> = {};
   private game: Game | null = null;
   private selected: { pad: number; tower: Tower | null } | null = null;
@@ -64,7 +64,7 @@ export class Hud {
       <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
-      <div class="aim plate" hidden>點選要焚燒的地方<small class="fine">右鍵或 Esc 取消</small><small class="coarse">按住拖到定位再放開</small></div>
+      <div class="aim plate" hidden><span class="fine">點選要焚燒的地方<small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到要焚燒的地方再放開<small>再點一次技能鈕取消</small></span></div>
       <button class="skill" data-a="skill"><span class="skill-ico">${ICON.pillar}</span><b class="skill-t"></b><kbd>G</kbd></button>
       <div class="next plate">
         <div class="next-list"></div>
@@ -95,7 +95,7 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode]');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe]');
     if (!b) return;
     const d = b.dataset;
     if (d.build && this.selected) {
@@ -111,11 +111,12 @@ export class Hud {
     if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, (d.up || null) as Branch | null); return; }
     if (d.sell !== undefined && t) { if (!again) this.act.sell(t); return; }
     if (d.target && t) { this.act.target(t, d.target as Targeting); return; }
+    if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
     if (d.q) { if (d.q !== this.info.quality) this.act.quality(d.q as QualityName); return; }
+    if (d.foe) { this.toasts = this.toasts.filter((x) => x.foe !== d.foe); this.announceEnemy(d.foe as EnemyId, true); return; }
     if (d.level) { this.act.choose(Number(d.level) as LevelId); return; }
     if (d.difficulty) { this.difficulty = d.difficulty as Difficulty; store.set('td.difficulty', this.difficulty); this.renderTitle(); return; }
     if (d.mode) { this.mode = d.mode as Mode; this.renderTitle(); return; }
-    if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
     switch (d.a) {
       case 'start': this.act.start(this.difficulty, this.mode); break;
       case 'continue': this.act.resume(); break;
@@ -180,7 +181,7 @@ export class Hud {
         <dl>${statRows(s)}</dl>
         ${s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
         ${options.map((o, i) => `<button class="up" data-up="${o.branch ?? ''}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}</b><small>${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
-        <button class="sell" data-sell><kbd>X</kbd>拆除，取回 ${g.sellValue(t)} 金幣</button>`;
+        <button class="sell" data-sell><kbd>X</kbd><span class="wide">拆除，取回 ${g.sellValue(t)} 金幣</span><span class="tight">拆除 +${g.sellValue(t)}</span></button>`;
     }
     this.panel.hidden = false;
   }
@@ -237,7 +238,7 @@ export class Hud {
     this.set('lives', String(g.lives));
     this.set('gold', String(Math.floor(g.gold)));
     this.set('place', `${g.level.name}・${g.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[g.difficulty].name}`);
-    this.set('wave', g.mode === 'endless' ? `第 ${g.wave} 波` : `${g.wave} / ${g.totalWaves}`);
+    this.set('wave', g.mode === 'endless' ? (g.wave ? `第 ${g.wave} 波` : '準備中') : `${g.wave} / ${g.totalWaves}`);
     this.set('speed', `${speed}×`);
     this.updateNext(g);
     this.updateSkill(g, aiming);
@@ -263,7 +264,7 @@ export class Hud {
         el(toast, 'b').textContent = t.title;
         el(toast, 'small').textContent = t.text;
         toast.hidden = false;
-        this.toastTimer = 4.2;
+        this.toastTimer = this.toasts.length ? 3 : 4.2;
       } else toast.hidden = true;
     }
   }
@@ -289,7 +290,7 @@ export class Hud {
       this.last.nextWave = String(g.wave);
       const counts = new Map<EnemyId, number>();
       for (const q of wave.groups) counts.set(q.enemy, (counts.get(q.enemy) ?? 0) + q.count);
-      el(next, '.next-list').innerHTML = [...counts].map(([id, n]) => `<span class="foe" title="${ENEMIES[id].name}：${ENEMIES[id].desc}">${face(id)}<b>${n}</b></span>`).join('');
+      el(next, '.next-list').innerHTML = [...counts].map(([id, n]) => `<button class="foe" data-foe="${id}" title="${ENEMIES[id].name}：${ENEMIES[id].desc}">${face(id)}<b>${n}</b></button>`).join('');
     }
     const title = g.phase === 'ready' ? '開始第 1 波' : g.spawning ? `第 ${g.wave} 波進行中` : `迎戰第 ${g.wave + 1} 波`;
     const sub = g.phase === 'ready' ? '先蓋好塔再開始' : g.spawning ? '敵人全部出現後可提早叫下一波' : g.countdown !== null ? `${Math.ceil(g.countdown)} 秒後開始，提早可得 ${g.earlyBonus} 金` : `提早開始可得 ${g.earlyBonus} 金`;
@@ -316,7 +317,8 @@ export class Hud {
   }
 
   toast(title: string, text: string, icon = ICON.life, tone = ''): void {
-    if (this.toasts.length > 1) this.toasts.shift(); // old news goes first
+    const old = this.toasts.filter((x) => !x.foe);
+    if (old.length > 1) this.toasts.splice(this.toasts.indexOf(old[0]), 1); // old news goes first
     this.toasts.push({ title, text, icon, tone });
   }
   /** Forgets everything about the previous game. */
@@ -328,7 +330,11 @@ export class Hud {
     el(this.root, '.aim').hidden = true;
     el(this.root, '.floaters').replaceChildren();
   }
-  announceEnemy(id: EnemyId): void { this.toast(ENEMIES[id].name, ENEMIES[id].desc, face(id), 'foe'); }
+  /** A kind of enemy that appears for the first time. That is told only once, so other news never pushes it out. */
+  announceEnemy(id: EnemyId, now = false): void {
+    const news = { title: ENEMIES[id].name, text: ENEMIES[id].desc, icon: face(id), tone: 'foe', foe: id };
+    if (now) { this.toasts.unshift(news); this.toastTimer = 0; } else this.toasts.push(news);
+  }
 
   float(text: string, x: number, y: number, cls: string): void {
     const box = el(this.root, '.floaters');
@@ -375,6 +381,13 @@ export class Hud {
     note.hidden = false;
   }
   choose(level: LevelId): void { this.level = level; this.renderTitle(); }
+  /** No map can be chosen: while the game starts, and while a saved game is brought back. */
+  locked = true;
+  lock(on: boolean): void {
+    if (on === this.locked) return;
+    this.locked = on;
+    if (this.overlay.querySelector('.levels')) this.renderTitle();
+  }
 
   private renderTitle(): void {
     const { progress: p, level } = this;
@@ -387,7 +400,7 @@ export class Hud {
       const open = p.unlocked(id);
       const on = id === level;
       const marks = DIFFICULTY_IDS.map((d) => { const b = p.best(id, d); return b ? `<span class="mark" title="${DIFFICULTIES[d].name}最佳：剩 ${b.lives} 點生命，${clock(b.time)}">${DIFFICULTIES[d].name}${stars(b.stars)}</span>` : ''; }).join('');
-      return `<button class="level${on ? ' on' : ''}" data-level="${id}" aria-pressed="${on}" aria-disabled="${!open}"><span class="no">${open ? id : ICON.lock}</span><span class="what"><b>${LEVELS[id].name}</b><small>${open ? (on ? LEVELS[id].hint : `魔王：${ENEMIES[LEVELS[id].boss].name}`) : `先通過第 ${id - 1} 關`}</small></span><span class="marks">${marks}</span></button>`;
+      return `<button class="level${on ? ' on' : ''}" data-level="${id}" aria-pressed="${on}" aria-disabled="${!open || this.locked}"><span class="no">${open ? id : ICON.lock}</span><span class="what"><b>${LEVELS[id].name}</b><small>${open ? (on ? LEVELS[id].hint : `魔王：${ENEMIES[LEVELS[id].boss].name}`) : `先通過第 ${id - 1} 關`}</small></span><span class="marks">${marks}</span></button>`;
     }).join('');
     const seg = <T extends string>(kind: string, list: [T, string, boolean?][], now: T) => `<div class="seg">${list.map(([v, name, off]) => `<button data-${kind}="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}" aria-disabled="${!!off}">${name}</button>`).join('')}</div>`;
     const endless = p.endless(level, this.difficulty);
@@ -420,14 +433,20 @@ export class Hud {
     this.ready();
     el(this.overlay, '.resume-box').innerHTML = '<p class="note">上次的進度無法讀取，請重新開始。</p>';
   }
+  /** The map of the saved game could not be loaded: it can be tried again, and is not lost. */
+  mayContinue(why: string): void {
+    this.overlay.querySelector('.continue')?.setAttribute('aria-disabled', 'false');
+    el(this.overlay, '.resume-box').insertAdjacentHTML('beforeend', `<p class="note">${why}</p>`);
+  }
 
   // ---- pause and end -----------------------------------------------------
-  showPause(title = '暫停'): void {
-    const q = (k: QualityName, n: string) => `<button data-q="${k}" class="${this.info.quality === k ? 'on' : ''}">${n}</button>`;
+  /** forgetful: the browser stores nothing, the game ends with the page */
+  showPause(title = '暫停', forgetful = false): void {
+    const q = (k: QualityName, n: string) => `<button data-q="${k}" class="${this.info.quality === k ? 'on' : ''}"${forgetful && this.info.quality !== k ? ' data-sure="結束這一局？"' : ''}>${n}</button>`;
     const slider = (c: Channel, n: string) => `<div class="row"><span>${n}</span><input type="range" min="0" max="100" value="${Math.round(this.info.volume[c] * 100)}" data-channel="${c}" aria-label="${n}"></div>`;
     this.overlay.className = 'overlay';
     this.overlay.innerHTML = `<div class="sheet small"><h2>${title}</h2><button class="go" data-a="resume">繼續</button>
-      <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">切換畫質會重新載入，然後接著玩這一局。</p>
+      <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">${forgetful ? '瀏覽器不讓遊戲儲存進度：切換畫質、重新整理或關閉分頁，這一局就會結束。' : '切換畫質會重新載入，然後接著玩這一局。'}</p>
       ${slider('music', '音樂')}${slider('sfx', '音效')}
       <button class="ghost" data-a="restart" data-sure="再按一次，這一局就重新開始">重新開始這一局</button><button class="ghost" data-a="title">回到選關（保留進度）</button><p class="note">顯示卡：<span class="gpu"></span>（${this.info.backend}）</p></div>`;
     for (const input of this.overlay.querySelectorAll('input')) {
@@ -445,7 +464,7 @@ export class Hud {
       result.record && !first ? '新紀錄！' : '',
       result.unlocked ? `已開啟第 ${result.unlocked} 關「${LEVELS[result.unlocked].name}」` : '',
       won && first ? '已開啟這一關的無盡模式' : '',
-      result.stored ? '' : '瀏覽器不允許儲存，這次的成績不會留下。',
+      result.stored ? '' : '瀏覽器不讓遊戲儲存，關閉分頁後這次的成績就會消失。',
     ].filter(Boolean);
     const best = endless ? this.progress.endless(g.level.id, g.difficulty) : null;
     const next = won && g.level.id < LEVEL_IDS.length;

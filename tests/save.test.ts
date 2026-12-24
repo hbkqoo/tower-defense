@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Game, type SavedGame } from '../src/sim/game';
 import { LEVEL_IDS, type LevelId } from '../src/sim/levels';
 import { Progress, starsOf, unfinished } from '../src/progress';
+import { store } from '../src/storage';
 import { randomTeam, teamPlan } from './bot';
 
 const memory = new Map<string, string>();
@@ -11,7 +12,7 @@ let blocked = false;
   setItem: (k: string, v: string) => { if (blocked) throw new Error('blocked'); memory.set(k, v); },
   removeItem: (k: string) => { if (blocked) throw new Error('blocked'); memory.delete(k); },
 };
-beforeEach(() => { memory.clear(); blocked = false; });
+beforeEach(() => { memory.clear(); blocked = false; for (const k of ['td.save', 'td.progress']) store.remove(k); });
 
 /** Everything that matters for how the game goes on. */
 const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.skillT, g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
@@ -86,25 +87,51 @@ describe('saving a game', () => {
 });
 
 describe('the unfinished game in the browser', () => {
+  const again = () => { const s = unfinished.peek(); return s && Game.restore(s); };
   it('is kept, described and dropped', () => {
     expect(unfinished.peek()).toBeNull();
+    expect(unfinished.keep(new Game())).toBe('nothing');
     const g = play(2, 50, 'campaign', undefined, 'hard');
-    expect(unfinished.keep(g)).toBe(true);
+    expect(unfinished.keep(g)).toBe('kept');
     expect(unfinished.peek()).toMatchObject({ level: 2, difficulty: 'hard', mode: 'campaign' });
-    expect(state(unfinished.load()!)).toBe(state(g));
+    expect(state(again()!)).toBe(state(g));
     unfinished.drop();
-    expect(unfinished.load()).toBeNull();
+    expect(again()).toBeNull();
   });
-  it('is ignored after a change of the rules, when damaged, and when storage is blocked', () => {
+  it('is ignored after a change of the rules and when damaged', () => {
     unfinished.keep(play(1, 30));
     const text = memory.get('td.save')!;
     memory.set('td.save', text.replace(/"rules":-?\d+/, '"rules":1'));
     expect(unfinished.peek()).toBeNull();
-    for (const junk of ['', '{', 'null', '5', '[]', '{"v":1}']) { memory.set('td.save', junk); expect(unfinished.load(), junk).toBeNull(); }
+    for (const junk of ['', '{', 'null', '5', '[]', '{"v":1}']) { memory.set('td.save', junk); expect(unfinished.peek(), junk).toBeNull(); }
+    // the title shows every one of these: a gap would keep the game from starting at all
+    for (const key of ['level', 'difficulty', 'mode', 'log', 'steps', 'v']) for (const value of [undefined, null, 'nightmare', 'toString', 99]) {
+      if (key === 'steps' && value === 99) continue;
+      memory.set('td.save', JSON.stringify({ ...JSON.parse(text), [key]: value }));
+      expect(unfinished.peek(), `${key}: ${value}`).toBeNull();
+    }
+  });
+  it('is only dropped by the game it belongs to', () => {
+    const mine = play(1, 20);
+    const other = play(3, 20);
+    unfinished.keep(other);
+    unfinished.drop(mine);
+    expect(unfinished.peek()?.level).toBe(3);
+    unfinished.drop(Game.restore(other.save()!)!); // the same game, played on in another tab
+    expect(unfinished.peek()).toBeNull();
+  });
+  it('lasts until the page closes when the browser stores nothing', () => {
+    const old = play(1, 10);
+    unfinished.keep(old);
     blocked = true;
-    expect(unfinished.keep(play(1, 5))).toBe(false);
-    expect(unfinished.load()).toBeNull();
-    unfinished.drop();
+    const g = play(2, 20);
+    expect(unfinished.keep(g)).toBe('refused');
+    expect(state(again()!)).toBe(state(g));
+    blocked = false; // full, but it can be read: what is stored is older than what is remembered
+    expect(unfinished.peek()?.level).toBe(2);
+    unfinished.drop(g);
+    expect(unfinished.peek()).toBeNull();
+    expect(memory.has('td.save')).toBe(false);
   });
 });
 

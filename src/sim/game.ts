@@ -85,7 +85,8 @@ export class Game {
   private events: GameEvent[] = [];
   private nextId = 1;
   private acc = 0;
-  private readonly firstSeed: number;
+  /** tells one game from another */
+  readonly firstSeed: number;
   private seed: number;
   private steps = 0;
   private readonly log: Action[] = [];
