@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import type { Shape } from '../characters';
 import type { Palette } from '../stage';
-import { Craft, bar, box, cylinder, lump, place, shade, slab, smooth, strew, tube } from './craft';
+import { Craft, bar, box, cylinder, lump, place, shade, slab, smooth, strew, tube } from './carpentry';
 import type { Scenery, Site } from './site';
 import { water } from './water';
 

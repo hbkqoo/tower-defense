@@ -8,6 +8,8 @@
 | KayKit Halloween Bits 1.0（墓園物件、枯樹、燈柱） | Kay Lousberg | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Halloween-Bits-1.0 |
 | KayKit Medieval Hexagon Pack 1.0（塔、山、岩石） | Kay Lousberg | CC0 1.0 | https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0 |
 | cobblestone_floor_08、forest_ground_04、brown_mud、forest_leaves_04 地面材質 | Poly Haven | CC0 | https://polyhaven.com/a/cobblestone_floor_08 、 https://polyhaven.com/a/forest_ground_04 、 https://polyhaven.com/a/brown_mud 、 https://polyhaven.com/a/forest_leaves_04 |
+| large_grey_tiles、large_floor_tiles_02 地面材質（傾頹城堡） | Poly Haven（Rob Tuytel） | CC0 | https://polyhaven.com/a/large_grey_tiles 、 https://polyhaven.com/a/large_floor_tiles_02 |
+| marble_01（Rob Tuytel）、slab_tiles（Dario Barresi、Dimitrios Savva）地面材質（亡者王座） | Poly Haven | CC0 | https://polyhaven.com/a/marble_01 、 https://polyhaven.com/a/slab_tiles |
 
 程式庫：three.js（MIT）。體積光、環境遮蔽與泛光的接法參考 three.js r188 官方範例。
 

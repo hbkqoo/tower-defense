@@ -4,7 +4,7 @@ import { ROAD } from '../../sim/levels';
 import type { Shape } from '../characters';
 import { agedMaterial } from '../kit';
 import type { Palette } from '../stage';
-import { Craft, bar, box, cylinder, lump, place, shade, smooth, strew, tube } from './craft';
+import { Craft, bar, box, cylinder, lump, place, shade, smooth, strew, tube } from './carpentry';
 import type { Scenery, Site } from './site';
 import { water } from './water';
 
