@@ -84,7 +84,7 @@ export class App {
     const workshop = new Workshop(kit);
     this.shots = new ShotViews(workshop, quality.particles);
     this.towers = new TowerViews(workshop, factory, this.show);
-    this.enemies = new EnemyViews(factory);
+    this.enemies = new EnemyViews(factory, this.fx);
     stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
@@ -427,7 +427,7 @@ export class App {
         break;
       }
       case 'hit': {
-        this.enemies.hit(e.enemy, e.enemy.def.kind === 'boss' ? 0.3 : 0.6);
+        this.enemies.hit(e.enemy, e.enemy.def.kind === 'boss' ? 0.3 : 0.6, e.amount / e.enemy.maxHp);
         const y = ENEMY_LOOKS[e.enemy.def.id].height * 0.55;
         if (e.shield) fx.burst(e.enemy.x, y, e.enemy.z, 7, 5, COLORS.spark, { size: 0.12, life: 0.3 });
         else if (e.damage === 'physical') fx.burst(e.enemy.x, y, e.enemy.z, 4, 3.6, COLORS.spark, { size: 0.1, life: 0.28 });
@@ -442,12 +442,12 @@ export class App {
         break;
       case 'death': {
         const { enemy } = e;
-        this.enemies.die(enemy, false);
+        this.enemies.die(enemy, false, e.tower);
         const boss = enemy.def.kind === 'boss';
         const ghost = enemy.def.kind === 'wraith';
         audio.play(boss ? 'roar' : ghost ? 'ghost' : 'bones', enemy.x);
         if (!boss) this.fall(enemy, ghost);
-        if (enemy.freezeT > 0) { fx.burst(enemy.x, 1, enemy.z, 34, 8, COLORS.ice, { size: 0.2, life: 0.6, end: COLORS.iceEnd, gravity: 14, bounce: true }); fx.rubble(enemy.x, 1, enemy.z, 6, 5, 0.32, COLORS.ice, 0.5); audio.play('freeze', enemy.x, 0.7); }
+        if (enemy.freezeT > 0) audio.play('freeze', enemy.x, 0.7);
         if (boss) {
           this.topple(enemy.x, enemy.z);
           if (!game.enemies.some((q) => q.def.kind === 'boss' && !q.dead)) { this.bloodTarget = 0; audio.loop('boss', 0); audio.loop('music', 1); }

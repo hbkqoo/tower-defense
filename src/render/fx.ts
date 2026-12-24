@@ -230,6 +230,16 @@ export class Fx {
       this.solids.rock(x, y, z, Math.cos(a) * s, speed * between(0.5, 1.2), Math.sin(a) * s, size * between(0.5, 1.3), color, heat, between(0.9, 1.5));
     }
   }
+  /** Whatever a body falls into: long bones, or splinters of armour and ice, mostly thrown the way of the blow (dx, dz). skull: one of them is the head. */
+  bones(x: number, y: number, z: number, dx: number, dz: number, speed: number, size: number, n: number, color: THREE.Color, skull: boolean, plates = false, heat = 0): void {
+    for (let i = Math.max(2, Math.round(n * (0.45 + 0.55 * this.density))); i > 0; i--) {
+      const a = Math.random() * 6.283;
+      const s = speed * between(0.15, 0.75);
+      const push = speed * between(0.2, 0.85);
+      const kind = skull && i === 1 ? 'skull' : plates ? 'plate' : 'bone';
+      this.solids.rock(x + between(-0.3, 0.3), y * between(0.4, 1.7), z + between(-0.3, 0.3), Math.cos(a) * s + dx * push, speed * between(0.35, 1.05), Math.sin(a) * s + dz * push, size * (kind === 'skull' ? 1.05 : between(0.7, 1.3)), color, heat, between(1.3, 2.3), kind);
+    }
+  }
   /** A wall of fire that runs outwards from r0 to r1. */
   nova(x: number, z: number, r0: number, r1: number, height: number, life: number, hot: THREE.Color, cold: THREE.Color, strength = 1): void {
     this.curtains.add({ x, y: 0, z, r0, r1, h: height, flare: 0.25, life, hot, cold, strength });
@@ -326,7 +336,7 @@ export class Fx {
     this.glow.spawn({ x: 0, y, z: 0, life: forever, size: 0.1, color: COLORS.fire, billow: true });
     this.smoke.spawn({ x: 0, y, z: 0, life: forever, size: 0.1, color: COLORS.smoke });
     this.solids.spike(0, 0, 0.01, 0.01, 0, 0, COLORS.ice, forever);
-    this.solids.rock(0, 0, 0, 0, 0, 0, 0.01, COLORS.fire, 0, forever);
+    for (const kind of ['stone', 'plate', 'bone', 'skull'] as const) this.solids.rock(0, 0, 0, 0, 0, 0, 0.01, COLORS.fire, 0, forever, kind);
     this.marks.add('frost', 0, 0, 0.01, COLORS.ice, { life: forever });
     this.curtains.add({ x: 0, y, z: 0, r0: 0.1, r1: 0.1, h: 0.1, flare: 0, life: forever, hot: COLORS.fire, cold: COLORS.fireEnd, strength: 1 });
     return [this.rings[0].mesh, new THREE.Mesh(this.rings[0].mesh.geometry, this.zoneMat)].map((m) => { const c = m.clone(); c.visible = true; c.userData = { fx: new THREE.Vector4(0, 0, 0, 1) }; return c; });

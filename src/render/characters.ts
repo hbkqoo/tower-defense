@@ -83,6 +83,8 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   /** x = hit flash, y = ice, z = burning (above 0) or poisoned (below 0), w = dissolve */
   const fx = perObject(new THREE.Vector4(), (v, d) => { if (d.fx) v.copy(d.fx); });
   const rim = perObject(new THREE.Color(), (v, d) => { v.copy(d.rim); });
+  /** colour of the edges while it dissolves; w = how far it has turned to coal */
+  const doom = perObject(new THREE.Vector4(6, 1.6, 0.25, 0), (v, d) => { if (d.doom) v.copy(d.doom); });
   const seed = perObject(0, () => {}).onObjectUpdate(({ object }: any) => object.userData.seed);
   // tone = tint and saturation, dye = colour and amount, k = how colourful a texel must be to take the dye, metal, wear, gore
   const [tone, dye, k] = map ? [attribute('tone', 'vec4') as any, attribute('dye', 'vec4') as any, attribute('k', 'vec4') as any] : [];
@@ -101,7 +103,8 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   const burn = fx.z.max(0);
   const poison = fx.z.negate().max(0);
-  m.colorNode = mix(mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.45, 0.28, 0.2)), burn.mul(0.45)), base.mul(vec3(0.42, 1.1, 0.25)), poison.mul(0.7));
+  const hue = mix(mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.45, 0.28, 0.2)), burn.mul(0.45)), base.mul(vec3(0.42, 1.1, 0.25)), poison.mul(0.7)) as any;
+  m.colorNode = (mix as any)(hue, vec3(0.022, 0.018, 0.017), doom.w);
   m.roughnessNode = mix(old ? old.rough : float(0.6), float(0.18), fx.y);
   m.metalnessNode = old ? old.metal : float(0);
   if (old) m.normalNode = old.normal;
@@ -115,7 +118,8 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
     .add(vec3(0.1, 0.35, 0.6).mul(fx.y).mul(fresnel.add(0.12)))
     .add(vec3(1.5, 0.32, 0.03).mul(burn).mul(smoothstep(0.62, 0.95, n)))
     .add(vec3(0.12, 0.62, 0.04).mul(poison).mul(fresnel.mul(0.8).add(0.06)))
-    .add((ghost ? rim.mul(1.6).add(own) : vec3(6, 1.6, 0.25)).mul(edge)) as any;
+    .add(doom.xyz.mul(doom.w).mul(old ? old.crack.pow(1.5).mul(n.add(0.35)) : fresnel).mul(1.1))
+    .add((ghost ? rim.mul(1.6).add(own) : doom.xyz).mul(edge)) as any;
   if (!map) { // loose cloth: every character swings in its own rhythm
     const p = positionLocal as any;
     const beat = (time as any).mul(4.2).add((modelPosition as any).x.mul(1.7)).add((modelPosition as any).z).sub(p.y.mul(2.6)).add(p.z.mul(2.2));
@@ -132,7 +136,7 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
 export interface Rig {
   root: THREE.Object3D; model: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>;
   /** shader inputs, see bodyMaterial */
-  fx: THREE.Vector4; head: THREE.Object3D; headScale: number; recipe: Recipe;
+  fx: THREE.Vector4; doom: THREE.Vector4; head: THREE.Object3D; headScale: number; recipe: Recipe;
   /** named attachments */
   parts: Record<string, THREE.Object3D>;
 }
@@ -194,19 +198,20 @@ export class CharacterFactory {
     const root = new THREE.Group();
     root.add(model);
     const fx = new THREE.Vector4();
+    const doom = new THREE.Vector4(6, 1.6, 0.25, 0);
     const rim = new THREE.Color(recipe.look.rim).multiplyScalar(recipe.look.rimPower * 1.9);
     const seed = Math.random() * 7;
     const parts: Record<string, THREE.Object3D> = {};
     model.traverse((o) => {
       if (o.userData.part) parts[o.userData.part] = o;
-      o.userData = { fx, rim, seed, eyes: recipe.eyes };
+      o.userData = { fx, doom, rim, seed, eyes: recipe.eyes };
       if (!(o as THREE.Mesh).isMesh) return;
       // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
       if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
       const material = (o as THREE.Mesh).material as THREE.Material;
       o.castShadow = o.receiveShadow = !material.transparent && material.type !== 'MeshBasicNodeMaterial';
     });
-    return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, head: model.getObjectByName('head')!, headScale: recipe.head, recipe, parts };
+    return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, doom, head: model.getObjectByName('head')!, headScale: recipe.head, recipe, parts };
   }
 
   action(rig: Rig, clip: string): THREE.AnimationAction {
@@ -279,7 +284,7 @@ export class CharacterFactory {
         if (!mesh.isMesh || !src.include.test(mesh.name)) return;
         const orig = mesh.material as THREE.MeshStandardMaterial;
         const material = orig.name === 'Glow' ? this.material('eyes', eyeMaterial)
-          : look.blackFace && /_Head/.test(mesh.name) ? this.material('black', () => new THREE.MeshBasicNodeMaterial({ color: 0x010203 }))
+          : look.blackFace && /_Head/.test(mesh.name) ? this.material('black', blackMaterial)
           : body(this.mapOf(src.file, orig), look);
         if (mesh.isSkinnedMesh) add(thicker(remapped(mesh, boneIndex), mesh.name, src.thick).translate(...(src.shift ?? [0, 0, 0])), material, look);
         else { mesh.updateMatrix(); add(rigid(clean(mesh.geometry), skeleton, boneIndex.get(mesh.parent!.name)!, mesh.matrix), material, look); }
@@ -331,9 +336,17 @@ export class CharacterFactory {
   private readonly maps = new Map<string, THREE.Texture>();
 }
 
+/** how far a character has dissolved, for the parts that go out at once */
+const gone = (): any => (uniform(0) as any).onObjectUpdate(({ object }: any) => object.userData.fx.w);
+function blackMaterial(): THREE.Material {
+  const m = new THREE.MeshBasicNodeMaterial({ color: 0x010203 });
+  m.maskNode = gone().lessThan(0.45);
+  return m;
+}
 function eyeMaterial(): THREE.Material {
   const m = new THREE.MeshBasicNodeMaterial();
   m.colorNode = perObject(new THREE.Color(), (v, d) => { v.setRGB(...(d.eyes as [number, number, number])); });
+  m.maskNode = gone().lessThan(0.45);
   return m;
 }
 

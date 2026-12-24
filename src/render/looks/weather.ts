@@ -53,7 +53,7 @@ function wearTexture(): THREE.DataTexture {
 let shared: THREE.DataTexture | null = null;
 
 /** color, metal, rough: the clean surface. wear, gore: 0..1. seed: a different place on the picture for everybody. */
-export function weathered(o: { color: any; metal: any; rough: any; wear: any; gore: any; seed: any }): { color: any; metal: any; rough: any; normal: any } {
+export function weathered(o: { color: any; metal: any; rough: any; wear: any; gore: any; seed: any }): { color: any; metal: any; rough: any; normal: any; /** 1 along cracks */ crack: any } {
   const map = (shared ??= wearTexture());
   const { wear, gore } = o;
   const rest = positionGeometry as any;
@@ -86,5 +86,5 @@ export function weathered(o: { color: any; metal: any; rough: any; wear: any; go
   const det = dot(sx, r1) as any;
   const lean = (sign(det) as any).mul(r1.mul(dFdx(height)).add(r2.mul(dFdy(height))));
   const normal = (step(1e-12, det.abs()) as any).mix(n, det.abs().mul(n).sub(lean).normalize());
-  return { color: c, metal, rough, normal };
+  return { color: c, metal, rough, normal, crack: age.b };
 }
