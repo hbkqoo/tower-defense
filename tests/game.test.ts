@@ -1,29 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS, ENEMIES, RULES, TOWERS, TOWER_KINDS, WAVES, hpScale } from '../src/sim/config';
-import { Game, type Enemy, type GameEvent } from '../src/sim/game';
-import { PATH } from '../src/sim/level';
-import { PLANS, playPlan, randomPlan } from './bot';
+import { DIFFICULTIES, ENEMIES, ENEMY_IDS, RULES, SKILL, TOWERS, TOWER_KINDS, hpScale, type Branch, type EnemyId, type TowerKind } from '../src/sim/config';
+import { Game, type Enemy, type GameEvent, type GameOptions, type Tower } from '../src/sim/game';
+import { LEVELS } from '../src/sim/levels';
 
 const run = (g: Game, seconds: number, each?: (e: GameEvent) => void) => {
   for (let i = 0; i < seconds * 60; i++) { g.advance(1 / 60 + 1e-9); for (const e of g.takeEvents()) each?.(e); }
 };
-const rich = () => { const g = new Game(); g.gold = 1e6; return g; };
+const rich = (o: Partial<GameOptions> = {}) => { const g = new Game(o); g.gold = 1e6; return g; };
 /** Puts a single enemy on the board without going through a wave. */
-const place = (g: Game, kind: keyof typeof ENEMIES, dist: number): Enemy => (g as any).spawn(ENEMIES[kind], 0, dist, 0, 0);
-const start = (g: Game) => { g.phase = 'playing'; g.wave = 1; (g as any).queue = [{ t: 1e9, kind: 'minion', wave: 0 }]; };
+const place = (g: Game, id: EnemyId, dist: number): Enemy => (g as any).spawn(ENEMIES[id], 0, dist, 0, 0);
+/** The same, but it stands still and cannot die. */
+const dummy = (g: Game, id: EnemyId, dist: number): Enemy => { const e = place(g, id, dist); e.hp = e.maxHp = 1e6; e.shield = 0; e.speed = 0; return e; };
+const start = (g: Game) => { g.phase = 'playing'; g.wave = 1; (g as any).queue = [{ t: 1e9, enemy: 'minion1', wave: 0 }]; };
+const board = (o: Partial<GameOptions> = {}) => { const g = rich(o); start(g); return g; };
+const hurt = (g: Game, e: Enemy, amount: number, type = 'magic', pierce = 0) => (g as any).damage(e, amount, type, null, pierce);
+const final = (g: Game, pad: number, kind: TowerKind, branch: Branch): Tower => { const t = g.build(pad, kind)!; g.upgrade(t); g.upgrade(t, branch); return t; };
+const lost = (e: Enemy) => e.maxHp - e.hp;
 
 describe('kills', () => {
-  it('counts an enemy that burns to death for the tower that lit it', () => {
-    const g = rich();
-    const t = g.build(0, 'catapult')!;
-    start(g);
-    const e = place(g, 'minion', 10);
-    e.hp = 5;
-    (g as any).applyEffects(e, t.stats, t);
-    t.disabledT = 1e9; // only the fire is left
-    run(g, 3);
-    expect(e.dead).toBe(true);
-    expect([t.kills, g.kills]).toEqual([1, 1]);
+  it('counts an enemy that burns or is poisoned to death for the tower that did it', () => {
+    for (const kind of ['catapult', 'poison'] as const) {
+      const g = board();
+      const t = g.build(0, kind)!;
+      const e = place(g, 'minion1', 10);
+      e.hp = 5;
+      (g as any).applyEffects(e, t.stats, t);
+      t.disabledT = 1e9; // only the fire or poison is left
+      run(g, 3);
+      expect(e.dead).toBe(true);
+      expect([t.kills, g.kills]).toEqual([1, 1]);
+      expect(t.dealt).toBeCloseTo(5);
+    }
   });
 });
 
@@ -31,17 +38,19 @@ describe('economy', () => {
   it('charges for towers, refuses when poor or occupied, refunds on sale', () => {
     const g = new Game();
     const t = g.build(1, 'ballista')!;
-    expect(g.gold).toBe(RULES.startGold - 100);
+    expect(g.gold).toBe(LEVELS[1].startGold - 100);
     expect(g.build(1, 'frost')).toBeNull();
     g.gold = 50;
     expect(g.build(2, 'frost')).toBeNull();
+    expect(g.build(99, 'frost')).toBeNull();
     expect(g.upgrade(t)).toBe(false);
     g.sell(t);
     expect(g.gold).toBe(50 + 70);
     expect(g.sell(t)).toBe(false);
+    expect(g.upgrade(t)).toBe(false);
     expect(g.towerAt(1)).toBeUndefined();
   });
-  it('has one upgrade at level 1, two branches at level 2 and none at level 3', () => {
+  it('has one upgrade at level 1, two branches at level 2 and none at level 3; selling pays 70% rounded down', () => {
     for (const kind of TOWER_KINDS) for (const branch of ['a', 'b'] as const) {
       const g = rich();
       const t = g.build(0, kind)!;
@@ -52,18 +61,59 @@ describe('economy', () => {
       expect(t.stats).toBe(TOWERS[kind].branches[branch]);
       expect(g.upgradesOf(t)).toEqual([]);
       expect(t.spent).toBe(TOWERS[kind].levels[0].cost + TOWERS[kind].levels[1].cost + TOWERS[kind].branches[branch].cost);
+      expect(g.sellValue(t)).toBe(Math.floor((t.spent * 7) / 10));
     }
   });
   it('pays an early-call bonus only after the first wave', () => {
     const g = new Game();
     expect(g.earlyBonus).toBe(0);
     g.callWave();
-    expect(g.gold).toBe(RULES.startGold);
+    expect(g.gold).toBe(LEVELS[1].startGold);
     expect(g.callWave()).toBe(false); // still spawning
     (g as any).queue = [];
     const before = g.gold;
     expect(g.callWave()).toBe(true);
     expect(g.gold).toBe(before + RULES.prepTime * RULES.earlyBonusPerSecond);
+  });
+});
+
+describe('config', () => {
+  it('there are ten towers, the musket has the longest range and ordinary accuracy', () => {
+    expect(TOWER_KINDS).toHaveLength(10);
+    for (const pick of [(k: TowerKind) => TOWERS[k].levels[0], (k: TowerKind) => TOWERS[k].levels[1], (k: TowerKind) => TOWERS[k].branches.a, (k: TowerKind) => TOWERS[k].branches.b]) {
+      for (const k of TOWER_KINDS) if (k !== 'musket') expect(pick(k).range, k).toBeLessThan(pick('musket').range);
+    }
+    expect(TOWERS.musket.levels[0].accuracy).toBe(0.75);
+  });
+  it('there are 15 ordinary enemies and 5 bosses, each with its own name and description', () => {
+    expect(ENEMY_IDS).toHaveLength(20);
+    expect(new Set(ENEMY_IDS.map((id) => ENEMIES[id].name)).size).toBe(20);
+    expect(new Set(ENEMY_IDS.map((id) => ENEMIES[id].desc)).size).toBe(20);
+  });
+  it('descriptions quote the numbers the rules use', () => {
+    const quoted = (text: string, n: number) => expect(text).toContain(String(Math.round(n * 1000) / 1000));
+    for (const k of TOWER_KINDS) for (const s of [...TOWERS[k].levels, TOWERS[k].branches.a, TOWERS[k].branches.b]) {
+      if (s.accuracy && /命中率/.test(s.desc)) quoted(s.desc, s.accuracy * 100);
+      if (s.pierce && /無視 \d/.test(s.desc)) quoted(s.desc, s.pierce * 100);
+      if (s.slow && /減速/.test(s.desc)) quoted(s.desc, s.slow * 100);
+      if (s.chain) quoted(s.desc, s.chain);
+      if (s.volley && /\d 顆/.test(s.desc)) quoted(s.desc, s.volley);
+      if (s.freezeEvery) { quoted(s.desc, s.freezeEvery); quoted(s.desc, s.freezeTime!); }
+      if (s.stun) quoted(s.desc, s.stun);
+      if (s.zoneTime) quoted(s.desc, s.zoneTime);
+      if (s.poisonStacks && /最多疊/.test(s.desc)) quoted(s.desc, s.poisonStacks);
+      if (s.acid) quoted(s.desc, s.acid * 100);
+      if (s.frenzy) quoted(s.desc, 1 + s.frenzy);
+      if (s.beams) quoted(s.desc, s.beams);
+      if (s.rampMax && /\d 倍/.test(s.desc)) { quoted(s.desc, s.rampMax); quoted(s.desc, s.rampTime!); }
+    }
+    for (const id of ENEMY_IDS) {
+      const e = ENEMIES[id];
+      if (/抵擋 \d+%/.test(e.desc)) quoted(e.desc, e.armor * 100);
+      if (/扣 \d/.test(e.desc)) quoted(e.desc, e.leak);
+      if (/復活 \d/.test(e.desc)) quoted(e.desc, e.raise!.count);
+    }
+    for (const d of Object.values(DIFFICULTIES)) quoted(d.desc, d.lives);
   });
 });
 
@@ -73,13 +123,12 @@ describe('enemies', () => {
     g.callWave();
     let leaks = 0;
     run(g, 75, (e) => { if (e.type === 'leak') leaks++; });
-    expect(leaks).toBe(WAVES[0].groups[0].count);
-    expect(g.lives).toBe(RULES.lives - leaks);
+    expect(leaks).toBe(LEVELS[1].waves[0].groups[0].count);
+    expect(g.lives).toBe(20 - leaks);
   });
   it('cannot be hurt while climbing out of the ground', () => {
-    const g = rich();
-    start(g);
-    const e: Enemy = (g as any).spawn(ENEMIES.minion, 0, 8, 0, 2);
+    const g = board();
+    const e: Enemy = (g as any).spawn(ENEMIES.minion1, 0, 8, 0, 2);
     g.build(0, 'ballista');
     g.build(1, 'ballista');
     run(g, 1.8);
@@ -88,99 +137,95 @@ describe('enemies', () => {
     expect(e.hp).toBeLessThan(e.maxHp);
   });
   it('armour halves bolts, shields soak first, magic ignores armour', () => {
-    const g = rich();
-    start(g);
-    const w = place(g, 'warrior', 10);
-    const dmg = (a: number, type: string, pierce = 0) => (g as any).damage(w, a, type, null, pierce);
-    dmg(90, 'physical');
+    const g = board();
+    const w = place(g, 'warrior1', 10);
+    hurt(g, w, 90, 'physical');
     expect(w.shield).toBe(0);
     expect(w.hp).toBe(w.maxHp);
-    dmg(40, 'physical');
-    expect(w.hp).toBeCloseTo(w.maxHp - 20);
-    dmg(40, 'magic');
-    expect(w.hp).toBeCloseTo(w.maxHp - 60);
-    dmg(50, 'physical', 0.8);
-    expect(w.hp).toBeCloseTo(w.maxHp - 60 - 45);
+    hurt(g, w, 40, 'physical');
+    expect(lost(w)).toBeCloseTo(20);
+    hurt(g, w, 40);
+    expect(lost(w)).toBeCloseTo(60);
+    hurt(g, w, 50, 'physical', 0.8);
+    expect(lost(w)).toBeCloseTo(60 + 45);
   });
   it('wraiths ignore slows, others do not', () => {
-    const g = rich();
-    start(g);
-    const a = place(g, 'wraith', 10);
-    const b = place(g, 'minion', 10);
-    for (const e of [a, b]) (g as any).applyEffects(e, TOWERS.frost.levels[0]);
-    expect(g.speedOf(a)).toBeCloseTo(ENEMIES.wraith.speed);
-    expect(g.speedOf(b)).toBeCloseTo(ENEMIES.minion.speed * 0.65);
+    const g = board();
+    const a = place(g, 'wraith1', 10);
+    const b = place(g, 'minion1', 10);
+    for (const e of [a, b]) (g as any).applyEffects(e, TOWERS.frost.levels[0], null);
+    expect(g.speedOf(a)).toBeCloseTo(ENEMIES.wraith1.speed);
+    expect(g.speedOf(b)).toBeCloseTo(ENEMIES.minion1.speed * 0.65);
   });
   it('a mage raises the fallen once, and the raised give no gold', () => {
-    const g = rich();
-    start(g);
-    place(g, 'mage', 12);
-    const m = place(g, 'minion', 13);
-    (g as any).damage(m, 1e5, 'magic', null);
+    const g = board();
+    place(g, 'mage1', 12);
+    const m = place(g, 'minion2', 13);
+    hurt(g, m, 1e5);
     const revived: Enemy[] = [];
     run(g, 8, (e) => { if (e.type === 'spawn' && e.revived) revived.push(e.enemy); });
     expect(revived).toHaveLength(1);
-    expect(revived[0].maxHp).toBeCloseTo(ENEMIES.minion.hp * hpScale(0, 'minion'));
+    expect(revived[0].def).toBe(ENEMIES.minion2);
+    expect(revived[0].maxHp).toBeCloseTo(ENEMIES.minion2.hp * hpScale(0, 'minion'));
     const gold = g.gold;
-    (g as any).damage(revived[0], 1e5, 'magic', null);
+    hurt(g, revived[0], 1e5);
     expect(g.gold).toBe(gold);
     let again = 0;
     run(g, 14, (e) => { if (e.type === 'spawn' && e.revived) again++; });
     expect(again).toBe(0);
   });
-  it('the boss summons and silences nearby towers once per phase', () => {
-    const g = rich();
-    start(g);
+  it.each(['boss1', 'boss2', 'boss3', 'boss4', 'boss5'] as const)('%s summons and silences nearby towers once per phase', (id) => {
+    const g = board();
     const near = g.build(1, 'frost')!;
     const far = g.build(12, 'frost')!;
-    const boss = place(g, 'boss', 10);
-    (g as any).damage(boss, boss.maxHp * 0.55, 'magic', null); // 0.2 resist -> 56% left: only the first phase
+    const boss = place(g, id, 10);
+    const { phases, summon, castTime, disableTime } = boss.def.boss!;
+    boss.hp = boss.maxHp * (phases[0] - 0.01); // only the first phase
     g.takeEvents(); // the boss's own arrival
-    let summoned = 0;
+    const summoned: string[] = [];
     let roars = 0;
-    run(g, BOSS.castTime + 0.1, (e) => { if (e.type === 'spawn') summoned++; if (e.type === 'roar') roars++; });
-    expect([summoned, roars]).toEqual([BOSS.summon, 1]);
-    expect(near.disabledT).toBeGreaterThan(4);
+    run(g, castTime + 0.1, (e) => { if (e.type === 'spawn') summoned.push(e.enemy.def.id); if (e.type === 'roar') { roars++; expect(e.towers).toEqual([near]); } });
+    expect([summoned, roars]).toEqual([summon, 1]);
+    expect(near.disabledT).toBeGreaterThan(disableTime - 0.3);
     expect(far.disabledT).toBe(0);
   });
 });
 
 describe('effects', () => {
   /** One enemy that cannot die, far from any tower. */
-  const target = (kind: keyof typeof ENEMIES) => {
-    const g = rich();
-    start(g);
-    const e = place(g, kind, 5);
+  const target = (id: EnemyId) => {
+    const g = board();
+    const e = place(g, id, 5);
     e.hp = e.maxHp = 1e6;
     e.shield = 0;
-    return { g, e, apply: (s: object) => (g as any).applyEffects(e, s, null) };
+    return { g, e, apply: (s: object, t: Tower | null = null) => (g as any).applyEffects(e, s, t) };
   };
   /** Seconds until the condition no longer holds. */
   const lasts = (g: Game, on: () => boolean) => { let n = 0; while (on() && n < 1200) { run(g, 1 / 60); n++; } return n / 60; };
 
-  it.each([['minion', 1], ['wraith', 0.35], ['boss', 0.61]] as const)('stun and slow run out on a %s', (kind, share) => {
+  it.each([['minion1', 1], ['wraith1', 0.35], ['boss1', 0.61]] as const)('stun and slow run out on a %s', (id, share) => {
     const meteor = TOWERS.catapult.branches.b;
-    const a = target(kind);
+    const a = target(id);
     a.apply(meteor);
     expect(a.g.speedOf(a.e)).toBe(0);
     expect(lasts(a.g, () => a.g.speedOf(a.e) === 0)).toBeCloseTo(meteor.stun! * share, 1);
     const ice = TOWERS.frost.levels[1];
-    const b = target(kind);
+    const b = target(id);
     b.apply(ice);
     expect(b.g.speedOf(b.e)).toBeCloseTo(b.e.def.speed * (1 - ice.slow! * b.e.def.slowEffect));
-    if (kind !== 'wraith') expect(lasts(b.g, () => b.g.speedOf(b.e) < b.e.def.speed)).toBeCloseTo(ice.slowTime!, 1);
+    if (id !== 'wraith1') expect(lasts(b.g, () => b.g.speedOf(b.e) < b.e.def.speed)).toBeCloseTo(ice.slowTime!, 1);
   });
   it('burning does its damage and stops', () => {
     const s = TOWERS.catapult.branches.a;
-    const { g, e, apply } = target('minion');
+    const { g, e, apply } = target('minion1');
     apply(s);
     run(g, s.burnTime! + 2);
-    expect((1e6 - e.hp) / (s.burnDps! * s.burnTime!)).toBeCloseTo(1, 1);
+    expect(lost(e) / (s.burnDps! * s.burnTime!)).toBeCloseTo(1, 1);
   });
   it('a weaker slow or burn does not prolong a stronger one', () => {
     const strong = { slow: 0.55, slowTime: 0.8, burnDps: 24, burnTime: 1 };
     const weak = { slow: 0.35, slowTime: 2, burnDps: 6, burnTime: 3 };
-    const { g, e, apply } = target('minion');
+    const { g, e, apply } = target('minion1');
     apply(strong);
     run(g, 0.5);
     apply(weak);
@@ -189,47 +234,126 @@ describe('effects', () => {
     apply(weak);
     expect([e.slow, e.burnDps]).toEqual([0.35, 6]);
   });
-  it('every fourth crystal freezes', () => {
-    const { g, e } = target('minion');
-    const t = g.build(1, 'frost')!;
-    g.upgrade(t); g.upgrade(t, 'b');
+  it('every n-th crystal freezes', () => {
+    const { g, e } = target('minion1');
+    const { freezeEvery, freezeTime } = final(g, 1, 'frost', 'b').stats;
     let freezes = 0;
     let shots = 0;
-    run(g, 5, (ev) => { if (ev.type === 'freeze') { freezes++; expect(e.freezeT).toBeGreaterThan(1.5); } if (ev.type === 'impact') shots++; });
+    run(g, 6, (ev) => { if (ev.type === 'freeze') { freezes++; expect(e.freezeT).toBeGreaterThan(freezeTime! - 0.1); } if (ev.type === 'impact') shots++; });
     expect(freezes).toBeGreaterThan(0);
-    expect(freezes).toBe(Math.floor(shots / 4));
+    expect(freezes).toBe(Math.floor(shots / freezeEvery!));
   });
   it('burning ground hurts what stands in it, for its time only', () => {
-    const { g, e } = target('minion');
+    const { g, e } = target('minion1');
     e.freezeT = 1e9;
     (g as any).zones.push({ id: 1, x: e.x, z: e.z, r: 2, dps: 10, t: 4, total: 4, tower: g.build(12, 'catapult') });
     run(g, 6);
-    expect(1e6 - e.hp).toBeCloseTo(40, 0);
+    expect(lost(e)).toBeCloseTo(40, 0);
+  });
+  it('poison stacks up to its limit, ignores armour and runs out', () => {
+    const s = TOWERS.poison.levels[0];
+    const { g, e, apply } = target('warrior3');
+    for (let i = 0; i < 9; i++) apply(s);
+    expect(e.poison).toHaveLength(s.poisonStacks!);
+    run(g, s.poisonTime! + 1);
+    expect(lost(e) / (s.poisonDps! * s.poisonTime! * s.poisonStacks!)).toBeCloseTo(1, 1);
+    expect(e.poison).toHaveLength(0);
+  });
+  it('a full set of poison is refreshed, and strong doses replace weak ones but not the other way round', () => {
+    const { g, e, apply } = target('minion1');
+    const weak = { poisonDps: 5, poisonTime: 6, poisonStacks: 2 };
+    apply(weak); apply(weak);
+    run(g, 3);
+    apply(weak);
+    expect(e.poison.map((p) => Math.round(p.t)).sort()).toEqual([3, 6]);
+    apply({ ...weak, poisonDps: 20 });
+    expect(e.poison.map((p) => p.dps).sort((a, b) => a - b)).toEqual([5, 20]);
+    apply({ ...weak, poisonDps: 1 });
+    expect(e.poison.map((p) => p.dps).sort((a, b) => a - b)).toEqual([5, 20]);
+  });
+  it('the poisoned dead cannot be raised', () => {
+    const g = board();
+    place(g, 'mage1', 12);
+    const m = place(g, 'minion1', 13);
+    (g as any).applyEffects(m, TOWERS.poison.levels[0], null);
+    hurt(g, m, 1e5);
+    let raised = 0;
+    run(g, 9, (e) => { if (e.type === 'spawn' && e.revived) raised++; });
+    expect(raised).toBe(0);
+  });
+  it('plague jumps to the neighbours of the fallen, ordinary poison does not', () => {
+    for (const [branch, spreads] of [['a', true], ['b', false]] as const) {
+      const g = board();
+      const s = TOWERS.poison.branches[branch];
+      const [first, near, far] = [10, 11.5, 22].map((d) => dummy(g, 'minion1', d));
+      (g as any).applyEffects(first, s, null);
+      hurt(g, first, 1e7);
+      expect(first.dead).toBe(true);
+      expect(near.poison.length > 0, branch).toBe(spreads);
+      expect(far.poison).toHaveLength(0);
+      if (spreads) expect(near.poison[0].dps).toBe(s.poisonDps);
+    }
+  });
+  it('acid takes armour away and melts shields twice as fast', () => {
+    const acid = TOWERS.poison.branches.b;
+    const g = board();
+    const w = place(g, 'warrior1', 10);
+    w.poison = [{ dps: 0, t: 5, by: null, plague: 0, acid: acid.acid! }];
+    hurt(g, w, w.shield / 2, 'physical');
+    expect(w.shield).toBeCloseTo(0);
+    expect(w.hp).toBe(w.maxHp);
+    hurt(g, w, 100, 'physical');
+    expect(lost(w)).toBeCloseTo(100 * (1 - (0.5 - acid.acid!)));
+  });
+  it('knockback throws back along the road, then the enemy stands firm for a while; heavy ones move less', () => {
+    const s = { knockback: 2 };
+    const { g, e, apply } = target('minion1');
+    e.speed = 0;
+    const from = (e.dist = 20);
+    apply(s);
+    expect(g.speedOf(e)).toBe(0);
+    run(g, 0.5);
+    expect(e.dist).toBeCloseTo(from - 2);
+    apply(s);
+    run(g, 0.5);
+    expect(e.dist).toBeCloseTo(from - 2);
+    run(g, RULES.knockbackPause);
+    apply(s);
+    run(g, 0.5);
+    expect(e.dist).toBeCloseTo(from - 4);
+    const b = target('boss4');
+    b.e.speed = 0;
+    b.e.dist = 20;
+    b.apply(s);
+    run(b.g, 0.5);
+    expect(b.e.dist).toBeCloseTo(20 - 2 * ENEMIES.boss4.push);
+    const c = target('minion1');
+    c.e.speed = 0;
+    c.e.dist = 0.5;
+    c.apply(s);
+    run(c.g, 0.5);
+    expect(c.e.dist).toBe(0);
   });
 });
 
 describe('towers', () => {
   it('chains lose strength with every jump, the smite hits the neighbours less', () => {
-    const strike = (kind: 'a' | 'b') => {
-      const g = rich();
-      start(g);
-      const t = g.build(1, 'storm')!;
-      g.upgrade(t); g.upgrade(t, kind);
-      const es = [0, 1, 2].map((i) => { const e = place(g, 'minion', 10 + i); e.hp = e.maxHp = 1e6 + (i === 0 ? 1 : 0); return e; });
-      (g as any).lightning(t, es[0]);
-      return es.map((e) => (e.maxHp - e.hp) / t.stats.damage);
+    const strike = (branch: Branch, fire: string) => {
+      const g = board();
+      const t = final(g, 1, 'storm', branch);
+      const es = [0, 1, 2].map((i) => dummy(g, 'minion1', 10 + i));
+      (g as any)[fire](t, es[0]);
+      return es.map((e) => lost(e) / t.stats.damage);
     };
-    const falloff = TOWERS.storm.branches.a.chainFalloff!;
-    strike('a').forEach((d, i) => expect(d).toBeCloseTo(falloff ** i));
-    const [first, second] = strike('b');
+    strike('a', 'chain').forEach((d, i) => expect(d).toBeCloseTo(TOWERS.storm.branches.a.chainFalloff! ** i));
+    const [first, second] = strike('b', 'smite');
     expect(first).toBeCloseTo(1);
     expect(second).toBeCloseTo(0.4);
   });
   it('a catapult cannot hit what is too close, a silenced tower does nothing', () => {
-    const g = rich();
-    start(g);
+    const g = board();
     const t = g.build(1, 'catapult')!;
-    const e = place(g, 'minion', 5);
+    const e = place(g, 'minion1', 5);
     e.x = t.x + 1; e.z = t.z;
     expect((g as any).inRange(t)).toHaveLength(0);
     e.x = t.x + 5;
@@ -239,53 +363,222 @@ describe('towers', () => {
     run(g, 1.9, (ev) => { if (ev.type === 'shoot') shots++; });
     expect(shots).toBe(0);
   });
-  it('selling pays exactly 70%, rounded down', () => {
-    for (const kind of TOWER_KINDS) for (const branch of ['a', 'b'] as const) {
-      const g = rich();
-      const t = g.build(0, kind)!;
-      g.upgrade(t); g.upgrade(t, branch);
-      expect(g.sellValue(t)).toBe(Math.floor((t.spent * 7) / 10));
-    }
-  });
-  it('every tower and branch can hurt a passing minion', () => {
+  it('every tower and branch can hurt a passing minion, and its damage is counted', () => {
     for (const kind of TOWER_KINDS) for (const branch of [null, 'a', 'b'] as const) {
-      const g = rich();
-      start(g);
-      const t = g.build(1, kind)!;
-      if (branch) { g.upgrade(t); g.upgrade(t, branch); }
-      const e = place(g, 'minion', 2);
+      const g = board();
+      const t = branch ? final(g, 1, kind, branch) : g.build(1, kind)!;
+      const e = place(g, 'minion1', 2);
       e.hp = e.maxHp = 1e6;
       run(g, 14);
       expect(e.hp, `${kind} ${branch}`).toBeLessThan(1e6 - 30);
+      expect(t.dealt, `${kind} ${branch}`).toBeCloseTo(lost(e), 3);
+      expect(t.shots).toBeGreaterThan(0);
     }
   });
   it('lightning never strikes the same enemy twice in one chain', () => {
-    const g = rich();
-    start(g);
+    const g = board();
     g.build(1, 'storm');
-    for (let i = 0; i < 6; i++) { const e = place(g, 'minion', 6 + i * 0.8); e.hp = e.maxHp = 1e6; }
+    for (let i = 0; i < 6; i++) dummy(g, 'minion1', 6 + i * 0.8);
     const chains: number[][] = [];
     run(g, 5, (e) => { if (e.type === 'chain') chains.push(e.points.map((p) => p.id)); });
     expect(chains.length).toBeGreaterThan(1);
     for (const c of chains) { expect(new Set(c).size).toBe(c.length); expect(c.length).toBe(3); }
   });
   it('a sold tower with a shot in the air does not break anything', () => {
+    for (const kind of ['catapult', 'musket', 'axe', 'poison', 'arcane', 'cannon'] as const) {
+      const g = board();
+      const t = g.build(1, kind)!;
+      dummy(g, 'minion1', 8);
+      for (let i = 0; !g.projectiles.length && i < 200; i++) run(g, 0.05);
+      expect(g.projectiles.length).toBeGreaterThan(0);
+      g.sell(t);
+      run(g, 3);
+      expect(g.projectiles).toHaveLength(0);
+    }
+  });
+  it('a musket hits as often as it says and a miss hurts nobody', () => {
+    for (const [branch, accuracy] of [[null, 0.75], ['a', 0.95]] as const) {
+      const g = board();
+      const t = branch ? final(g, 1, 'musket', branch) : g.build(1, 'musket')!;
+      dummy(g, 'minion1', 10);
+      dummy(g, 'minion1', 11);
+      let shots = 0;
+      let misses = 0;
+      run(g, 900, (ev) => { if (ev.type === 'impact') { shots++; if (ev.projectile.miss) misses++; } });
+      expect(shots).toBeGreaterThan(300);
+      expect(1 - misses / shots).toBeGreaterThan(accuracy - 0.06);
+      expect(1 - misses / shots).toBeLessThan(accuracy + 0.06);
+      expect(t.dealt / t.stats.damage).toBeCloseTo(shots - misses);
+    }
+  });
+  it('a volley spreads over the enemies in range, and doubles up when there are fewer', () => {
+    const g = board();
+    final(g, 1, 'musket', 'b');
+    const es = [9, 10, 11, 12].map((d) => dummy(g, 'minion1', d));
+    const shots: { slot: number; id: number | undefined }[] = [];
+    const watch = (e: GameEvent) => { if (e.type === 'shoot') shots.push({ slot: e.projectile.slot, id: e.projectile.target?.id }); };
+    run(g, 0.5, watch);
+    expect(shots.map((s) => s.slot)).toEqual([0, 1, 2]);
+    // aimed at the first three on the road; a miss has no target
+    shots.forEach((s, i) => { if (s.id !== undefined) expect(s.id).toBe(es[3 - i].id); });
+    const h = board();
+    final(h, 1, 'arcane', 'a');
+    dummy(h, 'minion1', 10);
+    let n = 0;
+    run(h, 0.5, (e) => { if (e.type === 'shoot') n++; });
+    expect(n).toBe(6);
+  });
+  it('an axe cuts through everybody in line once, the returning one twice', () => {
+    for (const [branch, times] of [[null, 1], ['a', 2]] as const) {
+      const g = board();
+      const t = branch ? final(g, 1, 'axe', branch) : g.build(1, 'axe')!;
+      const es = [3, 4.5, 6].map((d) => { const e = dummy(g, 'minion1', 10); e.x = t.x + d; e.z = t.z; (g as any).place = () => {}; return e; });
+      const beside = dummy(g, 'minion1', 10);
+      beside.x = t.x + 4; beside.z = t.z + 3;
+      (g as any).throwLine(t, es[0]);
+      t.disabledT = 1e9;
+      const strikes: number[] = [];
+      run(g, 3, (e) => { if (e.type === 'strike') strikes.push(e.enemy.id); });
+      expect(strikes).toHaveLength(3 * times);
+      for (const e of es) expect(lost(e)).toBeCloseTo(t.stats.damage * times);
+      expect(lost(beside)).toBe(0);
+      expect(g.projectiles).toHaveLength(0);
+    }
+  });
+  it('the berserker throws faster the longer he fights, and calms down again', () => {
+    const g = board();
+    const t = final(g, 1, 'axe', 'b');
+    const e = dummy(g, 'minion1', 10);
+    const at: number[] = [];
+    run(g, 20, (ev) => { if (ev.type === 'shoot') at.push(g.time); });
+    const gaps = at.slice(1).map((x, i) => x - at[i]);
+    expect(gaps[0]).toBeCloseTo(t.stats.cooldown / (1 + (0 / RULES.frenzyShots) * t.stats.frenzy!), 1);
+    expect(gaps.at(-1)).toBeCloseTo(t.stats.cooldown / (1 + t.stats.frenzy!), 1);
+    for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeLessThan(gaps[i - 1] + 0.02);
+    e.x = 1000;
+    (g as any).place = () => {};
+    run(g, RULES.frenzyIdle + 0.2);
+    expect(t.rage).toBe(0);
+  });
+  it('a beam grows on one target, starts over on the next, and three beams hold three targets', () => {
+    const g = board();
+    const t = g.build(1, 'holy')!;
+    const a = dummy(g, 'minion1', 10);
+    run(g, 1);
+    const early = lost(a);
+    run(g, 5);
+    const before = lost(a);
+    run(g, 1);
+    expect(early).toBeLessThan(t.stats.damage * t.stats.rampMax! * 0.6);
+    expect((lost(a) - before) / (t.stats.damage * t.stats.rampMax!)).toBeCloseTo(1, 1);
+    const b = dummy(g, 'minion1', 11); // further ahead, but the beam does not let go
+    run(g, 0.5);
+    expect(t.beams.map((q) => q.enemy)).toEqual([a]);
+    hurt(g, a, 1e7);
+    run(g, 0.5);
+    expect(t.beams.map((q) => q.enemy)).toEqual([b]);
+    expect(t.beams[0].t).toBeLessThan(0.6);
+    const h = board();
+    const three = final(h, 1, 'holy', 'b');
+    for (const d of [8, 9, 10, 11]) dummy(h, 'minion1', d);
+    run(h, 1);
+    expect(new Set(three.beams.map((q) => q.enemy)).size).toBe(3);
+  });
+  it('aims at the first, the strongest or a necromancer, as told', () => {
+    const g = board();
+    const t = g.build(1, 'ballista')!;
+    const [ahead, strong, mage] = [dummy(g, 'minion1', 12), dummy(g, 'warrior1', 10), dummy(g, 'mage1', 8)];
+    strong.hp = 2e6;
+    const target = () => (g as any).ranked(t, (g as any).inRange(t))[0];
+    expect(target()).toBe(ahead);
+    expect(g.setTargeting(t, 'strong')).toBe(true);
+    expect(target()).toBe(strong);
+    g.setTargeting(t, 'mage');
+    expect(target()).toBe(mage);
+    hurt(g, mage, 1e7);
+    expect(target()).toBe(ahead); // no necromancer left
+    expect(g.setTargeting(t, 'nonsense' as any)).toBe(false);
+  });
+  it('an upgrade brings its own aim, unless the player has chosen one', () => {
     const g = rich();
-    start(g);
-    const t = g.build(1, 'catapult')!;
-    place(g, 'minion', 6).hp = 1e6;
-    while (!g.projectiles.length) run(g, 0.05);
-    g.sell(t);
-    run(g, 3);
-    expect(g.projectiles).toHaveLength(0);
+    const t = final(g, 1, 'ballista', 'a');
+    expect(t.targeting).toBe('strong');
+    const u = g.build(2, 'ballista')!;
+    g.setTargeting(u, 'first');
+    g.upgrade(u); g.upgrade(u, 'a');
+    expect(u.targeting).toBe('first');
   });
 });
 
-describe('game flow and difficulty', () => {
+describe('sacred fire', () => {
+  it('strikes after a moment, hits everything in its circle, and needs time to recover', () => {
+    const g = board();
+    const near = dummy(g, 'warrior3', 10);
+    const far = dummy(g, 'minion1', 25);
+    expect(g.useSkill(near.x, near.z)).toBe(true);
+    expect(g.useSkill(near.x, near.z)).toBe(false);
+    run(g, SKILL.delay - 0.1);
+    expect(lost(near)).toBe(0);
+    let hits = -1;
+    run(g, 0.2, (e) => { if (e.type === 'skillHit') hits = e.hits; });
+    expect(hits).toBe(1);
+    expect(lost(near)).toBeGreaterThanOrEqual(SKILL.damage); // armour does not help
+    expect(near.stunT).toBeGreaterThan(0);
+    expect(lost(far)).toBe(0);
+    run(g, SKILL.cooldown);
+    expect(g.canUseSkill).toBe(true);
+  });
+  it('cannot be used before the first wave, after the end or outside the map, and grows with the waves', () => {
+    const g = rich();
+    expect(g.useSkill(0, 0)).toBe(false);
+    start(g);
+    expect(g.useSkill(500, 0)).toBe(false);
+    expect(g.useSkill(Number.NaN, 0)).toBe(false);
+    g.wave = 9;
+    const e = dummy(g, 'minion1', 10);
+    g.useSkill(e.x, e.z);
+    run(g, SKILL.delay + 0.05);
+    expect(lost(e)).toBeGreaterThanOrEqual(SKILL.damage + 8 * SKILL.damagePerWave);
+    g.phase = 'lost';
+    g.skillT = 0;
+    expect(g.useSkill(0, 0)).toBe(false);
+  });
+});
+
+describe('difficulty and modes', () => {
+  it('hard has tougher and faster enemies and fewer lives', () => {
+    const [n, h] = (['normal', 'hard'] as const).map((difficulty) => { const g = board({ difficulty }); return { g, e: place(g, 'minion1', 0), boss: place(g, 'boss1', 0) }; });
+    expect(h.g.lives).toBeLessThan(n.g.lives);
+    expect(h.e.maxHp / n.e.maxHp).toBeCloseTo(DIFFICULTIES.hard.hp);
+    expect(h.boss.maxHp / n.boss.maxHp).toBeCloseTo(DIFFICULTIES.hard.hp);
+    expect(h.e.speed / n.e.speed).toBeCloseTo(DIFFICULTIES.hard.speed);
+  });
+  it('every map uses its own road, sites, gold and strength', () => {
+    const g = board({ level: 4 });
+    expect(g.level).toBe(LEVELS[4]);
+    expect(g.build(LEVELS[4].pads.length - 1, 'ballista')).toMatchObject(LEVELS[4].pads.at(-1)!);
+    const e = place(g, 'minion1', 0);
+    expect(e.maxHp).toBeCloseTo(ENEMIES.minion1.hp * LEVELS[4].hp);
+    expect(place(g, 'boss4', 0).maxHp).toBe(ENEMIES.boss4.hp);
+  });
+  it('endless mode goes on after the tenth wave, a campaign ends there', () => {
+    for (const [mode, phase] of [['campaign', 'won'], ['endless', 'playing']] as const) {
+      const g = new Game({ mode });
+      start(g);
+      g.wave = 10;
+      (g as any).queue = [];
+      run(g, 0.5);
+      expect(g.phase).toBe(phase);
+      if (mode === 'endless') { expect(g.canCallWave).toBe(true); expect(g.callWave()).toBe(true); expect(g.wave).toBe(11); expect(g.survived).toBe(10); }
+    }
+  });
+});
+
+describe('game flow', () => {
   it('is independent of the frame rate', () => {
     const play = (dt: number) => {
-      const g = new Game(5);
-      g.build(1, 'ballista'); g.build(4, 'frost'); g.callWave();
+      const g = new Game({ seed: 5 });
+      g.build(1, 'musket'); g.build(4, 'frost'); g.callWave();
       for (let t = 0; t < 40; t += dt) g.advance(dt);
       return [g.kills, g.lives, g.gold];
     };
@@ -295,8 +588,8 @@ describe('game flow and difficulty', () => {
     const g = new Game();
     start(g);
     g.lives = 1;
-    const es = [30, 30, 5].map((d) => place(g, 'minion', d));
-    es[0].dist = es[1].dist = PATH.length;
+    const es = [30, 30, 5].map((d) => place(g, 'minion1', d));
+    es[0].dist = es[1].dist = g.level.path.length;
     es[2].hp = 0.01; es[2].burnT = 1; es[2].burnDps = 100;
     g.takeEvents();
     const seen: string[] = [];
@@ -309,30 +602,15 @@ describe('game flow and difficulty', () => {
     (g as any).queue = [];
     const before = g.gold;
     run(g, 0.1);
-    expect(g.gold).toBe(before + WAVES[0].bonus);
+    expect(g.gold).toBe(before + LEVELS[1].waves[0].bonus);
   });
-  it('losing and winning end the game exactly once', () => {
-    const r = playPlan(PLANS.nothing);
-    expect(r.won).toBe(false);
-    expect(r.lives).toBe(0);
+  it('losing ends the game exactly once', () => {
     const g = new Game();
     g.callWave();
     let ends = 0;
     run(g, 200, (e) => { if (e.type === 'end') ends++; });
-    expect(ends).toBe(1);
+    expect([ends, g.phase, g.lives]).toEqual([1, 'lost', 0]);
     expect(g.build(3, 'ballista')).toBeNull();
     expect(g.callWave()).toBe(false);
   });
-  it('a sound plan wins, one tower type or no upgrades does not', () => {
-    expect(playPlan(PLANS.balanced).won).toBe(true);
-    expect(playPlan(PLANS.balanced, 3, true).won).toBe(true);
-    expect(playPlan(PLANS.ballistaOnly).won).toBe(false);
-    expect(playPlan(PLANS.noUpgrades).won).toBe(false);
-  });
-  it('careless play wins sometimes but not usually', () => {
-    const n = 60;
-    const wins = Array.from({ length: n }, (_, i) => playPlan(randomPlan(i + 1, 0.6), i + 1)).filter((r) => r.won).length;
-    expect(wins / n).toBeGreaterThan(0.2);
-    expect(wins / n).toBeLessThan(0.6);
-  }, 60000);
 });

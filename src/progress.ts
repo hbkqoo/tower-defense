@@ -1,0 +1,92 @@
+import { DIFFICULTIES, ENEMIES, RULES, SKILL, TOWERS, type Difficulty } from './sim/config';
+import { Game, type SavedGame } from './sim/game';
+import { LEVELS, LEVEL_IDS, type LevelId } from './sim/levels';
+import { store } from './storage';
+
+/** Best results, what they unlock, and the game that was left unfinished. */
+export interface Best { stars: number; lives: number; time: number; kills: number }
+export interface EndlessBest { waves: number; kills: number; time: number }
+type Key = `${LevelId}/${Difficulty}`;
+interface Data { clears: Partial<Record<Key, Best>>; endless: Partial<Record<Key, EndlessBest>> }
+
+const PROGRESS = 'td.progress';
+const SAVE = 'td.save';
+
+/** Changes with every balance number: a game saved under other rules would play out differently. */
+const RULES_ID = (() => {
+  let h = 0;
+  for (const c of JSON.stringify([TOWERS, ENEMIES, RULES, SKILL, DIFFICULTIES, LEVELS])) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  return h;
+})();
+
+const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Whatever is stored may be old or damaged: only complete entries count. */
+function read(): Data {
+  const data: Data = { clears: {}, endless: {} };
+  let raw: any;
+  try { raw = JSON.parse(store.get(PROGRESS) ?? 'null'); } catch { return data; }
+  for (const id of LEVEL_IDS) for (const d of ['normal', 'hard'] as const) {
+    const key: Key = `${id}/${d}`;
+    const c = raw?.clears?.[key];
+    if (c && num(c.stars) && num(c.lives) && num(c.time) && num(c.kills)) data.clears[key] = { stars: c.stars, lives: c.lives, time: c.time, kills: c.kills };
+    const e = raw?.endless?.[key];
+    if (e && num(e.waves) && num(e.kills) && num(e.time)) data.endless[key] = { waves: e.waves, kills: e.kills, time: e.time };
+  }
+  return data;
+}
+
+export function starsOf(g: Game): number {
+  if (g.phase !== 'won') return 0;
+  return g.lives >= g.maxLives * 0.9 ? 3 : g.lives >= g.maxLives * 0.5 ? 2 : 1;
+}
+
+export class Progress {
+  /** Read again every time: another tab may have finished a game meanwhile. */
+  best(level: LevelId, difficulty: Difficulty): Best | null { return read().clears[`${level}/${difficulty}`] ?? null; }
+  endless(level: LevelId, difficulty: Difficulty): EndlessBest | null { return read().endless[`${level}/${difficulty}`] ?? null; }
+  /** Beaten on any difficulty. */
+  cleared(level: LevelId): boolean { return !!(this.best(level, 'normal') ?? this.best(level, 'hard')); }
+  unlocked(level: LevelId): boolean { return level === 1 || this.cleared((level - 1) as LevelId) || this.cleared(level); }
+  /** Endless mode opens on every map that has been beaten. */
+  endlessUnlocked(level: LevelId): boolean { return this.cleared(level); }
+
+  /** Call once when a game has ended. record: better than anything before; stored: false when the browser keeps nothing. */
+  finish(g: Game): { record: boolean; unlocked: LevelId | null; stored: boolean } {
+    const data = read();
+    const key: Key = `${g.level.id}/${g.difficulty}`;
+    let record = false;
+    let unlocked: LevelId | null = null;
+    if (g.mode === 'endless') {
+      const old = data.endless[key];
+      const now = { waves: g.survived, kills: g.kills, time: g.time };
+      record = now.waves > 0 && (!old || now.waves > old.waves || (now.waves === old.waves && now.kills > old.kills));
+      if (record) data.endless[key] = now;
+    } else if (g.phase === 'won') {
+      const next = LEVEL_IDS.find((id) => id === g.level.id + 1) ?? null;
+      if (next && !this.unlocked(next)) unlocked = next;
+      const old = data.clears[key];
+      const now = { stars: starsOf(g), lives: g.lives, time: g.time, kills: g.kills };
+      record = !old || now.stars > old.stars || (now.stars === old.stars && (now.lives > old.lives || (now.lives === old.lives && now.time < old.time)));
+      if (record) data.clears[key] = now;
+    }
+    return { record, unlocked, stored: !record || store.set(PROGRESS, JSON.stringify(data)) };
+  }
+}
+
+/** The game that was left unfinished: kept when the page closes or reloads. */
+export const unfinished = {
+  /** false when the browser keeps nothing */
+  keep(g: Game): boolean {
+    const s = g.save();
+    return !!s && store.set(SAVE, JSON.stringify({ rules: RULES_ID, ...s }));
+  },
+  drop(): void { store.remove(SAVE); },
+  /** For showing what can be continued, without playing it again. */
+  peek(): SavedGame | null {
+    try {
+      const s = JSON.parse(store.get(SAVE) ?? 'null');
+      return s && s.rules === RULES_ID && s.v === 1 && LEVEL_IDS.includes(s.level) && Array.isArray(s.log) && num(s.steps) ? s : null;
+    } catch { return null; }
+  },
+  load(): Game | null { const s = this.peek(); return s && Game.restore(s); },
+};

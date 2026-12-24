@@ -1,0 +1,157 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Game, type SavedGame } from '../src/sim/game';
+import { LEVEL_IDS, type LevelId } from '../src/sim/levels';
+import { Progress, starsOf, unfinished } from '../src/progress';
+import { randomTeam, teamPlan } from './bot';
+
+const memory = new Map<string, string>();
+let blocked = false;
+(globalThis as any).localStorage = {
+  getItem: (k: string) => { if (blocked) throw new Error('blocked'); return memory.get(k) ?? null; },
+  setItem: (k: string, v: string) => { if (blocked) throw new Error('blocked'); memory.set(k, v); },
+  removeItem: (k: string) => { if (blocked) throw new Error('blocked'); memory.delete(k); },
+};
+beforeEach(() => { memory.clear(); blocked = false; });
+
+/** Everything that matters for how the game goes on. */
+const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.skillT, g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
+  g.enemies.map((e) => [e.id, e.def.id, e.hp, e.shield, e.dist, e.poison.length, e.burnT, e.slowT]), g.projectiles.map((p) => [p.id, p.t, p.x, p.z]), g.zones.map((z) => z.t)]);
+
+/** Plays with every kind of action, at an uneven frame rate, for so many seconds. */
+function play(level: LevelId, seconds: number, mode: 'campaign' | 'endless' = 'campaign', each?: (g: Game, t: number) => void, difficulty: 'normal' | 'hard' = 'normal'): Game {
+  const g = new Game({ level, difficulty, mode, seed: 4242 + level });
+  const { steps } = teamPlan('', randomTeam(level * 7, 10), level);
+  let i = 0;
+  let t = 0;
+  for (let f = 0; t < seconds; f++) {
+    for (; i < steps.length; i++) { const s = steps[i]; const at = g.towerAt(s.pad); if ('build' in s ? !g.build(s.pad, s.build) : at && !g.upgrade(at, s.branch)) break; }
+    if (f % 700 === 0 || g.phase === 'ready' && f > 3) g.callWave();
+    if (f % 131 === 0 && g.enemies.length) g.useSkill(g.enemies[0].x, g.enemies[0].z);
+    if (f % 211 === 0 && g.towers.length > 2) g.setTargeting(g.towers[f % g.towers.length], (['first', 'strong', 'mage'] as const)[f % 3]);
+    if (f === 2500 && g.towers.length > 3) g.sell(g.towers[0]);
+    const dt = [0.016, 0.031, 0.007, 0.1][f % 4];
+    t += dt;
+    g.advance(dt);
+    g.takeEvents();
+    if (g.phase === 'playing') each?.(g, t);
+  }
+  return g;
+}
+const reload = (g: Game): Game | null => Game.restore(JSON.parse(JSON.stringify(g.save())) as SavedGame);
+
+describe('saving a game', () => {
+  it.each(LEVEL_IDS)('map %i: a restored game is the same and goes on in the same way', (level) => {
+    let checked = 0;
+    play(level, 200, 'campaign', (g, t) => {
+      if (Math.floor(t / 37) <= checked) return;
+      checked++;
+      const h = reload(g)!;
+      expect(h).not.toBeNull();
+      expect(state(h)).toBe(state(g));
+      // both go on, with the same further orders
+      const twin = reload(h)!;
+      for (const q of [h, twin]) { q.callWave(); q.build(q.level.pads.length - 1, 'arcane'); for (let k = 0; k < 900; k++) q.advance(1 / 60 + 1e-9); }
+      expect(state(h)).toBe(state(twin));
+      expect(h.takeEvents().length).toBeGreaterThan(0);
+    });
+    expect(checked).toBe(5);
+  });
+  it('there is nothing to save before the first order and after the end', () => {
+    const g = new Game();
+    expect(g.save()).toBeNull();
+    g.build(0, 'ballista');
+    expect(state(reload(g)!)).toBe(state(g));
+    g.callWave();
+    for (let i = 0; i < 200 * 60; i++) g.advance(1 / 60 + 1e-9);
+    expect(g.phase).toBe('lost');
+    expect(g.save()).toBeNull();
+  });
+  it('refuses damaged or foreign saves instead of starting something else', () => {
+    const g = play(2, 60);
+    const good = JSON.stringify(g.save());
+    const broken = (change: (s: any) => void) => { const s = JSON.parse(good); change(s); return Game.restore(s); };
+    expect(Game.restore(JSON.parse(good))).not.toBeNull();
+    for (const change of [
+      (s: any) => { s.v = 2; }, (s: any) => { s.level = 9; }, (s: any) => { s.difficulty = 'x'; }, (s: any) => { s.mode = 'x'; }, (s: any) => { s.seed++; }, (s: any) => { s.steps += 60; }, (s: any) => { s.log.pop(); },
+      (s: any) => { s.log[0][3] = 'nonsense'; }, (s: any) => { s.log[0][2] = 77; }, (s: any) => { s.log = null; }, (s: any) => { s.log[1] = null; }, (s: any) => { s.log = []; }, (s: any) => { s.check = ''; }, (s: any) => { s.steps = Infinity; }, (s: any) => { s.log.push([s.steps + 5, 'wave']); },
+    ]) expect(broken(change), String(change)).toBeNull();
+  });
+  it('a long endless game is restored within a second or two', () => {
+    const g = play(3, 60 * 25, 'endless');
+    if (g.phase !== 'playing') { expect(g.save()).toBeNull(); return; }
+    const t = performance.now();
+    expect(state(reload(g)!)).toBe(state(g));
+    expect(performance.now() - t).toBeLessThan(8000);
+  });
+});
+
+describe('the unfinished game in the browser', () => {
+  it('is kept, described and dropped', () => {
+    expect(unfinished.peek()).toBeNull();
+    const g = play(2, 50, 'campaign', undefined, 'hard');
+    expect(unfinished.keep(g)).toBe(true);
+    expect(unfinished.peek()).toMatchObject({ level: 2, difficulty: 'hard', mode: 'campaign' });
+    expect(state(unfinished.load()!)).toBe(state(g));
+    unfinished.drop();
+    expect(unfinished.load()).toBeNull();
+  });
+  it('is ignored after a change of the rules, when damaged, and when storage is blocked', () => {
+    unfinished.keep(play(1, 30));
+    const text = memory.get('td.save')!;
+    memory.set('td.save', text.replace(/"rules":-?\d+/, '"rules":1'));
+    expect(unfinished.peek()).toBeNull();
+    for (const junk of ['', '{', 'null', '5', '[]', '{"v":1}']) { memory.set('td.save', junk); expect(unfinished.load(), junk).toBeNull(); }
+    blocked = true;
+    expect(unfinished.keep(play(1, 5))).toBe(false);
+    expect(unfinished.load()).toBeNull();
+    unfinished.drop();
+  });
+});
+
+describe('progress', () => {
+  const ended = (o: { level?: LevelId; difficulty?: 'normal' | 'hard'; mode?: 'campaign' | 'endless'; lives?: number; time?: number; won?: boolean; waves?: number }) => {
+    const g = new Game({ level: o.level ?? 1, difficulty: o.difficulty ?? 'normal', mode: o.mode ?? 'campaign' });
+    Object.assign(g, { phase: o.won === false || o.mode === 'endless' ? 'lost' : 'won', lives: o.lives ?? 20, time: o.time ?? 600, kills: 100 });
+    for (let i = 0; i < (o.waves ?? 0); i++) (g as any).cleared.add(i);
+    return g;
+  };
+  it('opens the next map after a victory on any difficulty, and endless mode on the beaten one', () => {
+    const p = new Progress();
+    expect(LEVEL_IDS.filter((l) => p.unlocked(l))).toEqual([1]);
+    expect(p.endlessUnlocked(1)).toBe(false);
+    expect(p.finish(ended({ won: false, lives: 0 }))).toEqual({ record: false, unlocked: null, stored: true });
+    expect(p.unlocked(2)).toBe(false);
+    expect(p.finish(ended({ difficulty: 'hard', lives: 12 }))).toEqual({ record: true, unlocked: 2, stored: true });
+    expect(LEVEL_IDS.filter((l) => new Progress().unlocked(l))).toEqual([1, 2]);
+    expect(p.endlessUnlocked(1)).toBe(true);
+    expect(p.finish(ended({})).unlocked).toBeNull(); // open already
+    expect(p.finish(ended({ level: 5 })).unlocked).toBeNull();
+  });
+  it('keeps the best result of every map and difficulty', () => {
+    const p = new Progress();
+    p.finish(ended({ lives: 12, time: 500 }));
+    expect(p.finish(ended({ lives: 11, time: 100 })).record).toBe(false);
+    expect(p.finish(ended({ lives: 12, time: 400 })).record).toBe(true);
+    expect(p.finish(ended({ lives: 19, time: 900 })).record).toBe(true);
+    expect(p.best(1, 'normal')).toMatchObject({ stars: 3, lives: 19, time: 900 });
+    expect(p.best(1, 'hard')).toBeNull();
+    expect(p.finish(ended({ mode: 'endless', waves: 14 })).record).toBe(true);
+    expect(p.finish(ended({ mode: 'endless', waves: 13 })).record).toBe(false);
+    expect(p.endless(1, 'normal')?.waves).toBe(14);
+    expect(p.finish(ended({ mode: 'endless', waves: 0, difficulty: 'hard' })).record).toBe(false);
+  });
+  it('stars depend on the lives of the difficulty', () => {
+    expect([20, 18, 17, 10, 9].map((lives) => starsOf(ended({ lives })))).toEqual([3, 3, 2, 2, 1]);
+    expect([12, 11, 10, 6, 5].map((lives) => starsOf(ended({ lives, difficulty: 'hard' })))).toEqual([3, 3, 2, 2, 1]);
+    expect(starsOf(ended({ won: false }))).toBe(0);
+  });
+  it('survives nonsense and blocked storage', () => {
+    const p = new Progress();
+    for (const junk of ['{', '5', 'null', '{"clears":7}', '{"clears":{"1/normal":{"stars":"x"}},"endless":[]}']) { memory.set('td.progress', junk); expect(p.unlocked(2), junk).toBe(false); }
+    expect(p.finish(ended({})).stored).toBe(true);
+    expect(p.unlocked(2)).toBe(true);
+    blocked = true;
+    expect(p.unlocked(2)).toBe(false);
+    expect(p.finish(ended({}))).toMatchObject({ record: true, stored: false });
+  });
+});

@@ -1,11 +1,27 @@
-/** All balance numbers live here. Distances in world units, times in seconds. */
+/** All balance numbers live here (waves and maps: levels.ts). Distances in world units, times in seconds. */
 export type DamageType = 'physical' | 'magic';
-export type TowerKind = 'ballista' | 'catapult' | 'frost' | 'storm';
+export type TowerKind = 'ballista' | 'catapult' | 'frost' | 'storm' | 'musket' | 'cannon' | 'axe' | 'poison' | 'arcane' | 'holy';
 export type Branch = 'a' | 'b';
-export type EnemyKind = 'minion' | 'rogue' | 'warrior' | 'mage' | 'wraith' | 'boss';
+/**
+ * shot: flies at one enemy; lob: arcs to a place; line: cuts through everything on its way; chain, smite: lightning;
+ * aura: everything around the tower; beam: holds on to its target.
+ */
+export type Attack = 'shot' | 'lob' | 'line' | 'chain' | 'smite' | 'aura' | 'beam';
+export type ShotKind = 'bolt' | 'heavybolt' | 'rock' | 'meteor' | 'ice' | 'bullet' | 'marksman' | 'ball' | 'siegeball' | 'axe' | 'flask' | 'orb';
+/** Whom a tower prefers: the one closest to the fire, the one with the most health left, or necromancers. */
+export type Targeting = 'first' | 'strong' | 'mage';
+export const TARGETINGS: readonly Targeting[] = ['first', 'strong', 'mage'];
 
 export interface TowerStats {
-  name: string; desc: string; cost: number; range: number; cooldown: number; damage: number; type: DamageType;
+  name: string; desc: string; cost: number; range: number; cooldown: number; type: DamageType; attack: Attack;
+  /** per hit; for beams per second at the start */
+  damage: number;
+  /** what flies, and how fast (lobs take their own time) */
+  shot?: ShotKind; speed?: number;
+  /** chance that a shot hits; left out = always */
+  accuracy?: number;
+  /** shots per attack, each at an enemy of its own as long as there are enough */
+  volley?: number;
   minRange?: number; splash?: number;
   /** fraction of armour ignored */
   pierce?: number;
@@ -13,12 +29,26 @@ export interface TowerStats {
   /** burning ground left behind: seconds */
   zoneTime?: number;
   stun?: number; slow?: number; slowTime?: number;
+  /** thrown back along the road: distance */
+  knockback?: number;
   /** every n-th hit freezes for freezeTime */
   freezeEvery?: number; freezeTime?: number;
-  /** damages and slows everything in range instead of shooting */
-  aura?: boolean;
   chain?: number; chainFalloff?: number;
-  targeting?: 'first' | 'strongest';
+  /** half the width of what a line attack cuts through */
+  width?: number;
+  /** a line attack comes back and hits again */
+  returns?: boolean;
+  /** extra attack speed after a while of continuous fighting: 1.5 = +150% */
+  frenzy?: number;
+  /** every hit adds a dose of poison, up to poisonStacks at a time */
+  poisonDps?: number; poisonTime?: number; poisonStacks?: number;
+  /** poison passes on this far when its victim falls */
+  plague?: number;
+  /** armour taken away while poisoned; shields melt twice as fast */
+  acid?: number;
+  /** a beam grows to rampMax times its damage within rampTime on the same target */
+  rampTime?: number; rampMax?: number; beams?: number;
+  targeting?: Targeting;
 }
 export interface TowerDef { kind: TowerKind; name: string; summary: string; levels: [TowerStats, TowerStats]; branches: Record<Branch, TowerStats> }
 
@@ -26,86 +56,215 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
   ballista: {
     kind: 'ballista', name: '弩箭塔', summary: '單體物理攻擊，射速快',
     levels: [
-      { name: '弩箭塔', desc: '對單一敵人快速射擊。', cost: 100, range: 8.5, cooldown: 0.8, damage: 20, type: 'physical' },
-      { name: '重型弩塔', desc: '傷害與射程提升。', cost: 90, range: 9.2, cooldown: 0.75, damage: 34, type: 'physical' },
+      { name: '弩箭塔', desc: '對單一敵人快速射擊。', cost: 100, range: 8.5, cooldown: 0.8, damage: 20, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+      { name: '重型弩塔', desc: '傷害與射程提升。', cost: 90, range: 9.2, cooldown: 0.75, damage: 34, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
     ],
     branches: {
-      a: { name: '破甲巨弩', desc: '射速慢、傷害極高，無視 80% 護甲。', cost: 180, range: 11, cooldown: 1.9, damage: 190, type: 'physical', pierce: 0.8, targeting: 'strongest' },
-      b: { name: '連珠弩機', desc: '極高射速，適合清理成群的敵人。', cost: 170, range: 9, cooldown: 0.24, damage: 25, type: 'physical' },
+      a: { name: '破甲巨弩', desc: '射速慢、傷害極高，無視 80% 護甲。', cost: 180, range: 11, cooldown: 1.9, damage: 205, type: 'physical', attack: 'shot', shot: 'heavybolt', speed: 32, pierce: 0.8, targeting: 'strong' },
+      b: { name: '連珠弩機', desc: '極高射速，適合清理成群的敵人。', cost: 170, range: 9, cooldown: 0.24, damage: 36, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+    },
+  },
+  musket: {
+    kind: 'musket', name: '火槍塔', summary: '射程最遠，有時會射偏',
+    levels: [
+      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，命中率 75%。', cost: 130, range: 13.5, cooldown: 1.6, damage: 52, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75 },
+      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 1.5, damage: 84, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75 },
+    ],
+    branches: {
+      a: { name: '神射手', desc: '命中率 95%，射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 2.4, damage: 300, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, accuracy: 0.95, pierce: 0.7, targeting: 'strong' },
+      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 1.7, damage: 100, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75, volley: 3 },
+    },
+  },
+  cannon: {
+    kind: 'cannon', name: '火砲塔', summary: '直射爆炸，轟退敵人',
+    levels: [
+      { name: '火砲塔', desc: '砲彈爆炸，把敵人往回推。', cost: 150, range: 9, cooldown: 2.2, damage: 46, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
+      { name: '重型火砲塔', desc: '傷害與擊退提升。', cost: 140, range: 9.6, cooldown: 2.1, damage: 78, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.7, knockback: 1.1 },
+    ],
+    branches: {
+      a: { name: '攻城巨砲', desc: '一砲轟開大片敵人，擊退很遠，無視 40% 護甲。', cost: 220, range: 10.4, cooldown: 3.2, damage: 195, type: 'physical', attack: 'shot', shot: 'siegeball', speed: 30, splash: 2.4, knockback: 2.4, pierce: 0.4 },
+      b: { name: '連環砲', desc: '三根砲管輪流開火，不斷推擠敵人。', cost: 210, range: 9.6, cooldown: 0.75, damage: 72, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
+    },
+  },
+  axe: {
+    kind: 'axe', name: '飛斧塔', summary: '貫穿整排敵人',
+    levels: [
+      { name: '飛斧塔', desc: '擲出飛斧，貫穿路徑上的所有敵人。', cost: 120, range: 7.5, cooldown: 1.45, damage: 30, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.85 },
+      { name: '重斧塔', desc: '傷害與射程提升。', cost: 110, range: 8, cooldown: 1.35, damage: 51, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.9 },
+    ],
+    branches: {
+      a: { name: '迴旋斧', desc: '巨斧飛出後會轉回來，去程與回程各打一次。', cost: 200, range: 8.8, cooldown: 1.6, damage: 70, type: 'physical', attack: 'line', shot: 'axe', speed: 14, width: 1.15, returns: true, pierce: 0.25 },
+      b: { name: '狂戰士', desc: '連續戰鬥時越丟越快，攻速最多提高到 2.5 倍。', cost: 190, range: 8, cooldown: 1.2, damage: 68, type: 'physical', attack: 'line', shot: 'axe', speed: 17, width: 0.9, frenzy: 1.5 },
     },
   },
   catapult: {
     kind: 'catapult', name: '投石塔', summary: '範圍爆炸，點燃敵人',
     levels: [
-      { name: '投石塔', desc: '拋出火石，範圍傷害並燃燒 3 秒。無法攻擊過近的敵人。', cost: 140, range: 10.5, minRange: 2.5, cooldown: 2.5, damage: 30, type: 'physical', splash: 2.3, burnDps: 6, burnTime: 3 },
-      { name: '熔岩投石塔', desc: '爆炸範圍與燃燒傷害提升。', cost: 130, range: 11.2, minRange: 2.5, cooldown: 2.4, damage: 52, type: 'physical', splash: 2.6, burnDps: 11, burnTime: 3 },
+      { name: '投石塔', desc: '拋出火石，範圍傷害並燃燒 3 秒。無法攻擊過近的敵人。', cost: 140, range: 10.5, minRange: 2.5, cooldown: 2.5, damage: 30, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.3, burnDps: 6, burnTime: 3 },
+      { name: '熔岩投石塔', desc: '爆炸範圍與燃燒傷害提升。', cost: 130, range: 11.2, minRange: 2.5, cooldown: 2.4, damage: 52, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.6, burnDps: 11, burnTime: 3 },
     ],
     branches: {
-      a: { name: '煉獄火塔', desc: '落點留下燃燒地面 4 秒，持續灼傷經過的敵人。', cost: 210, range: 11.5, minRange: 2.5, cooldown: 2.5, damage: 60, type: 'physical', splash: 2.8, burnDps: 24, burnTime: 3, zoneTime: 4 },
-      b: { name: '隕石重砲', desc: '巨大爆炸，擊暈敵人 0.9 秒。', cost: 220, range: 12, minRange: 3, cooldown: 3.1, damage: 135, type: 'physical', splash: 3.3, burnDps: 11, burnTime: 3, stun: 0.9 },
+      a: { name: '煉獄火塔', desc: '落點留下燃燒地面 4 秒，持續灼傷經過的敵人。', cost: 210, range: 11.5, minRange: 2.5, cooldown: 2.5, damage: 60, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.8, burnDps: 20, burnTime: 3, zoneTime: 4 },
+      b: { name: '隕石重砲', desc: '巨大爆炸，擊暈敵人 0.9 秒。', cost: 220, range: 12, minRange: 3, cooldown: 3.1, damage: 135, type: 'physical', attack: 'lob', shot: 'meteor', splash: 3.3, burnDps: 11, burnTime: 3, stun: 0.9 },
     },
   },
   frost: {
     kind: 'frost', name: '冰霜塔', summary: '魔法傷害，減速敵人',
     levels: [
-      { name: '冰霜塔', desc: '冰彈使敵人減速 35%。', cost: 110, range: 8, cooldown: 1, damage: 12, type: 'magic', splash: 1.2, slow: 0.35, slowTime: 2 },
-      { name: '寒冰塔', desc: '減速 45%，傷害提升。', cost: 100, range: 8.6, cooldown: 0.95, damage: 22, type: 'magic', splash: 1.4, slow: 0.45, slowTime: 2.2 },
+      { name: '冰霜塔', desc: '冰彈使敵人減速 35%。', cost: 110, range: 8, cooldown: 1, damage: 12, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.2, slow: 0.35, slowTime: 2 },
+      { name: '寒冰塔', desc: '減速 45%，傷害提升。', cost: 100, range: 8.6, cooldown: 0.95, damage: 22, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.4, slow: 0.45, slowTime: 2.2 },
     ],
     branches: {
-      a: { name: '暴風雪', desc: '範圍內所有敵人持續受傷並減速 55%。', cost: 190, range: 7.2, cooldown: 0.5, damage: 11, type: 'magic', slow: 0.55, slowTime: 0.8, aura: true },
-      b: { name: '永凍水晶', desc: '每第 4 發將目標周圍完全冰凍 1.6 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 34, type: 'magic', splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 4, freezeTime: 1.6 },
+      a: { name: '暴風雪', desc: '範圍內所有敵人持續受傷並減速 50%。', cost: 190, range: 7.2, cooldown: 0.5, damage: 8, type: 'magic', attack: 'aura', slow: 0.5, slowTime: 0.8 },
+      b: { name: '永凍水晶', desc: '每第 5 發將目標周圍完全冰凍 1.2 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 30, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 5, freezeTime: 1.2 },
+    },
+  },
+  poison: {
+    kind: 'poison', name: '毒霧塔', summary: '毒可疊加，無視護甲',
+    levels: [
+      { name: '毒霧塔', desc: '毒瓶使敵人中毒，最多疊 4 層。中毒倒下的敵人無法復活。', cost: 120, range: 8.5, cooldown: 1.7, damage: 8, type: 'magic', attack: 'lob', shot: 'flask', splash: 1.9, poisonDps: 6, poisonTime: 6, poisonStacks: 4 },
+      { name: '劇毒塔', desc: '毒性更強，最多疊 5 層。', cost: 110, range: 9, cooldown: 1.6, damage: 10, type: 'magic', attack: 'lob', shot: 'flask', splash: 2, poisonDps: 9.5, poisonTime: 6, poisonStacks: 5 },
+    ],
+    branches: {
+      a: { name: '瘟疫塔', desc: '中毒的敵人倒下時，把毒傳給附近的同伴。', cost: 200, range: 9.4, cooldown: 1.5, damage: 14, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 16, poisonTime: 7, poisonStacks: 5, plague: 3.2 },
+      b: { name: '強酸塔', desc: '中毒期間護甲降低 40%，盾牌受到兩倍傷害。', cost: 200, range: 9.4, cooldown: 1.5, damage: 20, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 17, poisonTime: 6, poisonStacks: 5, acid: 0.4 },
     },
   },
   storm: {
     kind: 'storm', name: '雷電塔', summary: '閃電連鎖，無視護甲',
     levels: [
-      { name: '雷電塔', desc: '閃電連鎖 3 個敵人。', cost: 160, range: 8, cooldown: 1.5, damage: 34, type: 'magic', chain: 3, chainFalloff: 0.75 },
-      { name: '風暴塔', desc: '閃電連鎖 4 個敵人，傷害提升。', cost: 150, range: 8.6, cooldown: 1.4, damage: 56, type: 'magic', chain: 4, chainFalloff: 0.78 },
+      { name: '雷電塔', desc: '閃電連鎖 3 個敵人。', cost: 160, range: 8, cooldown: 1.5, damage: 31, type: 'magic', attack: 'chain', chain: 3, chainFalloff: 0.75 },
+      { name: '風暴塔', desc: '閃電連鎖 4 個敵人，傷害提升。', cost: 150, range: 8.6, cooldown: 1.4, damage: 50, type: 'magic', attack: 'chain', chain: 4, chainFalloff: 0.78 },
     ],
     branches: {
-      a: { name: '雷暴之眼', desc: '閃電連鎖 8 個敵人，每跳只減弱 10%。', cost: 230, range: 9, cooldown: 1.35, damage: 70, type: 'magic', chain: 8, chainFalloff: 0.9 },
-      b: { name: '天罰', desc: '召喚落雷轟擊血量最高的敵人。', cost: 240, range: 11, cooldown: 2.6, damage: 330, type: 'magic', splash: 1.5, targeting: 'strongest' },
+      a: { name: '雷暴之眼', desc: '閃電連鎖 7 個敵人，每跳只減弱 12%。', cost: 230, range: 9, cooldown: 1.35, damage: 64, type: 'magic', attack: 'chain', chain: 7, chainFalloff: 0.88 },
+      b: { name: '天罰', desc: '召喚落雷轟擊血量最高的敵人。', cost: 240, range: 11, cooldown: 2.6, damage: 300, type: 'magic', attack: 'smite', splash: 1.5, targeting: 'strong' },
+    },
+  },
+  arcane: {
+    kind: 'arcane', name: '奧術塔', summary: '同時追蹤多個目標',
+    levels: [
+      { name: '奧術塔', desc: '射出 3 顆追蹤飛彈，各找一個目標。', cost: 140, range: 8.2, cooldown: 1.5, damage: 15, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3 },
+      { name: '祕法塔', desc: '傷害與射程提升。', cost: 130, range: 8.8, cooldown: 1.4, damage: 25, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3 },
+    ],
+    branches: {
+      a: { name: '飛彈風暴', desc: '一次射出 6 顆追蹤飛彈。', cost: 220, range: 9.2, cooldown: 1.4, damage: 32, type: 'magic', attack: 'shot', shot: 'orb', speed: 13, volley: 6 },
+      b: { name: '奧術爆破', desc: '3 顆飛彈命中時各自爆炸，波及周圍敵人。', cost: 220, range: 9.2, cooldown: 1.6, damage: 48, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3, splash: 1.7 },
+    },
+  },
+  holy: {
+    kind: 'holy', name: '聖光塔', summary: '光束越照越痛',
+    levels: [
+      { name: '聖光塔', desc: '光束鎖定一個敵人，4 秒內傷害升到 3 倍。', cost: 150, range: 7.8, cooldown: 0.2, damage: 17, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 3 },
+      { name: '聖焰塔', desc: '傷害與射程提升。', cost: 140, range: 8.3, cooldown: 0.2, damage: 30, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 3 },
+    ],
+    branches: {
+      a: { name: '審判', desc: '單一光束，5 秒內傷害升到 5 倍，專剋魔王。', cost: 230, range: 9, cooldown: 0.2, damage: 60, type: 'magic', attack: 'beam', rampTime: 5, rampMax: 5, targeting: 'strong' },
+      b: { name: '聖輝', desc: '光束分成 3 道，同時照射 3 個敵人。', cost: 230, range: 8.6, cooldown: 0.2, damage: 32, type: 'magic', attack: 'beam', rampTime: 3, rampMax: 2.5, beams: 3 },
     },
   },
 };
 export const TOWER_KINDS = Object.keys(TOWERS) as TowerKind[];
 
+// ---- enemies ---------------------------------------------------------------
+export type EnemyKind = 'minion' | 'rogue' | 'warrior' | 'mage' | 'wraith' | 'boss';
+export type Tier = 1 | 2 | 3;
+export type BossId = 'boss1' | 'boss2' | 'boss3' | 'boss4' | 'boss5';
+/** Every id has a look of its own (render/recipes). */
+export type EnemyId = `${Exclude<EnemyKind, 'boss'>}${Tier}` | BossId;
+
 export interface EnemyDef {
-  kind: EnemyKind; name: string; desc: string; hp: number; speed: number; reward: number; leak: number; radius: number;
+  id: EnemyId; kind: EnemyKind; tier: Tier; name: string; desc: string; hp: number; speed: number; reward: number; leak: number; radius: number;
   armor: number; resist: number; shield?: number;
   /** 0 = immune to slows, 1 = full effect */
   slowEffect: number;
+  /** 0 = cannot be thrown back, 1 = full distance */
+  push: number;
+  raise?: { interval: number; range: number; hp: number; count: number };
+  boss?: { phases: readonly number[]; summon: readonly EnemyId[]; roarRange: number; disableTime: number; castTime: number };
 }
-export const ENEMIES: Record<EnemyKind, EnemyDef> = {
-  minion: { kind: 'minion', name: '骷髏兵', desc: '普通的亡者。', hp: 62, speed: 2.1, reward: 7, leak: 1, radius: 0.6, armor: 0, resist: 0, slowEffect: 1 },
-  rogue: { kind: 'rogue', name: '骷髏盜賊', desc: '跑得很快，血量低。', hp: 52, speed: 3.7, reward: 8, leak: 1, radius: 0.6, armor: 0, resist: 0, slowEffect: 1 },
-  warrior: { kind: 'warrior', name: '骷髏戰士', desc: '護甲抵擋一半物理傷害，盾牌要先打破。', hp: 210, speed: 1.6, reward: 16, leak: 2, radius: 0.75, armor: 0.5, resist: 0, shield: 90, slowEffect: 1 },
-  mage: { kind: 'mage', name: '死靈法師', desc: '復活附近倒下的同伴，優先擊殺。', hp: 170, speed: 1.75, reward: 20, leak: 2, radius: 0.65, armor: 0, resist: 0.4, slowEffect: 1 },
-  wraith: { kind: 'wraith', name: '幽靈', desc: '抵擋 70% 物理傷害，不受減速影響，冰凍與擊暈也較短。', hp: 125, speed: 2.5, reward: 14, leak: 1, radius: 0.6, armor: 0.7, resist: 0, slowEffect: 0 },
-  boss: { kind: 'boss', name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。減速、冰凍與擊暈的效果較弱。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4 },
+
+type Line = Omit<EnemyDef, 'id' | 'kind' | 'tier'>;
+const line = (kind: Exclude<EnemyKind, 'boss'>, common: Pick<EnemyDef, 'slowEffect' | 'push' | 'resist'>, tiers: [Partial<Line>, Partial<Line>, Partial<Line>]): EnemyDef[] =>
+  tiers.map((t, i) => ({ ...common, armor: 0, ...t, id: `${kind}${(i + 1) as Tier}`, kind, tier: (i + 1) as Tier }) as EnemyDef);
+
+const ALL: EnemyDef[] = [
+  ...line('minion', { slowEffect: 1, push: 1, resist: 0 }, [
+    { name: '骷髏兵', desc: '普通的亡者。', hp: 62, speed: 2.1, reward: 7, leak: 1, radius: 0.6 },
+    { name: '骷髏衛兵', desc: '戴上鐵盔，比較耐打。', hp: 112, speed: 2.1, reward: 10, leak: 1, radius: 0.68, armor: 0.1, resist: 0.1 },
+    { name: '骷髏禁軍', desc: '披著護符甲的精銳，物理與魔法都能抵擋一些。', hp: 200, speed: 2.2, reward: 15, leak: 2, radius: 0.76, armor: 0.2, resist: 0.25 },
+  ]),
+  ...line('rogue', { slowEffect: 1, push: 1, resist: 0 }, [
+    { name: '骷髏盜賊', desc: '跑得很快，血量低。', hp: 52, speed: 3.7, reward: 8, leak: 1, radius: 0.6 },
+    { name: '骷髏刺客', desc: '速度更快，要早點攔住。', hp: 88, speed: 4, reward: 11, leak: 1, radius: 0.62, resist: 0.15 },
+    { name: '影刃宗師', desc: '快得像影子，也不太怕魔法。漏掉會扣 2 點生命。', hp: 150, speed: 4.3, reward: 16, leak: 2, radius: 0.66, resist: 0.3 },
+  ]),
+  ...line('warrior', { slowEffect: 1, push: 0.6, resist: 0 }, [
+    { name: '骷髏戰士', desc: '護甲抵擋一半物理傷害，盾牌要先打破。', hp: 210, speed: 1.6, reward: 16, leak: 2, radius: 0.75, armor: 0.5, shield: 90 },
+    { name: '重甲戰士', desc: '盾牌更厚，物理傷害很難打動。', hp: 335, speed: 1.55, reward: 22, leak: 2, radius: 0.84, armor: 0.55, shield: 160 },
+    { name: '骷髏戰將', desc: '全身重甲，請用魔法、毒或破甲對付。', hp: 530, speed: 1.55, reward: 32, leak: 3, radius: 0.94, armor: 0.6, shield: 260 },
+  ]),
+  ...line('mage', { slowEffect: 1, push: 1, resist: 0.4 }, [
+    { name: '死靈法師', desc: '復活附近倒下的同伴，優先擊殺。', hp: 170, speed: 1.75, reward: 20, leak: 2, radius: 0.65, raise: { interval: 6, range: 6.5, hp: 0.55, count: 2 } },
+    { name: '死靈祭司', desc: '復活得更勤，復活的同伴也更健康。', hp: 265, speed: 1.75, reward: 28, leak: 2, radius: 0.7, raise: { interval: 5, range: 7, hp: 0.65, count: 2 } },
+    { name: '死靈大主教', desc: '一次復活 3 個同伴，一定要先解決。', hp: 410, speed: 1.8, reward: 40, leak: 3, radius: 0.78, raise: { interval: 4.5, range: 7.5, hp: 0.75, count: 3 } },
+  ]),
+  ...line('wraith', { slowEffect: 0, push: 0.5, resist: 0 }, [
+    { name: '幽靈', desc: '抵擋 70% 物理傷害，不受減速影響，冰凍與擊暈也較短。', hp: 125, speed: 2.5, reward: 14, leak: 1, radius: 0.6, armor: 0.7 },
+    { name: '怨靈', desc: '更快、更難用物理傷害擊倒。', hp: 200, speed: 2.6, reward: 19, leak: 1, radius: 0.66, armor: 0.75 },
+    { name: '噬魂厲鬼', desc: '抵擋 80% 物理傷害，連魔法也能抵擋一些。漏掉會扣 2 點生命。', hp: 300, speed: 2.75, reward: 28, leak: 2, radius: 0.74, armor: 0.8, resist: 0.2 },
+  ]),
+  {
+    id: 'boss1', kind: 'boss', tier: 3, name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。減速、冰凍與擊暈的效果較弱。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, slowEffect: 0.4, push: 0.15,
+    boss: { phases: [0.7, 0.4], summon: ['minion1', 'minion1', 'minion1', 'minion1', 'minion1', 'minion1'], roarRange: 11, disableTime: 5, castTime: 2.2 },
+  },
+  {
+    id: 'boss2', kind: 'boss', tier: 3, name: '沼澤巫王 薩爾戈', desc: '魔法抗性很高，會三度召喚幽靈。用物理傷害對付牠。', hp: 8600, speed: 1, reward: 300, leak: 20, radius: 1.4, armor: 0.1, resist: 0.45, slowEffect: 0.4, push: 0.2,
+    boss: { phases: [0.75, 0.5, 0.25], summon: ['wraith1', 'wraith1', 'wraith1', 'wraith1'], roarRange: 9, disableTime: 4, castTime: 2 },
+  },
+  {
+    id: 'boss3', kind: 'boss', tier: 3, name: '南瓜領主 傑克', desc: '走得比其他魔王快，會召喚一群刺客往前衝。', hp: 9000, speed: 1.3, reward: 300, leak: 20, radius: 1.4, armor: 0.25, resist: 0.25, slowEffect: 0.5, push: 0.2,
+    boss: { phases: [0.7, 0.4], summon: ['rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2'], roarRange: 10, disableTime: 4, castTime: 1.8 },
+  },
+  {
+    id: 'boss4', kind: 'boss', tier: 3, name: '血斧蠻王 古倫', desc: '護甲極厚，戰吼範圍大，會帶出重甲戰士。用魔法傷害對付牠。', hp: 6200, speed: 0.75, reward: 300, leak: 20, radius: 1.6, armor: 0.6, resist: 0.1, slowEffect: 0.4, push: 0.1,
+    boss: { phases: [0.7, 0.4], summon: ['warrior1', 'warrior1', 'warrior1', 'warrior1'], roarRange: 12.5, disableTime: 6, castTime: 2.2 },
+  },
+  {
+    id: 'boss5', kind: 'boss', tier: 3, name: '亡者之王 維洛斯', desc: '統御所有亡者。會三度召喚禁軍與死靈祭司，並癱瘓大片的塔。', hp: 10600, speed: 0.9, reward: 300, leak: 20, radius: 1.7, armor: 0.42, resist: 0.42, slowEffect: 0.35, push: 0.1,
+    boss: { phases: [0.8, 0.55, 0.3], summon: ['minion3', 'minion3', 'mage2', 'minion3', 'minion3'], roarRange: 13, disableTime: 6, castTime: 2.4 },
+  },
+];
+export const ENEMIES = Object.fromEntries(ALL.map((d) => [d.id, d])) as Record<EnemyId, EnemyDef>;
+export const ENEMY_IDS = ALL.map((d) => d.id);
+
+/** How long a fallen enemy can be raised, and how long raising takes. */
+export const MAGE = { corpseTime: 6, castTime: 1.1 };
+
+// ---- game rules ------------------------------------------------------------
+export type Difficulty = 'normal' | 'hard';
+export const DIFFICULTIES: Record<Difficulty, { name: string; desc: string; hp: number; speed: number; gold: number; lives: number }> = {
+  normal: { name: '普通', desc: '標準的敵人強度，20 點生命。', hp: 1, speed: 1, gold: 1, lives: 20 },
+  hard: { name: '困難', desc: '敵人更耐打也更快，只有 12 點生命。', hp: 1.1, speed: 1.05, gold: 1, lives: 12 },
+};
+/** campaign: ten waves and a boss; endless: the waves go on until the fire is out */
+export type Mode = 'campaign' | 'endless';
+
+/** Enemy hit points grow with every wave (index 0 = first wave). Bosses are tuned one by one and only grow beyond the campaign. */
+export const hpScale = (wave: number, kind: EnemyKind): number => {
+  if (kind !== 'boss') return 1 + 0.13 * wave + 0.03 * wave * wave;
+  const beyond = Math.max(0, wave - 9);
+  return 1 + 0.16 * beyond + 0.014 * beyond * beyond;
 };
 
-export const MAGE = { interval: 6, range: 6.5, corpseTime: 6, reviveHp: 0.55, maxPerCast: 2, castTime: 1.1 };
-export const BOSS = { phases: [0.7, 0.4], summon: 6, roarRange: 11, disableTime: 5, castTime: 2.2 };
+export const RULES = {
+  sellRefund: 0.7, prepTime: 22, earlyBonusPerSecond: 2,
+  /** after being thrown back an enemy stands firm for a while, otherwise cannons could hold it forever */
+  knockbackPause: 1.3, knockbackSpeed: 9,
+  /** attack speed from frenzy builds up over this many throws and is lost after this many idle seconds */
+  frenzyShots: 10, frenzyIdle: 1.6,
+};
 
-export interface Group { kind: EnemyKind; count: number; gap: number; delay: number }
-export interface Wave { groups: Group[]; bonus: number }
-const g = (kind: EnemyKind, count: number, gap: number, delay = 0): Group => ({ kind, count, gap, delay });
-export const WAVES: Wave[] = [
-  { groups: [g('minion', 8, 1.4)], bonus: 40 },
-  { groups: [g('minion', 9, 1.1), g('rogue', 4, 0.9, 9)], bonus: 45 },
-  { groups: [g('rogue', 10, 0.7), g('minion', 8, 0.9, 6)], bonus: 50 },
-  { groups: [g('minion', 10, 0.9), g('warrior', 3, 2.6, 4)], bonus: 55 },
-  { groups: [g('minion', 12, 0.8), g('mage', 2, 5, 3), g('rogue', 6, 0.6, 12)], bonus: 60 },
-  { groups: [g('wraith', 8, 1.2), g('warrior', 4, 2.2, 5)], bonus: 65 },
-  { groups: [g('rogue', 16, 0.45), g('warrior', 5, 2, 4), g('mage', 2, 4, 8)], bonus: 70 },
-  { groups: [g('wraith', 12, 0.9), g('minion', 18, 0.5, 4), g('mage', 3, 3, 6)], bonus: 80 },
-  { groups: [g('warrior', 10, 1.4), g('rogue', 14, 0.5, 6), g('wraith', 8, 0.8, 12), g('mage', 3, 3, 8)], bonus: 90 },
-  { groups: [g('boss', 1, 1), g('minion', 14, 1.4, 6), g('warrior', 6, 3, 14), g('wraith', 8, 1.5, 22)], bonus: 0 },
-];
-
-/** Enemy hit points grow with every wave (index 0 = first wave). The boss is tuned separately. */
-export const hpScale = (wave: number, kind: EnemyKind): number => (kind === 'boss' ? 1 : 1 + 0.13 * wave + 0.03 * wave * wave);
-
-export const RULES = { startGold: 280, lives: 20, sellRefund: 0.7, prepTime: 22, firstPrepTime: 0, earlyBonusPerSecond: 2 };
+/** 聖火爆發: the player's own attack, called down anywhere on the map. It grows with the waves so that it stays useful. */
+export const SKILL = { name: '聖火爆發', radius: 3.6, delay: 0.75, damage: 110, damagePerWave: 26, burnDps: 16, burnTime: 4, stun: 0.6, cooldown: 50 };
 export const STEP = 1 / 60;
