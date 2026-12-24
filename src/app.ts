@@ -172,13 +172,14 @@ export class App {
     this.stage.scene.add(warm);
     const culled: THREE.Object3D[] = [];
     await this.nextFrame();
-    for (let i = 0; i < samples.length; i += 5) { // a few at a time, so that slow (WebGL) compilers can show progress
+    for (let i = 0; i < samples.length; i += 5) { // a few at a time, to show progress: the first time, compiling takes ten seconds
       this.hud.loading(`載入中 ${Math.round((i / samples.length) * 100)}%`);
       for (const s of samples.slice(i, i + 5)) {
         s.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
         warm.add(s);
       }
       await this.nextFrame();
+      await this.stage.settled();
     }
     await this.nextFrame();
     await this.stage.settled();
