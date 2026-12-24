@@ -79,6 +79,19 @@ export function crescent(r: number, width: number, from: number, to: number, n =
   return out;
 }
 
+/** A round bar from one point to another. */
+export function rod(a: P3, b: P3, r: number, n = 5): G {
+  const from = new THREE.Vector3(...a);
+  const way = new THREE.Vector3(...b).sub(from);
+  return cyl(r, r, way.length(), n).applyMatrix4(new THREE.Matrix4().compose(from.addScaledVector(way, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize()), new THREE.Vector3(1, 1, 1)));
+}
+/** A chain along a line through the points: every link hangs in the one before. */
+export function chain(path: P3[], r = 0.07): G[] {
+  const curve = new THREE.CatmullRomCurve3(path.map((p) => new THREE.Vector3(...p)));
+  const n = Math.max(1, Math.round(curve.getLength() / (r * 2.5)));
+  return Array.from({ length: n + 1 }, (_, i) => ring(r, r * 0.27, 8, 4).rotateX((i % 2) * Math.PI / 2).applyMatrix4(new THREE.Matrix4().compose(curve.getPointAt(i / n), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), curve.getTangentAt(i / n)), new THREE.Vector3(1.55, 1, 1))));
+}
+
 // ---- cloth -----------------------------------------------------------------
 /** A surface with two faces; u runs across, v from the held edge to the free one. */
 export function sheet(cols: number, rows: number, at: (u: number, v: number, col: number) => P3, both = true): G {
@@ -114,9 +127,9 @@ export function drape(o: Drape): G {
   const { from = 0, to = Math.PI * 2, cols = 12, rows = 3, rag = 0, fold = 0, flare = 1, deep = 1, trail = 0 } = o;
   return sheet(cols, rows, (u, v, col) => {
     const a = from + (to - from) * u;
-    const r = o.top + (o.bottom - o.top) * v ** flare + (col % 2 ? fold : -fold) * v;
-    const y = -o.height * v * (v > 0.99 ? 1 - rag * JAG[col % (to - from > 6.2 ? cols : 99) % JAG.length] : 1);
-    return [Math.sin(a) * r, y, Math.cos(a) * r * deep - trail * v * v];
+    const w = v * (1 - rag * JAG[col % (to - from > 6.2 ? cols : 99) % JAG.length]); // torn threads end earlier, but on the same surface
+    const r = o.top + (o.bottom - o.top) * w ** flare + (col % 2 ? fold : -fold) * w;
+    return [Math.sin(a) * r, -o.height * w, Math.cos(a) * r * deep - trail * w * w];
   });
 }
 /** A flat strip that hangs down from y = 0 and faces +z. */

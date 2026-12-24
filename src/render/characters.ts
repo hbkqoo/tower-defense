@@ -71,7 +71,7 @@ export interface Recipe {
   head: number;
   attach: Attachment[];
   hold?: Hold[];
-  /** turns bones while walking (radians): a hunch, a lean */
+  /** turns bones (radians) in all upright clips: a hunch, a lean */
   bend?: Partial<Record<Bone, [number, number, number]>>;
   /** proportions: scale of single bones and everything that hangs on them */
   bones?: Partial<Record<Bone, number>>;
@@ -147,6 +147,8 @@ export interface Rig {
 const HIP = 0.52;
 const HIP_BONE = 0.41;
 const WALKS = ['Walking_A', 'Walking_B', 'Walking_C', 'Walking_D_Skeletons', 'Running_A', 'Running_B', 'Running_C'];
+/** clips in which the figure keeps its posture and what it carries; dying and rising from the ground move freely */
+const UPRIGHT = /^(Walking|Running|Idle|Taunt|Spellcast)/;
 
 /** Builds a template for every recipe (parts merged to one skinned mesh per texture) and hands out copies. */
 export class CharacterFactory {
@@ -231,11 +233,11 @@ export class CharacterFactory {
   }
 
   private readonly clipsOf = new Map<Recipe, Map<string, THREE.AnimationClip>>();
-  /** A clip with the proportions of this character built in, and, for walking, its posture and the limbs it holds still. */
+  /** A clip with the proportions of this character built in, and, while it is upright, its posture and the limbs it holds still. */
   private own(recipe: Recipe, walk: THREE.AnimationClip): THREE.AnimationClip {
-    const walks = WALKS.includes(walk.name);
+    const upright = UPRIGHT.test(walk.name);
     const rise = 1 + (HIP / HIP_BONE) * ((recipe.legs ?? 1) - 1);
-    if (rise === 1 && !(walks && (recipe.hold || recipe.bend))) return walk;
+    if (rise === 1 && !(upright && (recipe.hold || recipe.bend))) return walk;
     const mine = this.clipsOf.get(recipe) ?? new Map<string, THREE.AnimationClip>();
     this.clipsOf.set(recipe, mine);
     let clip = mine.get(walk.name);
@@ -245,7 +247,7 @@ export class CharacterFactory {
       const [bone, property] = track.name.split('.');
       let t = track.clone();
       if (track.name === 'hips.position') for (let i = 1; i < t.values.length; i += 3) t.values[i] *= rise; // lying down stays lying down
-      if (!walks) return t;
+      if (!upright) return t;
       const hold = recipe.hold?.find((h) => h.bones.test(bone));
       const held = hold && this.clips.get(hold.clip)?.tracks.find((o) => o.name === track.name);
       if (held) t = new (track.constructor as typeof THREE.KeyframeTrack)(track.name, [0], [...(held as any).createInterpolant().evaluate(hold.at)]);
