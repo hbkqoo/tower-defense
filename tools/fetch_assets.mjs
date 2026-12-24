@@ -11,7 +11,7 @@ const PACKS = [
   'KayKit-Halloween-Bits-1.0',
   'KayKit-Medieval-Hexagon-Pack-1.0',
 ];
-const TEXTURES = ['cobblestone_floor_08', 'forest_ground_04'];
+const TEXTURES = ['cobblestone_floor_08', 'forest_ground_04', 'brown_mud', 'forest_leaves_04'];
 
 mkdirSync(join(SRC, 'textures'), { recursive: true });
 for (const pack of PACKS) {

@@ -19,7 +19,6 @@ const SOUL_B = new THREE.Color(0.02, 0.5, 0.42);
 const EMBER = new THREE.Color(5, 1.4, 0.2);
 const SMOKE = new THREE.Color(0.02, 0.018, 0.02);
 const ALTAR_POWER = 210;
-const UP = new THREE.Vector3(0, 1, 0);
 
 /** The place where the fight happens: ground, scenery, the sacred fire and all lasting lights. */
 export class World {
@@ -142,8 +141,9 @@ export class World {
     }
     this.lamps.forEach((light, i) => {
       const [x, z, rot] = l.at[i];
-      site.put(l.prop, x, z, { rot, scale: l.scale });
-      const c = lamp.clone().multiplyScalar(l.scale).applyAxisAngle(UP, rot);
+      const lean = (l.lean ?? 0) * (i % 2 ? -1 : 1);
+      site.put(l.prop, x, z, { rot, scale: l.scale, lean });
+      const c = lamp.clone().multiplyScalar(l.scale).applyEuler(new THREE.Euler(0, rot, lean, 'YXZ'));
       light.position.set(x + c.x, this.terrain.height(x, z) + c.y, z + c.z);
       light.color.setHex(l.color);
       const { x: lx, y, z: lz } = light.position;

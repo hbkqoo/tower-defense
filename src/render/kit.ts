@@ -70,13 +70,15 @@ export class StaticBatch {
   private readonly byAtlas = new Map<string, THREE.BufferGeometry[]>();
   constructor(private readonly kit: Kit) {}
 
-  add(name: string, x: number, z: number, opts: { y?: number; rot?: number; scale?: number; tilt?: number; lean?: number } = {}): void {
+  /** without: end of the name of a part to leave out, because it moves and is an object of its own */
+  add(name: string, x: number, z: number, opts: { y?: number; rot?: number; scale?: number; tilt?: number; lean?: number; without?: string } = {}): void {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(x, opts.y ?? 0, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(opts.tilt ?? 0, opts.rot ?? 0, opts.lean ?? 0, 'YXZ')),
       new THREE.Vector3().setScalar(opts.scale ?? 1),
     );
     for (const p of this.kit.get(name)) {
+      if (opts.without && p.name.endsWith(opts.without)) continue;
       let list = this.byAtlas.get(p.atlas);
       if (!list) this.byAtlas.set(p.atlas, (list = []));
       list.push(p.geometry.clone().applyMatrix4(m));

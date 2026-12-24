@@ -37,6 +37,8 @@ export const NIGHT: Palette = {
 };
 const TONES = ['moon', 'sky', 'night', 'horizon', 'zenith', 'disc', 'halo', 'haze', 'shadow'] as const;
 type Tone = (typeof TONES)[number];
+/** colour of the moonlight as it is now, for materials that mirror it */
+export const moonColor = new THREE.Color();
 const toColor = (c: number | RGB) => (typeof c === 'number' ? new THREE.Color(c) : new THREE.Color(...c));
 
 /** Renderer, moon, fog volume and the post-processing chain. */
@@ -192,7 +194,7 @@ export class Stage {
   /** 0 = as the palette says, 1 = blood moon */
   setBlood(v: number): void {
     for (const k of TONES) this.tone[k].value.copy(toColor(this.palette[k][0])).lerp(toColor(this.palette[k][1]), v);
-    this.moon.color.copy(this.tone.moon.value);
+    this.moon.color.copy(moonColor.copy(this.tone.moon.value));
     this.hemi.color.copy(this.tone.sky.value);
   }
 
