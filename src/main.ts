@@ -25,18 +25,20 @@ async function boot(): Promise<void> {
   stage.scene.add(world.group);
   const factory = await CharacterFactory.load(kit);
   const app = new App(stage, world, kit, factory, quality, name);
-  app.enemies.prewarm({ minion: 14, rogue: 10, warrior: 6, mage: 2, wraith: 8, boss: 1 });
 
   let last = performance.now();
   let frames = 0;
+  const waiting: (() => void)[] = [];
   stage.renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     app.frame(dt, now / 1000);
     frames++;
+    for (const resolve of waiting.splice(0)) resolve();
   });
   Object.assign(window, { __td: { app, stage, world, THREE, frames: () => frames, backend: stage.backendName } });
+  await app.prewarm(() => new Promise((resolve) => { waiting.push(resolve); }));
   app.hud.ready();
 }
 

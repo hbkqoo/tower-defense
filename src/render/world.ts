@@ -234,7 +234,7 @@ export class World {
   update(dt: number, now: number, glow: Particles, smoke: Particles): void {
     this.altarFlame.strength.value += (this.altarStrength - this.altarFlame.strength.value) * Math.min(1, dt * 3);
     for (const f of this.flames) {
-      const strength = f.light === this.altarLight ? 0.45 + 0.55 * this.altarStrength : 1;
+      const strength = f.light === this.altarLight ? 0.06 + 0.94 * Math.sqrt(this.altarFlame.strength.value) : 1;
       if (f.light) {
         const flicker = 0.86 + 0.09 * Math.sin(now * 11 + f.phase * 3) + 0.07 * Math.sin(now * 23.7 + f.phase) + 0.05 * Math.sin(now * 3.1 + f.phase);
         f.light.intensity = f.base * flicker * strength;

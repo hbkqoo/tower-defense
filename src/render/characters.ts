@@ -106,7 +106,12 @@ export class CharacterFactory {
       o.userData = { ...o.userData, fx };
       if (o.name === 'shield') shield = o;
       if (o.name === 'Skeletons/Skeleton_Staff') staff = o;
-      if ((o as THREE.Mesh).isMesh) { o.frustumCulled = false; o.castShadow = kind !== 'wraith'; o.receiveShadow = kind !== 'wraith'; }
+      if ((o as THREE.Mesh).isMesh) {
+        // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1.1, 0), 3);
+        const glow = ((o as THREE.Mesh).material as THREE.Material).type === 'MeshBasicNodeMaterial';
+        o.castShadow = o.receiveShadow = kind !== 'wraith' && !glow;
+      }
     });
     const mixer = new THREE.AnimationMixer(model);
     return { root, model, mixer, actions: new Map(), fx, head: model.getObjectByName('head')!, headScale: recipe.head, shield, staff };

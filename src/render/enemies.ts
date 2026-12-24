@@ -36,7 +36,8 @@ export class EnemyViews {
     }
   }
 
-  prewarmed(kind: EnemyKind): Rig { return this.pool.get(kind)![0]; }
+  /** Every pooled model, for drawing once behind the title screen. */
+  samples(): THREE.Object3D[] { return [...this.pool.values()].flat().map((r) => r.root); }
 
   spawn(enemy: Enemy, revived: boolean): void {
     const rig = this.pool.get(enemy.def.kind)?.pop() ?? this.factory.create(enemy.def.kind);

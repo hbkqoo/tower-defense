@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { float, mix, mx_noise_float, normalView, positionViewDirection, positionWorld, saturation, smoothstep, texture, time, uniform, uv, vec3 } from 'three/tsl';
-import type { TowerKind } from '../sim/config';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { TOWER_KINDS, type TowerKind } from '../sim/config';
 import type { Tower } from '../sim/game';
 import { PADS } from '../sim/level';
 import { COLORS, type Fx } from './fx';
@@ -11,7 +12,35 @@ const PAD_TOP = 0.34;
 
 interface View {
   tower: Tower | null; root: THREE.Group; turret: THREE.Object3D | null; arm: THREE.Object3D | null; spin: { o: THREE.Object3D; speed: number; bob: number; y: number }[];
-  muzzle: THREE.Vector3; built: number; recoil: number; power: { value: number }; yaw: number; key: string;
+  muzzle: THREE.Vector3; built: number; recoil: number; fx: THREE.Vector4; yaw: number; key: string;
+}
+
+/** Merges everything that moves together and looks the same into one mesh; otherwise a tower costs a dozen draw calls in each of nine passes. */
+function compact(node: THREE.Object3D, moving: Set<THREE.Object3D>): void {
+  node.updateMatrixWorld(true);
+  const inverse = node.matrixWorld.clone().invert();
+  const groups = new Map<string, { material: THREE.Material; shadow: boolean; geometries: THREE.BufferGeometry[] }>();
+  const found: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D): void => {
+    if (o !== node && moving.has(o)) { compact(o, moving); return; }
+    if ((o as THREE.Mesh).isMesh && o !== node) found.push(o as THREE.Mesh);
+    for (const c of o.children) walk(c);
+  };
+  walk(node);
+  if (found.length < 2) return;
+  for (const m of found) {
+    const material = m.material as THREE.Material;
+    const key = `${material.uuid}/${m.castShadow}`;
+    const slot = groups.get(key) ?? { material, shadow: m.castShadow, geometries: [] };
+    slot.geometries.push((m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(inverse.clone().multiply(m.matrixWorld)));
+    groups.set(key, slot);
+  }
+  for (const m of found) m.removeFromParent();
+  for (const { material, shadow, geometries } of groups.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
+    mesh.castShadow = mesh.receiveShadow = shadow;
+    node.add(mesh);
+  }
 }
 
 /** Tower models: KayKit masonry plus procedural crystals, coils and orbs. */
@@ -22,6 +51,8 @@ export class TowerViews {
   private readonly range: THREE.Mesh;
   private readonly rangeData = new THREE.Vector4(1, 0.8, 0.5, 0);
   private ghost: View | null = null;
+  private readonly templates = new Map<string, View>();
+  private readonly metals = new Map<string, THREE.MeshStandardNodeMaterial>();
 
   constructor(private readonly kit: Kit, private readonly fx: Fx) {
     const ringGeo = new THREE.PlaneGeometry(3.1, 3.1).rotateX(-Math.PI / 2);
@@ -86,7 +117,11 @@ export class TowerViews {
     m.emissiveNode = vec3(accent.r, accent.g, accent.b).mul(blue).mul(0.12 + level * 0.14).mul(power);
     return m;
   }
-  private metal(color = 0x3b3640, rough = 0.38): THREE.MeshStandardNodeMaterial { return new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: 0.8, flatShading: true }); }
+  private metal(color = 0x3b3640, rough = 0.38): THREE.MeshStandardNodeMaterial {
+    let m = this.metals.get(`${color}/${rough}`);
+    if (!m) this.metals.set(`${color}/${rough}`, (m = new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: 0.8, flatShading: true })));
+    return m;
+  }
 
   private crystal(power: any, hot = 1): THREE.Material {
     const m = new THREE.MeshStandardNodeMaterial({ color: 0x8fd4ff, roughness: 0.12, metalness: 0.05, flatShading: true });
@@ -109,10 +144,34 @@ export class TowerViews {
   }
 
   // ---- model assembly ----------------------------------------------------
+  /** A copy of the finished model; geometry and materials are shared between all towers of the same type. */
+  private create(kind: TowerKind, level: number, branch: 'a' | 'b' | null): View {
+    const key = `${kind}/${level}/${branch ?? ''}`;
+    let t = this.templates.get(key);
+    if (!t) {
+      t = this.assemble(kind, level, branch);
+      if (t.turret) t.turret.name = 'turret';
+      if (t.arm) t.arm.name = 'arm';
+      t.spin.forEach((s, i) => { s.o.name = `spin${i}`; });
+      compact(t.root, new Set([t.turret, t.arm, ...t.spin.map((s) => s.o)].filter((o) => o !== null)));
+      this.templates.set(key, t);
+    }
+    const root = t.root.clone(true);
+    const fx = new THREE.Vector4(1, 0, 0, 0);
+    root.traverse((o) => { o.userData = { fx }; });
+    const find = (name: string) => root.getObjectByName(name) ?? null;
+    return { ...t, root, fx, turret: find('turret'), arm: find('arm'), spin: t.spin.map((s, i) => ({ ...s, o: find(`spin${i}`)! })), muzzle: t.muzzle.clone() };
+  }
+
+  /** One of every model, to be drawn once while the title is up so that no shader is compiled during a fight. */
+  samples(): THREE.Object3D[] {
+    return TOWER_KINDS.flatMap((k) => ([[1, null], [2, null], [3, 'a'], [3, 'b']] as [number, 'a' | 'b' | null][]).map(([l, b]) => this.create(k, l, b).root));
+  }
+
   private assemble(kind: TowerKind, level: number, branch: 'a' | 'b' | null): View {
     const root = new THREE.Group();
-    const power = uniform(1) as any;
-    const v: View = { tower: null, root, turret: null, arm: null, spin: [], muzzle: new THREE.Vector3(0, 4, 0), built: 0, recoil: 0, power, yaw: 0, key: '' };
+    const power = this.objectVec().x;
+    const v: View = { tower: null, root, turret: null, arm: null, spin: [], muzzle: new THREE.Vector3(0, 4, 0), built: 0, recoil: 0, fx: new THREE.Vector4(), yaw: 0, key: '' };
     const S = 2.25;
     const grow = 1 + (level - 1) * 0.09;
     const tower = (name: string, filter?: (n: string) => boolean): THREE.Mesh[] => this.kit.get(name).filter((p) => !filter || filter(p.name)).map((p) => {
@@ -162,7 +221,10 @@ export class TowerViews {
 
     body.add(...tower('Medieval/building_tower_base_blue'));
     if (kind === 'ballista') {
-      const { geometry, atlas } = this.kit.merged('Adventures/crossbow_2handed');
+      const { geometry: held, atlas } = this.kit.merged('Adventures/crossbow_2handed');
+      held.computeBoundingBox();
+      const mid = held.boundingBox!.getCenter(new THREE.Vector3());
+      const geometry = held.clone().translate(-mid.x, 0, 0.12 - mid.z); // the model's origin is its grip; mount it by the middle
       const turret = new THREE.Group();
       turret.position.y = top + 0.62;
       const size = branch === 'a' ? 3.1 : level === 1 ? 1.95 : level === 2 ? 2.4 : 1.9;
@@ -239,7 +301,7 @@ export class TowerViews {
   }
 
   private spikes(top: number, power: any): THREE.Mesh[] {
-    const mat = this.metal(0x2a262c, 0.35);
+    const mat = new THREE.MeshStandardNodeMaterial({ color: 0x2a262c, roughness: 0.35, metalness: 0.8, flatShading: true });
     mat.emissiveNode = vec3(0.5, 0.06, 0.02).mul(power).mul(0.35) as any;
     return Array.from({ length: 6 }, (_, i) => {
       const a = (i / 6) * 6.283;
@@ -255,13 +317,11 @@ export class TowerViews {
   place(t: Tower, upgraded: boolean): void {
     const old = this.views.get(t.id);
     if (old) this.group.remove(old.root);
-    const v = this.assemble(t.kind, t.level, t.branch);
+    const v = this.create(t.kind, t.level, t.branch);
     v.tower = t;
     v.built = upgraded ? 0.55 : 0;
     v.yaw = old?.yaw ?? Math.atan2(t.aimX - t.x, t.aimZ - t.z);
     v.root.position.set(t.x, PAD_TOP, t.z);
-    // turn the door to the camera
-    v.root.children[0].rotation.y = 0;
     this.views.set(t.id, v);
     this.group.add(v.root);
     const c = new THREE.Color(ACCENT[t.kind]).multiplyScalar(4);
@@ -309,7 +369,7 @@ export class TowerViews {
     if (this.ghost) this.group.remove(this.ghost.root);
     this.ghost = null;
     if (pad === null || !kind) return;
-    const v = this.assemble(kind, level, null);
+    const v = this.create(kind, level, null);
     v.key = key;
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
     const c = new THREE.Color(ACCENT[kind]);
@@ -330,7 +390,7 @@ export class TowerViews {
       const pop = k >= 1 ? 1 : 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2; // ease-out-back
       v.root.scale.set(1, Math.max(0.02, pop), 1);
       const off = t.disabledT > 0;
-      v.power.value += ((off ? 0.04 : 1) - v.power.value) * Math.min(1, dt * 8);
+      v.fx.x += ((off ? 0.04 : 1) - v.fx.x) * Math.min(1, dt * 8);
       if (off && Math.random() < dt * 26) this.fx.glow.spawn({ x: t.x + (Math.random() - 0.5) * 2, y: 1 + Math.random() * 3.4, z: t.z + (Math.random() - 0.5) * 2, vy: 0.8, life: 0.8, size: 0.36, endSize: 0.05, color: COLORS.hell, alpha: 0.45 });
       if (v.turret) {
         const want = Math.atan2(t.aimX - t.x, t.aimZ - t.z);

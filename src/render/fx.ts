@@ -166,6 +166,22 @@ export class Fx {
   private model(kind: Projectile['kind']): THREE.Object3D {
     const pooled = this.free[kind]?.pop();
     if (pooled) { pooled.visible = true; return pooled; }
+    const mesh = (this.prototypes[kind] ??= this.makeModel(kind)).clone();
+    this.group.add(mesh);
+    return mesh;
+  }
+  private readonly prototypes: Partial<Record<Projectile['kind'], THREE.Mesh>> = {};
+
+  /** One of each effect, for drawing once behind the title screen. */
+  samples(): THREE.Object3D[] {
+    const shots = (['bolt', 'heavybolt', 'ice', 'rock', 'meteor'] as const).map((k) => (this.prototypes[k] ??= this.makeModel(k)).clone());
+    const discs = [this.rings[0].mesh, new THREE.Mesh(this.rings[0].mesh.geometry, this.zoneMat)].map((m) => { const c = m.clone(); c.userData = { fx: new THREE.Vector4(0, 0, 0, 1) }; return c; });
+    const all: THREE.Object3D[] = [...shots, ...discs, this.bolts[0].mesh.clone()];
+    for (const o of all) o.visible = true;
+    return all;
+  }
+
+  private makeModel(kind: Projectile['kind']): THREE.Mesh {
     let mesh: THREE.Mesh;
     if (kind === 'bolt' || kind === 'heavybolt') {
       const { geometry, atlas } = this.kit.merged('Adventures/arrow');
@@ -192,7 +208,6 @@ export class Fx {
       mesh.scale.setScalar(kind === 'meteor' ? 6 : 3.4);
     }
     mesh.castShadow = kind !== 'ice';
-    this.group.add(mesh);
     return mesh;
   }
 

@@ -14,7 +14,7 @@ export function makeFlame(width: number, height: number): { mesh: THREE.Group; s
     const right = normalize(cross(vec3(0, 1, 0), toCam)) as any;
     // lean back a little towards the camera's up direction, otherwise the fire looks squashed from above
     const up = normalize((cross(toCam, right) as any).mul(0.55).add(vec3(0, 1, 0))) as any;
-    const size = strength.mul(0.5).add(0.5) as any;
+    const size = strength.mul(0.65).add(0.35) as any;
     const world = base.add(right.mul(p.x.mul(width).mul(size))).add(up.mul(p.y.mul(height).mul(size)));
     m.vertexNode = (cameraProjectionMatrix as any).mul((cameraViewMatrix as any).mul(vec4(world, 1)));
     const u = (uv() as any).x.sub(0.5).mul(2);
@@ -27,7 +27,7 @@ export function makeFlame(width: number, height: number): { mesh: THREE.Group; s
     const heat = x.div(outline).oneMinus().add(small.mul(0.35).mul(v)).clamp(0, 1).mul(smoothstep(0, 0.06, v)).mul(smoothstep(1, 0.72, v));
     const inner = smoothstep(0.35, 0.95, heat.sub(v.mul(0.35)));
     const col = mix(mix(vec3(0.9, 0.07, 0.005), vec3(2.6, 0.62, 0.05), smoothstep(0.08, 0.45, heat)), vec3(3.6, 2.0, 0.62), inner);
-    m.colorNode = vec4((col as any).mul(smoothstep(0.02, 0.3, heat)).mul(layer ? 0.5 : 0.85), 1) as any;
+    m.colorNode = vec4((col as any).mul(smoothstep(0.02, 0.3, heat)).mul(layer ? 0.5 : 0.85).mul(smoothstep(0, 0.12, strength)), 1) as any;
     const sheet = new THREE.Mesh(geo, m);
     sheet.scale.setScalar(1);
     sheet.frustumCulled = false;

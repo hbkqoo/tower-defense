@@ -113,7 +113,7 @@ export class Stage {
     const fromCentre = screenUV.sub(0.5).mul(vec2(1.05, 1.15)).length();
     const vignette = smoothstep(0.86, 0.32, fromCentre);
     out = out.mul(mix(float(0.3), float(1), vignette));
-    out = out.add(vec3(0.55, 0.02, 0.01).mul(vignette.oneMinus()).mul(this.danger));
+    out = out.add(vec3(0.2, 0.008, 0.004).mul(vignette.oneMinus()).mul(this.danger));
     pipeline.outputNode = vec4(out, 1);
     this.pipeline = pipeline;
   }

@@ -63,6 +63,30 @@ export class App {
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.started && !this.paused && this.endDelay < 0 && !this.hud.overlayOpen) this.togglePause(); });
   }
 
+  /** Draws one of everything below the ground for a few frames: shaders and buffers are then ready before the first wave. */
+  async prewarm(nextFrame: () => Promise<void>): Promise<void> {
+    this.enemies.prewarm({ minion: 14, rogue: 10, warrior: 6, mage: 3, wraith: 8, boss: 1 });
+    const warm = new THREE.Group();
+    warm.position.y = -40;
+    this.stage.scene.add(warm);
+    const culled: THREE.Object3D[] = [];
+    const samples = [...this.fx.samples(), ...this.enemies.samples(), ...this.towers.samples()];
+    await nextFrame();
+    for (let i = 0; i < samples.length; i += 5) { // a few at a time, so that slow (WebGL) compilers can show progress
+      this.hud.loading(`載入中 ${Math.round((i / samples.length) * 100)}%`);
+      for (const s of samples.slice(i, i + 5)) {
+        s.traverse((o) => { if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } });
+        warm.add(s);
+      }
+      await nextFrame();
+    }
+    await nextFrame();
+    warm.removeFromParent();
+    for (const o of [...warm.children]) o.removeFromParent();
+    for (const o of culled) o.frustumCulled = true;
+    this.fx.clear();
+  }
+
   // ---- commands ----------------------------------------------------------
   start(): void {
     if (this.started) return;
