@@ -46,7 +46,7 @@ export type GameEvent =
   | { type: 'build'; tower: Tower } | { type: 'upgrade'; tower: Tower } | { type: 'sell'; tower: Tower; refund: number }
   | { type: 'shoot'; tower: Tower; projectile: Projectile } | { type: 'impact'; projectile: Projectile; x: number; z: number } | { type: 'strike'; projectile: Projectile; enemy: Enemy }
   | { type: 'chain'; tower: Tower; points: { x: number; z: number; id: number }[] } | { type: 'smite'; tower: Tower; x: number; z: number; r: number }
-  | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; count: number }
+  | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; to: { x: number; z: number }[] }
   | { type: 'skill'; x: number; z: number; r: number; delay: number } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean };
 
 /** What the player did, and after how many steps. */
@@ -418,7 +418,7 @@ export class Game {
     const r = Math.max(...doses.map((p) => p.plague));
     const near = this.enemies.filter((e) => this.hittable(e) && Math.hypot(e.x - from.x, e.z - from.z) <= r);
     for (const e of near) for (const p of doses.slice(0, 2)) this.addPoison(e, { ...p, t: Math.max(p.t, 4) }, doses.length);
-    if (near.length) this.emit({ type: 'plague', x: from.x, z: from.z, r, count: near.length });
+    if (near.length) this.emit({ type: 'plague', x: from.x, z: from.z, r, to: near.map(({ x, z }) => ({ x, z })) });
   }
 
   /** At most max doses at a time: a new one then takes the place of the one with the least left to give. */

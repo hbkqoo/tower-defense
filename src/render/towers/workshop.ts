@@ -56,6 +56,10 @@ export class Workshop {
   crystal(geometry: THREE.BufferGeometry, core: RGB = [0.02, 0.24, 0.64], edge: RGB = [0.43, 1.6, 2.9]): THREE.Mesh {
     return this.mesh(tinted(geometry, core, edge), this.material('crystal', crystalMaterial));
   }
+  /** Clear glass around something: only its outline and its highlights show. */
+  glass(geometry: THREE.BufferGeometry, tint: RGB): THREE.Mesh {
+    return this.mesh(tinted(geometry, tint, tint), this.material('glass', glassMaterial), false);
+  }
   /** Seething light between two colours: orbs, coals, liquid. Casts no shadow. */
   energy(geometry: THREE.BufferGeometry, dark: RGB, bright: RGB): THREE.Mesh {
     return this.mesh(tinted(geometry, dark, bright), this.material('energy', energyMaterial), false);
@@ -106,6 +110,15 @@ function crystalMaterial(): THREE.Material {
   const edge = attribute('edge', 'vec3') as any;
   m.colorNode = edge.div(edge.x.max(edge.y).max(edge.z).add(0.01)).mul(0.7).add(0.2);
   m.emissiveNode = mix(edge, attribute('core', 'vec3') as any, f.pow(0.7)).mul(power());
+  return m;
+}
+function glassMaterial(): THREE.Material {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.1, flatShading: true, transparent: true, depthWrite: false });
+  const f = (normalView as any).dot(positionViewDirection).clamp(0, 1);
+  const tint = attribute('core', 'vec3') as any;
+  m.colorNode = tint;
+  m.emissiveNode = tint.mul(0.16);
+  m.opacityNode = mix(float(0.75), float(0.12), smoothstep(0.1, 0.75, f)) as any;
   return m;
 }
 function energyMaterial(): THREE.Material {

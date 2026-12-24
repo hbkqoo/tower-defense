@@ -23,6 +23,8 @@ export interface Model {
   spin: { part: string; speed: number; bob?: number }[];
   /** Where shots leave; with several, they take turns. They turn with the turret. */
   muzzles: THREE.Vector3[];
+  /** names of moving parts: shots then leave from where these are at that moment, one for each muzzle */
+  muzzleParts?: string[];
   crew: Seat[];
 }
 /** A tower on the board. */
@@ -51,13 +53,18 @@ export interface TowerLook {
   smite?(show: Show, v: TowerView, at: { x: number; z: number; r: number }): void;
   aura?(show: Show, v: TowerView): void;
   beam?(show: Show, v: TowerView): void;
+  /** what this tower did to somebody passes from him to others when he falls */
+  spread?(show: Show, from: { x: number; z: number; r: number }, to: readonly { x: number; z: number }[]): void;
 }
 
+export interface Ribbon { color: THREE.Color; width: number; life?: number; strength?: number; tips?: number }
 /** A projectile in flight. */
 export interface Flight { p: Projectile; mesh: THREE.Object3D; from: THREE.Vector3; at: THREE.Vector3; last: THREE.Vector3 }
 export interface ShotLook {
   /** model of the projectile, pointing along +z; it is copied for every shot */
   model(w: Workshop): THREE.Object3D;
+  /** the same kind of shot from another level or branch: shows and hides parts of the copy that is about to fly */
+  dress?(mesh: THREE.Object3D, p: Projectile): void;
   /** height of the arc (0 = straight) */
   arc?: number;
   /** height at which it arrives (1.15) */
@@ -68,9 +75,9 @@ export interface ShotLook {
   drift?(p: Projectile, k: number): [side: number, up: number];
   /** trail particles per second, and how to make one of them */
   rate?: number;
-  trail?(show: Show, x: number, y: number, z: number): void;
+  trail?(show: Show, x: number, y: number, z: number, p: Projectile): void;
   /** glowing ribbon behind it (life in seconds); with tips, one behind each end of something that wide on both sides of the middle (its x axis): spinning blades */
-  ribbon?: { color: THREE.Color; width: number; life?: number; strength?: number; tips?: number };
+  ribbon?: Ribbon | ((p: Projectile) => Ribbon);
   /** light it carries */
   light?: { color: THREE.Color; peak: number; range: number };
   /** sound and flash when it leaves the muzzle; for a volley this is called for every shot */

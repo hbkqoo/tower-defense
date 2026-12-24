@@ -515,6 +515,7 @@ export class App {
         break;
       }
       case 'plague':
+        TOWER_LOOKS.poison.spread?.(show, e, e.to);
         fx.nova(e.x, e.z, 0.3, e.r, 1.5, 0.6, COLORS.venom, COLORS.venomEnd, 0.4);
         fx.ring(e.x, e.z, 0.3, e.r, 0.5, COLORS.venom, 0.4);
         fx.mark('splash', e.x, e.z, e.r * 0.75, COLORS.venom, { life: 1.6, last: 3, end: COLORS.venomEnd, lines: 0.35, body: 0.06, soot: 0.6 });

@@ -15,7 +15,7 @@ const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 export const COLORS = {
   fire: C(6, 2.3, 0.4), flame: C(2.4, 0.7, 0.08), flameEnd: C(0.6, 0.06, 0.003), ember: C(2, 0.62, 0.09), fireEnd: C(1.4, 0.1, 0.01), ice: C(0.9, 2.6, 4.2), iceEnd: C(0.1, 0.5, 1.2), storm: C(2.4, 1.7, 6), stormEnd: C(0.5, 0.15, 1.6), spark: C(5, 3.4, 1.6),
   dust: C(0.11, 0.095, 0.085), smoke: C(0.03, 0.026, 0.028), fumes: C(0.075, 0.055, 0.05), soul: C(0.4, 3.8, 2), hell: C(5, 0.5, 0.1), gold: C(4, 2.6, 0.7),
-  venom: C(0.9, 3.2, 0.25), miasma: C(0.05, 0.1, 0.02), arcane: C(4.6, 1.1, 4), holy: C(5, 3.7, 1.5),
+  venom: C(0.9, 3.2, 0.25), miasma: C(0.2, 0.27, 0.04), arcane: C(4.6, 1.1, 4), holy: C(5, 3.7, 1.5),
   venomEnd: C(0.1, 0.55, 0.03), arcaneEnd: C(0.8, 0.06, 0.9), holyEnd: C(1.6, 0.7, 0.1), hellEnd: C(0.8, 0.02, 0.01), soulEnd: C(0.03, 0.6, 0.35),
 };
 /** What an explosion is made of: colour of the flash and the sparks, of the billows, of both when they die, and what it leaves on the ground. */

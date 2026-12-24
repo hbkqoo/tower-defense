@@ -19,9 +19,10 @@ export class ShotViews {
     if (!p) this.prototypes.set(kind, (p = SHOT_LOOKS[kind].model(this.workshop)));
     return p.clone();
   }
-  private take(kind: ShotKind): THREE.Object3D {
-    const o = this.free.get(kind)?.pop() ?? this.copy(kind);
+  private take(p: Projectile): THREE.Object3D {
+    const o = this.free.get(p.kind)?.pop() ?? this.copy(p.kind);
     o.visible = true;
+    SHOT_LOOKS[p.kind].dress?.(o, p);
     this.group.add(o);
     return o;
   }
@@ -36,13 +37,13 @@ export class ShotViews {
 
   launch(show: Show, v: TowerView, p: Projectile): void {
     const from = v.muzzle(p.stats.volley ? p.slot : undefined);
-    this.flights.set(p.id, { p, mesh: this.take(p.kind), from, at: from.clone(), last: from.clone(), acc: 0 });
+    this.flights.set(p.id, { p, mesh: this.take(p), from, at: from.clone(), last: from.clone(), acc: 0 });
     SHOT_LOOKS[p.kind].fire(show, v, p, from);
   }
   /** A projectile that was already in the air when a saved game goes on. */
   resume(v: TowerView, p: Projectile): void {
     const from = v.muzzle(p.stats.volley ? p.slot : undefined);
-    this.flights.set(p.id, { p, mesh: this.take(p.kind), from, at: from.clone(), last: from.clone(), acc: 0 });
+    this.flights.set(p.id, { p, mesh: this.take(p), from, at: from.clone(), last: from.clone(), acc: 0 });
   }
   land(show: Show, p: Projectile, x: number, z: number): void { SHOT_LOOKS[p.kind].land?.(show, p, x, z); }
   strike(show: Show, p: Projectile, e: Enemy, at: THREE.Vector3): void { SHOT_LOOKS[p.kind].strike?.(show, p, e, at); }
@@ -84,10 +85,10 @@ export class ShotViews {
       else if (at.distanceToSquared(last) > 1e-6) mesh.lookAt(2 * at.x - last.x, 2 * at.y - last.y, 2 * at.z - last.z);
       if (look.trail) {
         f.acc += dt * (look.rate ?? 100) * this.density;
-        for (; f.acc >= 1; f.acc--) { const u = Math.random(); look.trail(show, last.x + (at.x - last.x) * u, last.y + (at.y - last.y) * u, last.z + (at.z - last.z) * u); }
+        for (; f.acc >= 1; f.acc--) { const u = Math.random(); look.trail(show, last.x + (at.x - last.x) * u, last.y + (at.y - last.y) * u, last.z + (at.z - last.z) * u, p); }
       }
       if (look.ribbon && dt > 0) {
-        const { color, width, life, strength, tips } = look.ribbon;
+        const { color, width, life, strength, tips } = typeof look.ribbon === 'function' ? look.ribbon(p) : look.ribbon;
         if (!tips) show.fx.trail(p.id * 2, at.x, at.y, at.z, color, width, life, strength);
         else for (const s of [0, 1]) { const tip = new THREE.Vector3(s ? tips : -tips, 0, 0).applyEuler(mesh.rotation); show.fx.trail(p.id * 2 + s, at.x + tip.x, at.y + tip.y, at.z + tip.z, color, width, life, strength); }
       }
