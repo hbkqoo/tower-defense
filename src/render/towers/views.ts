@@ -12,8 +12,8 @@ import type { Model, TowerView } from './look';
 import { compact, type Workshop } from './workshop';
 
 const PAD_TOP = 0.34;
-/** built: 0..1 while it rises out of the ground */
-interface View extends TowerView { built: number; model: Model; heights: Record<string, number> }
+/** built: 0..1 while it rises out of the ground; lag: how far the turret still has to turn to where the last shot went */
+interface View extends TowerView { built: number; lag: number; model: Model; heights: Record<string, number> }
 
 /** All towers on the board, the runes on the build sites, and the preview of a tower that could be built. */
 export class TowerViews {
@@ -72,13 +72,14 @@ export class TowerViews {
       rig.mixer.stopAllAction();
       rig.fx.set(0, 0, 0, 0);
       rig.root.position.set(seat.x, seat.y, seat.z);
-      rig.root.rotation.set(0, 0, 0);
+      rig.root.rotation.set(0, seat.yaw ?? 0, 0);
+      for (const p of Object.values(rig.parts)) p.visible = true;
       rig.head.scale.setScalar(rig.headScale);
       const idle = this.factory.action(rig, seat.idle).reset().play();
       idle.time = Math.random() * idle.getClip().duration;
       rig.mixer.update(0);
       (parts.turret ?? root).add(rig.root);
-      return { seat, rig, firing: 0, wait: -1 };
+      return { seat, rig, firing: 0, wait: -1, step: 0, pace: 1 };
     });
     return { root, parts, model, fx, crew };
   }
@@ -103,7 +104,7 @@ export class TowerViews {
     if (old) this.discard(old.root, old.crew.map((c) => ({ look: c.seat.look, rig: c.rig })));
     const made = this.create(t.kind, t.level, t.branch);
     const v: View = {
-      ...made, tower: t, recoil: 0, yaw: old?.yaw ?? Math.atan2(t.aimX - t.x, t.aimZ - t.z), memo: {}, built: how === 'new' ? 0 : how === 'upgraded' ? 0.55 : 1,
+      ...made, tower: t, recoil: 0, lag: 0, yaw: old?.yaw ?? Math.atan2(t.aimX - t.x, t.aimZ - t.z), memo: {}, built: how === 'new' ? 0 : how === 'upgraded' ? 0.55 : 1,
       heights: Object.fromEntries(Object.entries(made.parts).map(([n, o]) => [n, o.position.y])),
       muzzle: (i = t.shots) => {
         const m = made.model.muzzles[i % made.model.muzzles.length];
@@ -145,7 +146,10 @@ export class TowerViews {
     const v = this.views.get(t.id);
     if (!v) return;
     v.recoil = 1;
-    for (const c of v.crew) c.wait = c.seat.delay ?? 0;
+    const yaw = Math.atan2(t.aimX - t.x, t.aimZ - t.z);
+    v.lag = wrap(v.lag + v.yaw - yaw);
+    v.yaw = yaw;
+    for (const c of v.crew) { c.wait = c.seat.delay ?? 0; c.pace = Math.max(1, t.stats.cooldown / t.cooldown); }
   }
 
   // ---- interaction feedback ----------------------------------------------
@@ -209,9 +213,9 @@ export class TowerViews {
       const { turret } = v.parts;
       if (turret) {
         const want = Math.atan2(t.aimX - t.x, t.aimZ - t.z);
-        const d = Math.atan2(Math.sin(want - v.yaw), Math.cos(want - v.yaw));
-        if (!off) v.yaw += d * (1 - Math.exp(-13 * dt));
-        turret.rotation.y = v.yaw;
+        const slow = Math.exp(-13 * dt);
+        if (!off) { v.yaw += wrap(want - v.yaw) * (1 - slow); v.lag *= slow; }
+        turret.rotation.y = v.yaw + v.lag;
         const back = v.recoil * (look.kick ?? 0);
         const rest = v.model.parts.turret.position;
         turret.position.x = rest.x - Math.sin(v.yaw) * back;
@@ -230,25 +234,29 @@ export class TowerViews {
 
   private act(c: TowerView['crew'][number], dt: number): void {
     const { rig, seat } = c;
-    const idle = this.factory.action(rig, seat.idle);
-    const fire = this.factory.action(rig, seat.fire);
-    if (c.wait >= 0 && (c.wait -= dt) < 0) {
-      const length = fire.getClip().duration;
-      c.firing = seat.fireTime ?? length;
-      fire.reset().setLoop(THREE.LoopOnce, 1);
-      fire.clampWhenFinished = true;
-      fire.timeScale = length / c.firing;
-      fire.fadeIn(0.05).play();
-      idle.fadeOut(0.05);
-    } else if (c.firing > 0 && (c.firing -= dt) <= 0) {
-      idle.reset().fadeIn(0.18).play();
-      fire.fadeOut(0.18);
-    }
+    if (c.wait >= 0 && (c.wait -= dt) < 0) this.turnTo(c, 1, 0.05);
+    else if (c.firing > 0 && (c.firing -= dt) <= 0) { if (c.step && seat.then?.[c.step - 1]) this.turnTo(c, c.step + 1, 0.08); else this.turnTo(c, 0, 0.18); }
     rig.mixer.update(dt);
     rig.head.scale.setScalar(rig.headScale);
   }
+  private turnTo(c: TowerView['crew'][number], step: number, fade: number): void {
+    const { seat } = c;
+    const clip = (n: number) => this.factory.action(c.rig, n === 0 ? seat.idle : n === 1 ? seat.fire : seat.then![n - 2][0]);
+    const next = clip(step).reset();
+    if (step !== c.step) { clip(c.step).fadeOut(fade); next.fadeIn(fade); }
+    if (step) {
+      const length = next.getClip().duration;
+      c.firing = (step === 1 ? seat.fireTime ?? length : seat.then![step - 2][1]) / c.pace;
+      next.setLoop(THREE.LoopOnce, 1);
+      next.clampWhenFinished = true;
+      next.timeScale = length / c.firing;
+    }
+    next.play();
+    c.step = step;
+  }
 }
 
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const objectVec = (): any => (uniform(new THREE.Vector4()) as any).onObjectUpdate(({ object }: any, self: any) => { self.value.copy(object.userData.fx); });
 
 /** fx.x = hover 0..1, fx.y = selected 0..1, fx.z = occupied 0..1 */

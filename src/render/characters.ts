@@ -22,6 +22,8 @@ export interface Look {
   dye?: number;
   /** 0..1, how much of the dye to use (1) and how colourful a texel must be to take it (0.3) */
   dyeAmount?: number; dyeFrom?: number;
+  /** only blue, green and purple take the dye: skin, hair, leather and wood stay as painted */
+  dyeCool?: boolean;
   /** light along the outline; it is what keeps enemies readable in the dark */
   rim: number; rimPower: number;
   metal?: number;
@@ -53,10 +55,11 @@ export interface Recipe {
   attach: Attachment[];
 }
 
-interface LookData { tint: THREE.Color; dye: THREE.Color; rim: THREE.Color; /** sat, dyeAmount, dyeFrom, metal */ k: THREE.Vector4 }
+interface LookData { tint: THREE.Color; dye: THREE.Color; rim: THREE.Color; /** sat, dyeAmount, dyeFrom, metal */ k: THREE.Vector4; cool: number }
 const dataOf = (l: Look): LookData => ({
   tint: new THREE.Color(l.tint), dye: new THREE.Color(l.dye ?? 0xffffff), rim: new THREE.Color(l.rim).multiplyScalar(l.rimPower * 1.9),
   k: new THREE.Vector4(l.sat, l.dye === undefined ? 0 : l.dyeAmount ?? 1, l.dyeFrom ?? 0.3, l.metal ?? 0),
+  cool: l.dyeCool ? 1 : 0,
 });
 const perObject = (initial: any, copy: (value: any, data: any) => void): any => (uniform(initial) as any).onObjectUpdate(({ object }: any, self: any) => { copy(self.value, object.userData); });
 
@@ -69,12 +72,13 @@ function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStan
   const dye = perObject(new THREE.Color(), (v, d) => { v.copy(d.look.dye); });
   const rim = perObject(new THREE.Color(), (v, d) => { v.copy(d.look.rim); });
   const k = perObject(new THREE.Vector4(), (v, d) => { v.copy(d.look.k); });
+  const cool = (uniform(0) as any).onObjectUpdate(({ object }: any) => object.userData.look.cool);
   const surf = map ? null : (attribute('surf', 'vec3') as any);
   const raw = (map ? (texture(map) as any).rgb : attribute('color', 'vec3')) as any;
   const high = raw.r.max(raw.g).max(raw.b);
   const chroma = high.sub(raw.r.min(raw.g).min(raw.b)).div(high.add(0.001));
   const luma = raw.dot(vec3(0.3, 0.59, 0.11));
-  const dyed = map ? mix(raw, dye.mul(luma.mul(1.7).add(0.03)), smoothstep(k.z, k.z.add(0.18), chroma).mul(k.y)) : raw;
+  const dyed = map ? mix(raw, dye.mul(luma.mul(1.7).add(0.03)), smoothstep(k.z, k.z.add(0.18), chroma).mul(k.y).mul(mix(float(1), step(raw.r.mul(1.1), raw.g.max(raw.b)), cool))) : raw;
   let base = map ? (saturation(dyed, mix(k.x, float(1), k.y.mul(0.6))) as any).mul(tint) : dyed;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   if (ghost) base = base.mul(0.35).add(vec3(0.02, 0.07, 0.11));
@@ -155,7 +159,7 @@ export class CharacterFactory {
 
   create(recipe: Recipe): Rig {
     let template = this.templates.get(recipe);
-    if (!template) this.templates.set(recipe, (template = this.build(recipe)));
+    if (!template) this.templates.set(recipe, (template = quiet(this.build(recipe))));
     const model = SkeletonUtils.clone(template);
     model.scale.setScalar(recipe.scale);
     const root = new THREE.Group();
@@ -177,11 +181,26 @@ export class CharacterFactory {
   action(rig: Rig, clip: string): THREE.AnimationAction {
     let a = rig.actions.get(clip);
     if (!a) {
-      const c = this.clips.get(clip);
+      const c = this.clips.get(clip) ?? this.part(clip);
       if (!c) throw new Error(`unknown clip "${clip}"`);
       rig.actions.set(clip, (a = rig.mixer.clipAction(c)));
     }
     return a;
+  }
+
+  /** "Name@from-to": these seconds of a clip. Cut by sampling, because many tracks have no keys in between. */
+  private part(name: string): THREE.AnimationClip | undefined {
+    const [, source, from, to] = /^(.+)@([\d.]+)-([\d.]+)$/.exec(name) ?? [];
+    const whole = this.clips.get(source);
+    if (!whole) return undefined;
+    const tracks = whole.tracks.map((t) => {
+      const at = (t as any).createInterpolant();
+      const times = [+from, ...[...t.times].filter((x) => x > +from && x < +to), +to];
+      return new (t.constructor as typeof THREE.KeyframeTrack)(t.name, times.map((x) => x - +from), times.flatMap((x) => [...at.evaluate(x)]) as any);
+    });
+    const c = new THREE.AnimationClip(name, +to - +from, tracks);
+    this.clips.set(name, c);
+    return c;
   }
 
   // ---- templates ---------------------------------------------------------
@@ -321,4 +340,11 @@ function rigid(geometry: THREE.BufferGeometry, skeleton: THREE.Skeleton, bone: n
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : bone)), 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
   return g;
+}
+
+/** Hides every branch of the skeleton in which there is nothing to draw: the renderer would search all bones of all people again in each pass. They still move the skin. */
+function quiet(o: THREE.Object3D): THREE.Object3D {
+  const draws = (x: THREE.Object3D): boolean => (x as THREE.Mesh).isMesh || !!x.userData.part || x.children.some(draws);
+  for (const c of o.children) if (draws(c)) quiet(c); else c.visible = false;
+  return o;
 }

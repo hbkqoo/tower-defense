@@ -11,6 +11,10 @@ export interface Seat {
   look: CrewId; x: number; y: number; z: number;
   /** clips: while waiting, and when the tower fires. fireTime = seconds the second one takes (default: its own length) */
   idle: string; fire: string; fireTime?: number;
+  /** what follows the attack before he waits again, one after the other: reloading, taking up another axe */
+  then?: [clip: string, seconds: number][];
+  /** turned to one side: marksmen do not stand square to their target */
+  yaw?: number;
   /** seconds into the attack at which this person acts; for crews that do not move as one */
   delay?: number;
 }
@@ -28,7 +32,8 @@ export interface Model {
 /** A tower on the board. */
 export interface TowerView {
   tower: Tower; root: THREE.Object3D; parts: Record<string, THREE.Object3D>;
-  crew: { seat: Seat; rig: Rig; firing: number; wait: number }[];
+  /** step: 0 = waiting, 1 = firing, 2 and more = what follows (Seat.then); firing = seconds left of it; pace = how much faster than usual */
+  crew: { seat: Seat; rig: Rig; firing: number; wait: number; step: number; pace: number }[];
   /** 1 right after a shot, then fading to 0 */
   recoil: number; yaw: number;
   /** x = power: 1 in use, near 0 while paralysed */
@@ -58,6 +63,10 @@ export interface Flight { p: Projectile; mesh: THREE.Object3D; from: THREE.Vecto
 export interface ShotLook {
   /** model of the projectile, pointing along +z; it is copied for every shot */
   model(w: Workshop): THREE.Object3D;
+  /** makes a copy of the model fit for this shot, when one kind of shot can look different */
+  dress?(mesh: THREE.Object3D, p: Projectile): void;
+  /** seconds by which it leaves later than in the rules, so that a volley is not one single bang; it still arrives in time */
+  delay?(p: Projectile): number;
   /** height of the arc (0 = straight) */
   arc?: number;
   /** height at which it arrives (1.15) */
@@ -66,9 +75,11 @@ export interface ShotLook {
   tumble?: [number, number, number];
   /** leaves the straight line: offset to the side and upwards at k = 0..1 of the way. Must be 0 at both ends. */
   drift?(p: Projectile, k: number): [side: number, up: number];
+  /** moves parts of the model while it flies; the model itself points where it goes or tumbles */
+  pose?(mesh: THREE.Object3D, p: Projectile): void;
   /** trail particles per second, and how to make one of them */
   rate?: number;
-  trail?(show: Show, x: number, y: number, z: number): void;
+  trail?(show: Show, x: number, y: number, z: number, p: Projectile): void;
   /** light it carries */
   light?: { color: THREE.Color; peak: number; range: number };
   /** sound and flash when it leaves the muzzle; for a volley this is called for every shot */
