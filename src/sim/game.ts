@@ -549,7 +549,7 @@ export class Game {
     t.aimX = t.beams[0].enemy.x;
     t.aimZ = t.beams[0].enemy.z;
     if (t.cooldown > 0) return;
-    t.cooldown = s.cooldown;
+    t.cooldown += s.cooldown;
     t.shots++;
     for (const b of t.beams) this.damage(b.enemy, s.damage * s.cooldown * Game.heat(s, b.t), s.type, t, 0, true);
     this.emit({ type: 'beam', tower: t });

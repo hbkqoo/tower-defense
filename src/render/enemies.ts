@@ -112,7 +112,7 @@ export class EnemyViews {
     const [dx, dz] = from ? [v.x - from.x, v.z - from.z] : [-enemy.dx, -enemy.dz];
     const far = Math.hypot(dx, dz) || 1;
     [v.dx, v.dz] = [dx / far, dz / far];
-    if (leaked) { v.fate = 'fall'; v.dying = 1.2; return; }
+    if (leaked) { v.dx = v.dz = 0; v.fate = 'fall'; v.dying = 1.2; return; }
     v.fate = boss ? 'fall' : fateOf(enemy, by);
     const look = ENEMY_LOOKS[enemy.def.id];
     const { edge, clip } = wayOf(v.fate);
@@ -171,6 +171,7 @@ export class EnemyViews {
       v.poison += ((e.poison.length ? 0.55 + 0.45 * Math.min(1, e.poison.length / 4) : 0) - v.poison) * ease;
       const tinge = v.burn > 0.3 ? v.burn : -v.poison;
       if (v.dying >= 0) {
+        if (dt === 0) continue; // paused: lightning must not go on shaking the body
         v.dying += dt;
         const boss = kind === 'boss';
         const way = wayOf(v.fate);
@@ -202,10 +203,13 @@ export class EnemyViews {
       if (!halted) for (const s of look.spin ?? []) rig.parts[s.part].rotation[s.axis] += s.speed * dt;
       rig.head.scale.setScalar(rig.headScale);
       // a blow throws it back; it swings upright again
-      v.reelVX += (-v.reelX * 190 - v.reelVX * 15) * dt;
-      v.reelVZ += (-v.reelZ * 190 - v.reelVZ * 15) * dt;
-      v.reelX = Math.max(-0.6, v.reelX + v.reelVX * dt);
-      v.reelZ += v.reelVZ * dt;
+      for (let left = dt; left > 0; left -= 1 / 60) { // in small steps: with a long one (3x speed, few frames) it would swing ever wider
+        const h = Math.min(left, 1 / 60);
+        v.reelVX += (-v.reelX * 190 - v.reelVX * 15) * h;
+        v.reelVZ += (-v.reelZ * 190 - v.reelVZ * 15) * h;
+        v.reelX = Math.max(-0.6, v.reelX + v.reelVX * h);
+        v.reelZ += v.reelVZ * h;
+      }
       rig.model.rotation.set(v.reelX, 0, v.reelZ);
       if (kind === 'wraith') {
         rig.model.position.y = 0.45 + 0.16 * Math.sin(now * 2.4 + v.bob);

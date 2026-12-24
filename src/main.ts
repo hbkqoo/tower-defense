@@ -8,6 +8,13 @@ import { Stage } from './render/stage';
 import { World } from './render/world';
 import { ENEMIES, TOWERS } from './sim/config';
 
+function fatal(text: string): void {
+  const box = document.createElement('p');
+  box.className = 'fatal';
+  box.textContent = text;
+  document.body.append(box);
+}
+
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const gpu = detectGpu();
@@ -40,6 +47,14 @@ async function boot(): Promise<void> {
     frames++;
     for (const resolve of waiting.splice(0)) resolve();
   });
+  // The graphics driver was restarted: without a picture the game must not go on unseen. Leaving the page saves it.
+  const lost = stage.renderer.onDeviceLost.bind(stage.renderer);
+  stage.renderer.onDeviceLost = (info) => {
+    lost(info);
+    void stage.renderer.setAnimationLoop(null);
+    app.audio.suspend(true);
+    fatal('顯示卡中斷了畫面，遊戲已停住。請重新整理頁面，就能接著玩這一局。');
+  };
   Object.assign(window, { __td: { app, stage, world, THREE, ENEMIES, TOWERS, COLORS, frames: () => frames, ready: () => usable, backend: stage.backendName } });
   const nextFrame = () => new Promise<void>((resolve) => { waiting.push(resolve); });
   app.nextFrame = nextFrame;
@@ -56,8 +71,5 @@ async function boot(): Promise<void> {
 
 boot().catch((e) => {
   console.error(e);
-  const box = document.createElement('p');
-  box.className = 'fatal';
-  box.textContent = `無法啟動遊戲：${e instanceof Error ? e.message : String(e)}。請更新 Chrome，並確認已開啟「使用圖形加速功能」。`;
-  document.body.append(box);
+  fatal(`無法啟動遊戲：${e instanceof Error ? e.message : String(e)}。請更新 Chrome，並確認已開啟「使用圖形加速功能」。`);
 });

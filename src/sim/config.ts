@@ -227,7 +227,7 @@ const ALL: EnemyDef[] = [
     boss: { phases: [0.7, 0.4], summon: ['rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2'], roarRange: 10, disableTime: 4, castTime: 1.8 },
   },
   {
-    id: 'boss4', kind: 'boss', tier: 3, name: '血斧蠻王 古倫', desc: '護甲極厚，戰吼範圍大，會帶出重甲戰士。用魔法傷害對付牠。', hp: 6200, speed: 0.75, reward: 300, leak: 20, radius: 1.6, armor: 0.6, resist: 0.1, slowEffect: 0.4, push: 0.1,
+    id: 'boss4', kind: 'boss', tier: 3, name: '血斧蠻王 古倫', desc: '護甲極厚，戰吼範圍大，會帶出骷髏戰士。用魔法傷害對付牠。', hp: 6200, speed: 0.75, reward: 300, leak: 20, radius: 1.6, armor: 0.6, resist: 0.1, slowEffect: 0.4, push: 0.1,
     boss: { phases: [0.7, 0.4], summon: ['warrior1', 'warrior1', 'warrior1', 'warrior1'], roarRange: 12.5, disableTime: 6, castTime: 2.2 },
   },
   {

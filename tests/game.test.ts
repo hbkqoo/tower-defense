@@ -468,9 +468,9 @@ describe('towers', () => {
     const early = lost(a);
     run(g, 5);
     const before = lost(a);
-    run(g, 1);
+    run(g, 10);
     expect(early).toBeLessThan(t.stats.damage * t.stats.rampMax! * 0.6);
-    expect((lost(a) - before) / (t.stats.damage * t.stats.rampMax!)).toBeCloseTo(1, 1);
+    expect((lost(a) - before) / 10 / (t.stats.damage * t.stats.rampMax!)).toBeCloseTo(1, 1); // as much as the panel promises
     const b = dummy(g, 'minion1', 11); // further ahead, but the beam does not let go
     run(g, 0.5);
     expect(t.beams.map((q) => q.enemy)).toEqual([a]);

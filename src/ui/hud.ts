@@ -84,6 +84,8 @@ export class Hud {
     this.panel.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') this.onHover(e); });
     this.panel.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') { act.preview(null); act.previewUpgrade(null); this.describe(null); } });
     this.panel.addEventListener('focusin', (e) => this.onHover(e));
+    const next = el(this.root, '.next');
+    new ResizeObserver(() => this.root.style.setProperty('--next', `${next.offsetHeight}px`)).observe(next);
     this.showTitle(1);
   }
 
@@ -205,7 +207,7 @@ export class Hud {
       const top = el(this.root, '.tools').getBoundingClientRect().bottom + 8;
       const upright = innerHeight > innerWidth;
       const left = upright ? (innerWidth - w) / 2 : x < innerWidth / 2 ? innerWidth - w - 8 : 8;
-      this.panel.style.transform = `translate(${Math.round(left)}px,${Math.round(upright && y < innerHeight - h - 12 ? innerHeight - h - 8 : top)}px)`;
+      this.panel.style.transform = `translate(${Math.round(left)}px,${Math.round(upright && y < innerHeight - h - 30 ? innerHeight - h - 8 : top)}px)`;
       return;
     }
     let px = side ? x + 70 : x - w / 2;
@@ -316,15 +318,17 @@ export class Hud {
     el(this.root, '.aim').hidden = !aiming;
   }
 
-  toast(title: string, text: string, icon = ICON.life, tone = ''): void {
+  /** foe: news about this enemy that must not be pushed out by others */
+  toast(title: string, text: string, icon = ICON.life, tone = '', foe?: EnemyId): void {
     const old = this.toasts.filter((x) => !x.foe);
     if (old.length > 1) this.toasts.splice(this.toasts.indexOf(old[0]), 1); // old news goes first
-    this.toasts.push({ title, text, icon, tone });
+    this.toasts.push({ title, text, icon, tone, foe });
   }
   /** Forgets everything about the previous game. */
   reset(): void {
     this.toasts.length = 0;
-    this.toastTimer = 0;
+    this.toastTimer = this.heraldTimer = 0;
+    el(this.root, '.herald').hidden = true;
     for (const k of ['nextWave', 'call', 'skill', 'boss']) delete this.last[k];
     el(this.root, '.toast').hidden = true;
     el(this.root, '.aim').hidden = true;
@@ -353,7 +357,7 @@ export class Hud {
     void e.offsetWidth;
     e.classList.add('pulse');
   }
-  setMuted(m: boolean): void { this.info.muted = m; el(this.root, '[data-a="mute"]').innerHTML = m ? ICON.mute : ICON.sound; }
+  setMuted(m: boolean): void { this.info.muted = m; for (const part of [this.root, this.overlay]) part.querySelectorAll('[data-a="mute"]').forEach((b) => { b.innerHTML = m ? ICON.mute : ICON.sound; }); }
 
   // ---- overlays ----------------------------------------------------------
   get overlayOpen(): boolean { return !this.overlay.hidden; }
@@ -373,7 +377,7 @@ export class Hud {
       <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
       <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd>聖火爆發</li></ul>
-      <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div>`;
+      <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div><button class="corner" data-a="mute" title="靜音（M）">${this.info.muted ? ICON.mute : ICON.sound}</button>`;
     this.renderTitle();
     if (!this.info.gpu.integrated) return;
     const note = el(this.overlay, '.gpu-note');
@@ -433,7 +437,7 @@ export class Hud {
     this.ready();
     el(this.overlay, '.resume-box').innerHTML = '<p class="note">上次的進度無法讀取，請重新開始。</p>';
   }
-  /** The map of the saved game could not be loaded: it can be tried again, and is not lost. */
+  /** A map could not be loaded. The saved game is not lost. */
   mayContinue(why: string): void {
     this.overlay.querySelector('.continue')?.setAttribute('aria-disabled', 'false');
     el(this.overlay, '.resume-box').insertAdjacentHTML('beforeend', `<p class="note">${why}</p>`);

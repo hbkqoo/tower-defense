@@ -80,10 +80,10 @@ export const unfinished = {
     const s = g.save();
     return !s ? 'nothing' : store.set(SAVE, JSON.stringify({ rules: RULES_ID, ...s })) ? 'kept' : 'refused';
   },
-  /** With a game: only if it is the one that is stored. Another tab may have left a different one meanwhile. */
-  drop(g?: Game): void {
+  /** Only if it is the one that is stored: another tab may have left a different one meanwhile. */
+  drop(g: Game | SavedGame): void {
     const s = this.peek();
-    if (!g || !s || (s.seed === g.firstSeed && s.level === g.level.id)) store.remove(SAVE);
+    if (!s || (g instanceof Game ? s.seed === g.firstSeed && s.level === g.level.id : JSON.stringify(s) === JSON.stringify(g))) store.remove(SAVE);
   },
   /** For showing what can be continued, without playing it again. */
   peek(): SavedGame | null {

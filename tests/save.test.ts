@@ -95,7 +95,7 @@ describe('the unfinished game in the browser', () => {
     expect(unfinished.keep(g)).toBe('kept');
     expect(unfinished.peek()).toMatchObject({ level: 2, difficulty: 'hard', mode: 'campaign' });
     expect(state(again()!)).toBe(state(g));
-    unfinished.drop();
+    unfinished.drop(g);
     expect(again()).toBeNull();
   });
   it('is ignored after a change of the rules and when damaged', () => {
@@ -118,6 +118,12 @@ describe('the unfinished game in the browser', () => {
     unfinished.drop(mine);
     expect(unfinished.peek()?.level).toBe(3);
     unfinished.drop(Game.restore(other.save()!)!); // the same game, played on in another tab
+    expect(unfinished.peek()).toBeNull();
+    unfinished.keep(mine);
+    const damaged = { ...unfinished.peek()!, steps: 3 }; // could not be restored; meanwhile another tab has left a good one
+    unfinished.drop(damaged);
+    expect(unfinished.peek()?.level).toBe(1);
+    unfinished.drop(unfinished.peek()!);
     expect(unfinished.peek()).toBeNull();
   });
   it('lasts until the page closes when the browser stores nothing', () => {

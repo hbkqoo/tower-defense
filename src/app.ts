@@ -107,17 +107,18 @@ export class App {
     canvas.addEventListener('pointerleave', () => { if (!this.touch) this.pointer.set(-1, -1); });
     canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY }; if (e.button === 2 && this.aiming) this.aim(false); });
     // aiming by touch: the finger drags the circle around and lets go where the fire is to come down
-    canvas.addEventListener('pointerup', (e) => { if (this.touch && this.aiming && e.isPrimary) { at(e); this.strike(); } });
+    canvas.addEventListener('pointerup', (e) => { if (this.touch && this.aiming && e.isPrimary && !this.camera.gesture) { at(e); this.strike(); this.downAt.x = Infinity; } }); // the click of the same tap is not meant for the board
     canvas.addEventListener('click', (e) => {
-      if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > (this.touch ? 14 : 6) || this.camera.gesture) return;
+      if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > (this.touch ? 14 : 6) || (this.touch && this.camera.gesture)) return;
       this.pointer.set(e.clientX, e.clientY);
       this.clickBoard();
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) return;
+      if (!document.hidden) { if (!this.paused) this.audio.suspend(false); return; }
       this.keep();
       if (this.started && !this.paused && this.endDelay < 0 && !this.hud.overlayOpen) this.togglePause();
+      this.audio.suspend(true); // also on the title and behind the result
     });
     window.addEventListener('pagehide', () => this.keep());
   }
@@ -131,7 +132,13 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? saved!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
     this.hud.choose(level);
-    await this.bring(level, () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()]);
+    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()];
+    try { await this.bring(level, more); } catch (e) {
+      if (level === 1) throw e;
+      console.error(e); // one map that cannot be loaded must not keep the others shut
+      this.hud.choose(1);
+      await this.bring(1, more);
+    }
   }
   private again = false;
   /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
@@ -172,13 +179,17 @@ export class App {
   async open(id: LevelId): Promise<void> {
     if (this.started || this.hud.locked || !this.progress.unlocked(id)) return;
     this.hud.choose(id);
-    store.set('td.level', String(id));
     try {
-      if (await this.bring(id)) this.hud.ready();
-    } catch (e) {
-      console.error(e);
-      this.hud.loading('這張地圖載入失敗，請再選一次');
-    }
+      if (!(await this.bring(id))) return;
+      store.set('td.level', String(id));
+      this.hud.ready();
+    } catch (e) { this.failed(e, '這張地圖載入失敗，請再試一次。'); }
+  }
+  /** A map could not be loaded: the one on the stage can still be played. */
+  private failed(e: unknown, why: string): void {
+    console.error(e);
+    if (this.warmed) { this.hud.choose(this.warmed); this.hud.ready(); } else this.hud.loading('請選一張地圖');
+    this.hud.mayContinue(why);
   }
 
   /** Draws everything once below the ground for a few frames: shaders and buffers are then ready before they are needed. */
@@ -239,10 +250,8 @@ export class App {
     try {
       if (!(await this.bring(saved.level))) { this.hud.lock(false); return; }
     } catch (e) {
-      console.error(e);
       this.hud.lock(false);
-      if (this.warmed) { this.hud.choose(this.warmed); this.hud.ready(); } else this.hud.loading('請選一張地圖');
-      this.hud.mayContinue('地圖載入失敗，上次的進度還在，請再試一次。');
+      this.failed(e, '地圖載入失敗，上次的進度還在，請再試一次。');
       return;
     }
     this.hud.loading('載入上次的進度…');
@@ -250,14 +259,14 @@ export class App {
     this.hud.lock(false);
     if (this.started) return;
     const game = Game.restore(saved);
-    if (!game) { unfinished.drop(); this.hud.lostSave(); return; }
+    if (!game) { unfinished.drop(saved); this.hud.lostSave(); return; }
     this.begin(game);
     for (const t of game.towers) this.towers.place(t, 'quiet');
     for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); }
     for (const z of game.zones) this.fx.addZone(z);
     for (const p of game.projectiles) { const v = this.towers.view(p.tower); if (v) this.shots.resume(v, p); }
     this.paused = true;
-    this.hud.showPause('歡迎回來');
+    this.hud.showPause('歡迎回來', this.refused);
   }
 
   restart(): void {
@@ -398,12 +407,14 @@ export class App {
     this.select(p === this.selected ? -1 : p);
   }
   private onKey(e: KeyboardEvent): void {
-    if (!this.started || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Space') e.preventDefault(); // also for repeats: a held key must not press the button that has the focus
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'KeyM' && !e.repeat) { this.hud.setMuted(this.audio.toggleMute()); return; } // also on the title, where the music goes on
+    if (!this.started) return;
+    // also for repeats: a held key must not press the button that has the focus. Below the result there is nothing to pause: a new press works as usual.
+    if (e.code === 'Space' && (e.repeat || !this.over || !this.hud.overlayOpen)) e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'Space') { this.togglePause(); return; }
     if (e.code === 'Escape') { if (this.aiming) this.aim(false); else if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
-    if (e.code === 'KeyM') { this.hud.setMuted(this.audio.toggleMute()); return; }
     if (this.paused || this.over) return;
     if (e.code === 'KeyF') this.cycleSpeed();
     if (e.code === 'KeyN') this.callWave();
@@ -440,7 +451,7 @@ export class App {
           this.bloodTarget = 1;
           audio.loop('music', 0);
           audio.loop('boss', 1);
-          this.hud.toast('血月升起', `${boss.name}來了${game.wave === game.totalWaves ? '，這是最後一波' : ''}。`, undefined, 'foe');
+          this.hud.toast('血月升起', `${boss.name}來了${game.wave === game.totalWaves ? '，這是最後一波' : ''}。`, undefined, 'foe', boss.id as EnemyId);
         }
         break;
       case 'waveCleared':
@@ -522,7 +533,7 @@ export class App {
         fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, hot, 0.8);
         fx.mark('cracks', e.enemy.x, e.enemy.z, 4, hot, { life: 2, last: 5, end, lines: 0.8, soot: 0.7, grow: 0.25 });
         for (const wait of [0, 0.14, 0.28]) fx.later(wait, () => fx.shock(e.enemy.x, 2.5, e.enemy.z, e.enemy.def.boss!.roarRange, 0.6, 0.8));
-        for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime, end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
+        for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime * Math.min(this.speed, 2) / this.speed, end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
         audio.play('roar', e.enemy.x);
         if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
@@ -585,6 +596,7 @@ export class App {
         this.select(-1);
         this.aim(false);
         for (const t of game.towers) t.beams = [];
+        game.projectiles = []; // the rules stand still from now on: they would hang in the air
         unfinished.drop(game);
         // recorded at once: the page may be closed before the result is shown
         this.result = { first: !this.progress.cleared(game.level.id), ...this.progress.finish(game) };
@@ -645,7 +657,7 @@ export class App {
 
     if (this.started) {
       const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
-      this.hud.update(game, dt, this.speed, boss, this.aiming);
+      this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, this.aiming);
       if (this.selected >= 0) { const p = this.project(pads[this.selected].x, 1.6, pads[this.selected].z); if (p) this.hud.placePanel(p.x, p.y); }
     }
     this.stage.render();

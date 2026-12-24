@@ -451,6 +451,7 @@ async def trouble(r: Run) -> None:
     # impatient clicks while the game is brought back
     await p.click(".continue")
     await r.pause(400)
+    await r.ev("localStorage['td.save'] = JSON.stringify({ ...JSON.parse(localStorage['td.save']), level: 1, seed: 5 })")  # another tab leaves a different game meanwhile
     for js in ("document.querySelector(\"[data-level='5']\").click()", "void __td.app.open(5)", "__td.app.start()", "void __td.app.resume()", "document.querySelector('.continue')?.click()"):
         await r.ev(js)
     r.check("the saved game comes back", await r.until("__td.app.started && __td.app.paused", 30))
@@ -468,11 +469,24 @@ async def trouble(r: Run) -> None:
     broken = True
     await p.click(".continue")
     r.check("says that the map could not be loaded", await r.until(f"{note}.includes('還在')", 15), await r.ev(note))
+    await p.click("[data-level='4']")
+    r.check("another map cannot be loaded either: the present one can still be played", await r.until(f"{note}?.includes('這張地圖載入失敗') && {title}", 15) and await r.ev("document.querySelector('.continue').getAttribute('aria-disabled')") == "false")
     r.check("nothing was started, nothing is lost", not await r.ev("__td.app.started") and await r.ev("localStorage['td.save']") == save and await r.ev("__td.world.level.id") == 1 and await r.ev(title))
     await r.shot("not_loaded")
     broken = False
     await p.click(".continue")
     r.check("the second try succeeds", await r.until("__td.app.started && __td.world.level.id === 3", 30) and await r.ev(STATE) == before)
+    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "isTrusted" not in line and "Event" not in line]
+
+    # the map chosen last cannot be loaded any more
+    await p.click('[data-a="title"]')
+    await p.unroute("**/textures/*", textures)
+    await p.route("**/textures/large_grey_tiles*", lambda route: route.abort())
+    await r.ev("localStorage['td.level'] = '4'")
+    await reload()
+    r.check("the game opens with the first map", await r.ev("__td.world.level.id") == 1 and await r.ev(title) and await r.ev("!!document.querySelector('.continue')"))
+    await p.unroute("**/textures/large_grey_tiles*")
+    await p.route("**/textures/*", textures)
     r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "isTrusted" not in line and "Event" not in line]
 
     # the results are gone, the save is not
@@ -517,6 +531,7 @@ async def trouble(r: Run) -> None:
     await p.click('[data-a="title"]')
     await p.click(".continue")
     r.check("one can still go on from the title", await r.until("__td.app.started && __td.app.paused", 20) and await r.ev(STATE) == before)
+    r.check("and is told again that nothing can be stored", "不讓遊戲儲存" in await r.ev("document.querySelector('.overlay').textContent") and await r.ev("document.querySelector('[data-q=medium]').dataset.sure") == "結束這一局？")
     await r.ev("(() => { const a = __td.app; a.togglePause(); a.game.finish(true); })()")
     await r.until("!!document.querySelector('.overlay.won') && !document.querySelector('.overlay').hidden", 12)
     r.check("the result is said to be gone with the tab", "關閉分頁後" in await r.ev("document.querySelector('.overlay').textContent"))
@@ -595,6 +610,21 @@ async def webgl(r: Run) -> None:
     r.check("the next map loads", await r.until("__td.world.level.id === 5 && __td.app.game.level.id === 5 && document.querySelector('[data-a=start]').textContent === '點燃聖火'", 60))
     await r.pause(500)
     await r.shot("map5")
+    await r.start()
+    await r.ev("__td.app.callWave()")
+    await r.until("__td.app.game.time > 1", 10)
+    r.logs = [line for line in r.logs if "Lost" not in line]
+    before = list(r.logs)
+    await r.ev("document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
+    r.check("says that the graphics card has gone", await r.until("document.querySelector('.fatal')?.textContent.includes('重新整理')", 5))
+    steps = await r.ev("__td.app.game.steps")
+    await r.pause(700)
+    r.check("and does not go on without a picture", await r.ev("__td.app.game.steps") == steps)
+    await r.shot("lost_card")
+    r.logs = before  # the browser reports the loss as well
+    await r.page.reload()
+    r.check("after reloading the game can be continued", await r.until("window.__td?.ready() && !!document.querySelector('.continue')", 60))
+    r.logs = [line for line in r.logs if "Failed to fetch" not in line and "ontext" not in line]
 
 
 async def boot(r: Run) -> None:
@@ -619,6 +649,115 @@ async def boot(r: Run) -> None:
         state = await page.evaluate("[localStorage.getItem('td.auto'), __td.app.audio.volume.music, __td.world.level.id].join('|')")
         r.check(name, state == "|0.7|1", state)
         await context.close()
+
+
+async def edges(r: Run) -> None:
+    """Moments that only come together now and then: few frames at 3x speed, a pause while something dies, the end while a shot is in the air, a mouse after a finger."""
+    p = r.page
+    await r.open("q=low")
+    await r.start()
+    sound = "__td.app.audio.ctx.state"
+    await r.ev("__td.app.game.gold = 9999, ['ballista', 'cannon', 'catapult', 'storm', 'holy'].forEach((k, i) => __td.app.build(i, k)), __td.app.callWave(), __td.app.speed = 3")
+    await r.until("__td.app.game.kills > 2", 30)
+    worst = await r.ev("""() => { const a = __td.app, g = a.game; let worst = 0; g.callWave(); a.speed = 3; g.lives = 9999;
+      for (let i = 0; i < 160; i++) { a.frame(0.1, performance.now() / 1000 + i * 0.1); for (const e of g.enemies) e.hp = Math.max(e.hp, e.maxHp * 0.6); for (const v of a.enemies.views.values()) worst = Math.max(worst, Math.abs(v.reelX), Math.abs(v.reelZ)); } return worst; }""")
+    r.check("ten pictures a second at 3x speed: a blow does not make anyone spin", 0.02 < worst < 0.75, round(worst, 2))
+
+    # a pause while lightning is killing someone; the introductions wait until it is over
+    await r.until("[...__td.app.enemies.views.values()].some((v) => v.dying < 0 && !v.lord)", 20)
+    await r.ev("(() => { const v = [...__td.app.enemies.views.values()].find((q) => q.dying < 0 && !q.lord); v.fate = 'shock'; v.dying = 0.05; window.__v = v; const h = __td.app.hud; h.toasts.length = 0; h.toastTimer = 0; h.toast('甲', '一'); h.toast('乙', '二'); __td.app.togglePause(); })()")
+    r.check("pause", await r.ev("__td.app.paused"))
+    still = await r.ev("async () => { const seen = new Set(); for (let i = 0; i < 40; i++) { await new Promise((f) => setTimeout(f, 20)); seen.add(__v.rig.fx.x + '/' + __v.dying); } return seen.size; }")
+    r.check("who is dying stands still during a pause", still == 1, still)
+    await r.pause(4000)
+    r.check("messages wait during a pause", await r.ev("__td.app.hud.toasts.length") >= 1, await r.ev("document.querySelector('.toast').textContent"))
+    await p.keyboard.press(" ")
+    r.check("and come afterwards", await r.until("document.querySelector('.toast').textContent.includes('乙')", 8))
+
+    # an enemy that has got through dissolves at the fire
+    await r.ev("__td.app.speed = 1, __td.app.callWave()")
+    await r.until("[...__td.app.enemies.views.values()].some((v) => v.dying < 0 && !v.lord)", 20)
+    moved = await r.ev("""() => { const a = __td.app, g = a.game, v = [...a.enemies.views.values()].find((q) => q.dying < 0 && !q.lord); if (!v) return 'nobody there';
+      const { x, z } = v; a.enemies.die(v.enemy, true); const at = v.rig.model.parent.position; let far = 0; for (let i = 0; i < 12; i++) { a.enemies.update(0.02, 0, g, a.fx.glow, a.fx.smoke); far = Math.max(far, Math.hypot(at.x - x, at.z - z)); } return far; }""")
+    r.check("who gets through to the fire does not jump back", isinstance(moved, (int, float)) and moved < 0.2, moved)
+
+    # the name of a boss belongs to that game
+    await r.ev("__td.app.hud.herald(__td.ENEMIES.boss1)")
+    r.check("the boss is announced", await r.ev("!document.querySelector('.herald').hidden"))
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="restart"]')
+    if not await r.until("__td.app.game.wave === 0", 1):
+        await p.click('[data-a="restart"]')
+    r.check("a new game does not show him any more", await r.until("__td.app.game.wave === 0 && document.querySelector('.herald').hidden", 3))
+    r.check("no menu of the browser above the interface", await r.ev("(() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector('.next').dispatchEvent(e); return e.defaultPrevented; })()"))
+
+    # the end comes while shots are in the air
+    await r.ev("__td.app.game.gold = 9999, [0, 1, 2, 3, 4, 5].forEach((i) => __td.app.build(i, 'catapult')), __td.app.callWave(), __td.app.speed = 1")
+    r.check("shots in the air", await r.until("(() => { const a = __td.app; if (a.shots.flights.size < 1 || !a.game.projectiles.some((q) => q.duration - q.t > 0.25)) return false; const e = a.game.enemies.find((q) => !q.dead); a.game.lives = 1; e.emerge = 0; e.dist = a.game.level.path.length + 1; return true; })()", 40))
+    r.check("the game is lost", await r.until("__td.app.game.phase === 'lost'", 3))
+    await r.pause(150)
+    r.check("nothing hangs in the air", await r.ev("__td.app.shots.flights.size") == 0)
+    await r.until("!document.querySelector('.overlay').hidden", 6)
+    await r.pause(300)
+    await p.keyboard.press(" ")
+    r.check("the space bar presses the button below the result", await r.until("__td.app.game.phase === 'ready' && document.querySelector('.overlay').hidden", 3))
+
+    # sound on the title
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="title"]')
+    r.check("the music goes on behind the title", await r.until(f"{sound} === 'running'", 3))
+    await p.keyboard.press("m")
+    r.check("M silences the title", await r.ev("__td.app.audio.muted"))
+    await p.click('.corner[data-a="mute"]')
+    r.check("so does its button", not await r.ev("__td.app.audio.muted"))
+    await r.shot("title")
+    hide = "(on) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); }"
+    await r.ev(hide, True)
+    r.check("silence while another tab is open", await r.until(f"{sound} === 'suspended'", 3))
+    await r.ev(hide, False)
+    r.check("and sound again afterwards", await r.until(f"{sound} === 'running'", 3))
+
+    # a computer with a touch screen and a mouse, and with animations switched off in Windows
+    context = await p.context.browser.new_context(viewport={"width": 1280, "height": 800}, has_touch=True, reduced_motion="reduce")
+    r.page = p = await context.new_page()
+    r.watch(p)
+    await p.goto(f"{r.base}/?q=low")
+    r.check("game loads", await r.until("window.__td?.ready()", 60))
+    await p.click(START)
+    await r.pause(2500)
+    cdp = await context.new_cdp_session(p)
+
+    async def fingers(kind: str, *at: tuple[float, float]) -> None:
+        await cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(at)]})
+
+    await fingers("touchStart", (600, 420))
+    for i in range(1, 7):
+        await fingers("touchMove", (600 + i * 12, 420))
+    await fingers("touchEnd")
+    await r.pause(600)
+    r.check("a finger has turned the view", await r.ev("__td.app.camera.gesture"))
+    await r.click_pad(4)
+    r.check("the mouse still selects afterwards", await r.ev("__td.app.selected") == 4)
+    await r.ev("__td.app.select(-1), __td.app.callWave()")
+    await p.click(".skill")
+    await fingers("touchStart", (600, 420))
+    await fingers("touchStart", (600, 420), (700, 420))
+    for i in range(1, 7):
+        await fingers("touchMove", (600 - i * 8, 420), (700 + i * 8, 420))
+    await fingers("touchEnd", (748, 420))
+    await fingers("touchEnd")
+    await r.pause(300)
+    r.check("two fingers while aiming only zoom", await r.ev("__td.app.aiming && __td.app.game.skillT === 0"))
+    await p.touchscreen.tap(*await r.pad(4))
+    r.check("a tap then calls the fire down", await r.until("__td.app.game.skillT > 40", 2))
+    await r.pause(400)
+    r.check("and opens nothing", await r.ev("__td.app.selected") == -1)
+    await r.ev("__td.app.hud.herald(__td.ENEMIES.boss1), __td.app.hud.float('+7', 400, 300, '')")
+    await r.pause(300)
+    r.check("without animations the boss is still announced", await r.ev("+getComputedStyle(document.querySelector('.herald')).opacity") > 0.9)
+    r.check("and the numbers can be read", await r.ev("+getComputedStyle(document.querySelector('.floaters span')).opacity") > 0.5)
+    await r.shot("calm")
+    await context.close()
 
 
 async def touch(r: Run) -> None:
@@ -693,7 +832,7 @@ async def touch(r: Run) -> None:
         await context.close()
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "endless": endless, "lose": lose, "webgl": webgl, "touch": touch,
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

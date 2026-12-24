@@ -17,7 +17,7 @@ export class CameraRig {
   gesture = false;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, dom: HTMLElement) {
-    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', (e) => e.preventDefault()); // a right drag may end above the interface
     dom.addEventListener('wheel', (e) => { e.preventDefault(); this.want.dist *= Math.exp(Math.sign(e.deltaY) * 0.1); this.limit(); }, { passive: false });
     dom.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch') return;
