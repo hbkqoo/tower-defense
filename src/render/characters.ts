@@ -31,7 +31,7 @@ function bodyMaterial(map: THREE.Texture, look: Look): THREE.MeshStandardNodeMat
   let base = saturation(texture(map).rgb as any, float(look.sat)).mul(new THREE.Color(look.tint) as any) as any;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   if (look.ghost) base = base.mul(0.35).add(vec3(0.02, 0.07, 0.11));
-  m.colorNode = mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.35, 0.2, 0.15)), fx.z.mul(0.6));
+  m.colorNode = mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.45, 0.28, 0.2)), fx.z.mul(0.45));
   m.roughnessNode = mix(float(look.metal ? 0.5 : 0.78), float(0.18), fx.y);
   m.metalness = look.metal ?? 0;
   const fresnel = (normalView as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(2.6);
@@ -41,7 +41,7 @@ function bodyMaterial(map: THREE.Texture, look: Look): THREE.MeshStandardNodeMat
   m.emissiveNode = fresnel.mul(upper).mul(new THREE.Color(look.rim) as any).mul(look.rimPower * 1.9).add(base.mul(look.ghost ? 0 : 0.13).mul(vec3(0.85, 0.95, 1.2)))
     .add(vec3(1.5, 1.3, 1.1).mul(fx.x))
     .add(vec3(0.1, 0.35, 0.6).mul(fx.y).mul(fresnel.add(0.12)))
-    .add(vec3(3.2, 0.8, 0.1).mul(fx.z).mul(smoothstep(0.55, 0.85, n)).mul(0.7))
+    .add(vec3(1.5, 0.32, 0.03).mul(fx.z).mul(smoothstep(0.62, 0.95, n)))
     .add(mix(vec3(6, 1.6, 0.25), vec3(0.6, 4, 5.5), look.ghost ? 1 : 0).mul(edge)) as any;
   m.maskNode = (Fn(() => n.greaterThan(fx.w.mul(1.05)).or(fx.w.lessThan(0.001))) as any)();
   if (look.ghost) {

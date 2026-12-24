@@ -183,7 +183,8 @@ export class Hud {
     }
   }
 
-  toast(title: string, text: string, icon = ICON.life, tone = ''): void { if (this.toasts.length < 4) this.toasts.push({ title, text, icon, tone }); }
+  toast(title: string, text: string, icon = ICON.life, tone = ''): void { if (this.toasts.length > 1) this.toasts.shift(); // old news goes first
+    this.toasts.push({ title, text, icon, tone }); }
   announceEnemy(kind: EnemyKind): void { this.toast(ENEMIES[kind].name, ENEMIES[kind].desc, ENEMY_ICON[kind], 'foe'); }
 
   float(text: string, x: number, y: number, cls: string): void {
