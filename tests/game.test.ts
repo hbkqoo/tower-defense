@@ -78,12 +78,12 @@ describe('economy', () => {
 });
 
 describe('config', () => {
-  it('there are ten towers, the musket has the longest range and ordinary accuracy', () => {
+  it('there are ten towers, the musket has the longest range and hits 99 times of 100', () => {
     expect(TOWER_KINDS).toHaveLength(10);
     for (const pick of [(k: TowerKind) => TOWERS[k].levels[0], (k: TowerKind) => TOWERS[k].levels[1], (k: TowerKind) => TOWERS[k].branches.a, (k: TowerKind) => TOWERS[k].branches.b]) {
       for (const k of TOWER_KINDS) if (k !== 'musket') expect(pick(k).range, k).toBeLessThan(pick('musket').range);
     }
-    expect(TOWERS.musket.levels[0].accuracy).toBe(0.75);
+    for (const s of [...TOWERS.musket.levels, TOWERS.musket.branches.a, TOWERS.musket.branches.b]) expect(s.accuracy, s.name).toBe(0.99);
   });
   it('there are 15 ordinary enemies and 5 bosses, each with its own name and description', () => {
     expect(ENEMY_IDS).toHaveLength(20);
@@ -397,17 +397,18 @@ describe('towers', () => {
     }
   });
   it('a musket hits as often as it says and a miss hurts nobody', () => {
-    for (const [branch, accuracy] of [[null, 0.75], ['a', 0.95]] as const) {
+    for (const branch of [null, 'a', 'b'] as const) {
       const g = board();
       const t = branch ? final(g, 1, 'musket', branch) : g.build(1, 'musket')!;
+      const accuracy = t.stats.accuracy!;
       dummy(g, 'minion1', 10);
       dummy(g, 'minion1', 11);
       let shots = 0;
       let misses = 0;
       run(g, 900, (ev) => { if (ev.type === 'impact') { shots++; if (ev.projectile.miss) misses++; } });
       expect(shots).toBeGreaterThan(300);
-      expect(1 - misses / shots).toBeGreaterThan(accuracy - 0.06);
-      expect(1 - misses / shots).toBeLessThan(accuracy + 0.06);
+      expect(misses).toBeGreaterThan(0);
+      expect(Math.abs(1 - misses / shots - accuracy)).toBeLessThan(0.015);
       expect(t.dealt / t.stats.damage).toBeCloseTo(shots - misses);
     }
   });

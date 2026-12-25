@@ -65,14 +65,14 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
     },
   },
   musket: {
-    kind: 'musket', name: '火槍塔', summary: '射程最遠，有時會射偏',
+    kind: 'musket', name: '火槍塔', summary: '射程最遠，幾乎不會射偏',
     levels: [
-      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，命中率 75%。', cost: 130, range: 13.5, cooldown: 1.6, damage: 52, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75 },
-      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 1.5, damage: 84, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75 },
+      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，命中率 99%。', cost: 130, range: 13.5, cooldown: 1.6, damage: 52, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99 },
+      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 1.5, damage: 84, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99 },
     ],
     branches: {
-      a: { name: '神射手', desc: '命中率 95%，射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 2.4, damage: 300, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, accuracy: 0.95, pierce: 0.7, targeting: 'strong' },
-      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 1.7, damage: 100, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.75, volley: 3 },
+      a: { name: '神射手', desc: '射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 2.4, damage: 300, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, accuracy: 0.99, pierce: 0.7, targeting: 'strong' },
+      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 1.7, damage: 100, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99, volley: 3 },
     },
   },
   cannon: {
