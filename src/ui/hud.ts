@@ -2,7 +2,7 @@ import type { Channel } from '../audio';
 import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  BRANCHES, DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
@@ -38,7 +38,8 @@ export class Hud {
   private panelAt = 0;
   private toastTimer = 0;
   private heraldTimer = 0;
-  private toasts: { title: string; text: string; icon: string; tone: string; foe?: string }[] = [];
+  /** foe: news about an enemy; once: something that is told only once. Neither makes room for later news. */
+  private toasts: { title: string; text: string; icon: string; tone: string; foe?: string; once?: boolean }[] = [];
   private last: Record<string, string> = {};
   private game: Game | null = null;
   private selected: { pad: number; tower: Tower | null } | null = null;
@@ -184,8 +185,9 @@ export class Hud {
       this.panel.className = `panel tower ${t.kind}`;
       this.panel.innerHTML = `<header><span class="ico">${TOWER_ICON[t.kind]}</span><div><b>${s.name}</b><small>第 ${t.level} 級　擊殺 <span class="kills"></span><span class="haste"></span></small></div><button class="x" data-a="close" title="關閉">×</button></header>
         <dl>${statRows(s)}</dl>
+        ${comboRow(t.kind, s)}
         ${s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
-        ${options.length > 1 ? '<p class="choose">三條路線選一條，之後不能更換</p>' : ''}${options.map((o, i) => `<button class="up" data-up="${o.branch}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}${options.length > 1 ? `<i>→ ${TOWERS[t.kind].paths[o.branch][1].name}</i>` : ''}</b><small>${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
+        ${options.length > 1 ? '<p class="choose">三條路線選一條，之後不能更換</p>' : ''}${options.map((o, i) => `<button class="up" data-up="${o.branch}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}${options.length > 1 ? `<i>→ ${TOWERS[t.kind].paths[o.branch][1].name}</i>` : ''}</b><small>${o.stats.desc}${gained(t, o.stats)}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
         <button class="sell" data-sell><kbd>X</kbd><span class="wide">拆除，取回 ${g.sellValue(t)} 金幣</span><span class="tight">拆除 +${g.sellValue(t)}</span></button>`;
     }
     this.panel.hidden = false;
@@ -198,7 +200,7 @@ export class Hud {
     for (const c of this.panel.querySelectorAll<HTMLElement>('.card')) c.classList.toggle('armed', c.dataset.build === this.armed);
     if (!kind) { box.innerHTML = '<span class="fine">把游標移到塔上看說明</span><span class="coarse">點一下看說明，再點一次建造</span>'; return; }
     const { base: s, paths, summary } = TOWERS[kind];
-    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>`;
+    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
   }
 
   /** x, y: a little above the place it belongs to; ground: where that place is */
@@ -329,7 +331,7 @@ export class Hud {
 
   /** foe: news about this enemy that must not be pushed out by others */
   toast(title: string, text: string, icon = ICON.life, tone = '', foe?: EnemyId): void {
-    const old = this.toasts.filter((x) => !x.foe);
+    const old = this.toasts.filter((x) => !x.foe && !x.once);
     if (old.length > 1) this.toasts.splice(this.toasts.indexOf(old[0]), 1); // old news goes first
     const news = { title, text, icon, tone, foe };
     if (foe) this.toasts.unshift(news); else this.toasts.push(news); // a lord does not wait until everybody else has been introduced
@@ -349,6 +351,9 @@ export class Hud {
     const news = { title: ENEMIES[id].name, text: ENEMIES[id].desc, icon: face(id), tone: 'foe', foe: id };
     if (now) { this.toasts.unshift(news); this.toastTimer = 0; } else this.toasts.push(news);
   }
+
+  /** The first time two towers work together. */
+  announceCombo(id: ComboId): void { this.toasts.push({ title: `連攜：${COMBOS[id].name}`, text: COMBOS[id].desc, icon: ICON.link, tone: '', once: true }); }
 
   float(text: string, x: number, y: number, cls: string): void {
     const box = el(this.root, '.floaters');
@@ -488,6 +493,17 @@ export class Hud {
       ${next ? `<button class="go" data-a="next-level">前往第 ${g.level.id + 1} 關</button><button class="ghost" data-a="restart">再玩一次這一關</button>` : '<button class="go" data-a="restart">再來一局</button>'}<button class="ghost" data-a="title">選擇關卡</button></div>`;
     this.openOverlay();
   }
+}
+
+/** Which combos this tower takes part in, and with whom. */
+function comboRow(kind: TowerKind, s: TowerStats): string {
+  const list = combosOf(kind, s);
+  return list.length ? `<p class="combos"><span>${ICON.link}連攜</span>${list.map(({ id, partner }) => `<span class="${id}" title="${COMBOS[id].desc}"><b>${COMBOS[id].name}</b> ＋${partner}</span>`).join('')}</p>` : '';
+}
+/** What an upgrade adds to them. */
+function gained(t: Tower, s: TowerStats): string {
+  const had = new Set(combosOf(t.kind, t.stats).map((c) => c.id));
+  return combosOf(t.kind, s).filter((c) => !had.has(c.id)).map((c) => `<em class="${c.id}" title="${COMBOS[c.id].desc}">新連攜「${COMBOS[c.id].name}」</em>`).join('');
 }
 
 function statRows(s: TowerStats): string {

@@ -1,6 +1,6 @@
 import {
-  BRANCHES, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, STEP, TARGETINGS, TOWERS, hpScale,
-  type Branch, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, STEP, TARGETINGS, TOWERS, hpScale,
+  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type Targeting, type TowerKind, type TowerStats,
 } from './config';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
@@ -17,6 +17,8 @@ export interface Enemy {
   brittle: number; brittleT: number; bounty: number; bountyT: number;
   /** distance still to be thrown back, and seconds of standing firm afterwards */
   push: number; firmT: number;
+  /** combos that have just happened to it: the time from which they can again */
+  rest: Partial<Record<ComboId, number>>;
   castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
 }
 export interface Tower {
@@ -52,6 +54,7 @@ export type GameEvent =
   | { type: 'shoot'; tower: Tower; projectile: Projectile } | { type: 'impact'; projectile: Projectile; x: number; z: number } | { type: 'strike'; projectile: Projectile; enemy: Enemy }
   | { type: 'chain'; tower: Tower; points: { x: number; z: number; id: number }[] } | { type: 'smite'; tower: Tower; x: number; z: number; r: number }
   | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; to: { x: number; z: number }[] }
+  | { type: 'combo'; id: ComboId; enemy: Enemy; r: number; to: { x: number; z: number }[] }
   | { type: 'skill'; x: number; z: number; r: number; delay: number } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean };
 
 /** What the player did, and after how many steps. */
@@ -60,7 +63,7 @@ type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [ste
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -318,7 +321,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);
@@ -537,14 +540,18 @@ export class Game {
     const struck = new Set([first]);
     let current = first;
     let amount = s.damage;
+    let jumps = s.chain!;
+    const conduct = (e: Enemy) => { if (jumps === s.chain && this.chilled(e)) { jumps += COMBOS.conduct.jumps; this.combo('conduct', e); } };
+    conduct(first);
     this.zap(first, amount, t);
-    while (struck.size < s.chain!) {
+    while (struck.size < jumps) {
       const next = this.enemies.filter((e) => this.hittable(e) && !struck.has(e) && Math.hypot(e.x - current.x, e.z - current.z) <= 4.2)
         .sort((a, b) => Math.hypot(a.x - current.x, a.z - current.z) - Math.hypot(b.x - current.x, b.z - current.z))[0];
       if (!next) break;
       amount *= s.chainFalloff!;
       struck.add(next);
       points.push({ x: next.x, z: next.z, id: next.id });
+      conduct(next);
       this.zap(next, amount, t);
       current = next;
     }
@@ -558,7 +565,11 @@ export class Game {
 
   private smite(t: Tower, first: Enemy): void {
     const s = t.stats;
-    for (const e of this.enemies.filter((q) => this.hittable(q) && Math.hypot(q.x - first.x, q.z - first.z) <= s.splash!)) this.damage(e, e === first ? s.damage : s.damage * 0.4, s.type, t);
+    const near = this.around(first, s.splash!);
+    // lightning from above does not jump by itself: from a chilled enemy it goes on to the next ones
+    const more = this.chilled(first) ? this.around(first, 4.2).filter((e) => !near.includes(e)).slice(0, COMBOS.conduct.jumps) : [];
+    if (more.length) this.combo('conduct', first, 0, more);
+    for (const e of [...near, ...more]) this.damage(e, e === first ? s.damage : s.damage * 0.4, s.type, t);
     this.emit({ type: 'smite', tower: t, x: first.x, z: first.z, r: s.splash! });
   }
 
@@ -576,7 +587,11 @@ export class Game {
       }
     }
     if (!t.beams.length) { t.cooldown = Math.max(0, t.cooldown); return; }
-    for (const b of t.beams) b.t += dt;
+    for (const b of t.beams) {
+      const burning = b.enemy.burnT > 0;
+      b.t += dt * (burning ? COMBOS.radiance.speed : 1);
+      if (burning && b.t < s.rampTime!) this.combo('radiance', b.enemy);
+    }
     t.aimX = t.beams[0].enemy.x;
     t.aimZ = t.beams[0].enemy.z;
     if (t.cooldown > 0) return;
@@ -595,17 +610,18 @@ export class Game {
     if (k < 1) return;
     const s = p.stats;
     if (s.splash) {
+      if (s.type === 'physical' && ['cannon', 'catapult'].includes(p.tower.kind)) this.shatter(p);
       for (const e of this.enemies) {
         if (!this.hittable(e)) continue;
         const d = Math.hypot(e.x - p.tx, e.z - p.tz);
         if (d > s.splash + e.def.radius * 0.5) continue;
-        this.damage(e, s.damage * (1 - 0.4 * Math.min(1, d / s.splash)), s.type, p.tower, s.pierce);
+        this.damage(e, s.damage * (1 - 0.4 * Math.min(1, d / s.splash)) * this.opening(e, p.tower), s.type, p.tower, s.pierce);
         if (!e.dead) { this.applyEffects(e, s, p.tower); if (p.freeze) e.freezeT = Math.max(e.freezeT, s.freezeTime! * (0.35 + 0.65 * e.def.slowEffect)); }
       }
       if (p.freeze) this.emit({ type: 'freeze', x: p.tx, z: p.tz, r: s.splash });
     } else if (p.target && !p.target.dead) {
       this.mark(p.target, s); // first, so that it also counts when this very shot kills
-      this.damage(p.target, s.damage, s.type, p.tower, s.pierce);
+      this.damage(p.target, s.damage * this.opening(p.target, p.tower), s.type, p.tower, s.pierce);
       if (!p.target.dead) this.applyEffects(p.target, s, p.tower);
     }
     if (s.zoneTime) {
@@ -633,6 +649,7 @@ export class Game {
       const u = Math.min(1, Math.max(0, ((e.x - ax) * vx + (e.z - az) * vz) / (vx * vx + vz * vz || 1)));
       if (Math.hypot(e.x - ax - vx * u, e.z - az - vz * u) > s.width! + e.def.radius * 0.5) continue;
       p.struck!.add(e);
+      if (e.poison.length) this.scatter(e);
       this.damage(e, s.damage, s.type, p.tower, s.pierce);
       if (!e.dead) this.applyEffects(e, s, p.tower);
       this.emit({ type: 'strike', projectile: p, enemy: e });
@@ -665,6 +682,54 @@ export class Game {
     this.mark(e, s);
     if (s.knockback && e.firmT <= 0) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
     if (s.poisonDps) this.addPoison(e, { dps: s.poisonDps, t: s.poisonTime!, by: tower, plague: s.plague ?? 0, acid: s.acid ?? 0 }, s.poisonStacks!);
+    if (!e.dead && e.burnT > 0 && e.poison.length && (s.burnDps || s.poisonDps) && this.combo('burst', e)) this.damage(e, e.poison.reduce((a, p) => a + p.dps * p.t, 0) * COMBOS.burst.share, 'magic', tower);
+  }
+
+  // ---- combos ------------------------------------------------------------
+  /** Reports a combo, unless the same one has just happened to this enemy. */
+  private combo(id: ComboId, e: Enemy, r = 0, to: Enemy[] = []): boolean {
+    if ((e.rest[id] ?? 0) > this.time) return false;
+    e.rest[id] = this.time + COMBOS[id].pause;
+    this.emit({ type: 'combo', id, enemy: e, r, to: to.map(({ x, z }) => ({ x, z })) });
+    return true;
+  }
+
+  private chilled(e: Enemy): boolean { return e.freezeT > 0 || (e.slowT > 0 && e.def.slowEffect > 0); }
+
+  /** Everybody within r of this enemy, itself included, the nearest first. */
+  private around(e: Enemy, r: number): Enemy[] {
+    const d = (q: Enemy) => Math.hypot(q.x - e.x, q.z - e.z);
+    return this.enemies.filter((q) => this.hittable(q) && d(q) <= r).sort((a, b) => d(a) - d(b));
+  }
+
+  /** One burst for each shot, however many are frozen: the one next to where it lands. */
+  private shatter(p: Projectile): void {
+    const s = p.stats;
+    const d = (e: Enemy) => Math.hypot(e.x - p.tx, e.z - p.tz);
+    const frozen = this.enemies.filter((e) => this.hittable(e) && e.freezeT > 0 && (e.rest.shatter ?? 0) <= this.time && d(e) <= s.splash! + e.def.radius * 0.5).sort((a, b) => d(a) - d(b));
+    if (!frozen.length) return;
+    const { share, radius, pause } = COMBOS.shatter;
+    this.combo('shatter', frozen[0], radius);
+    for (const e of this.around(frozen[0], radius)) {
+      if (e.freezeT > 0) e.rest.shatter = this.time + pause;
+      this.damage(e, s.damage * (s.volley ?? 1) * share, 'magic', p.tower);
+    }
+  }
+
+  /** How much harder bolts and bullets strike this enemy: those who are stunned leave themselves open. */
+  private opening(e: Enemy, t: Tower): number {
+    if (e.stunT <= 0 || (t.kind !== 'ballista' && t.kind !== 'musket')) return 1;
+    this.combo('weakpoint', e);
+    return 1 + COMBOS.weakpoint.bonus;
+  }
+
+  /** An axe carries the strongest poison on to the neighbours. */
+  private scatter(from: Enemy): void {
+    const { radius, targets, doses } = COMBOS.scatter;
+    const near = this.around(from, radius).filter((e) => e !== from).slice(0, targets);
+    if (!near.length || !this.combo('scatter', from, radius, near)) return;
+    const best = [...from.poison].sort((a, b) => b.dps * b.t - a.dps * a.t).slice(0, doses);
+    for (const e of near) for (const p of best) this.addPoison(e, { ...p }, 4);
   }
 
   /** The golden mark: whoever bears it pays more. */

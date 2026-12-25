@@ -23,5 +23,6 @@ export const ICON = {
   sound: svg('<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path d="M21 11c3 3 3 7 0 10M24 8c5 5 5 11 0 16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>'),
   mute: svg('<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path d="M21 12l7 8M28 12l-7 8" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>'),
   menu: svg('<path d="M5 8h22M5 16h22M5 24h22" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>'),
+  link: svg('<g fill="none" stroke="currentColor" stroke-width="3.200"><circle cx="11.500" cy="16" r="7.500"/><circle cx="20.500" cy="16" r="7.500"/></g>'),
   pillar: svg('<path d="M13 1h6l-1.500 15h-3z" fill="currentColor" opacity=".75"/><path d="M16 9c5 5 9 8 9 13a9 7.500 0 0 1-18 0c0-4 3-5 4-9 2 1 2.500 2.500 3 4 1.500-2 2-5 2-8z" fill="currentColor"/>'),
 };

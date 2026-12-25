@@ -279,8 +279,9 @@ async def details(r: Run) -> None:
     r.check("restarting needs a second click", await r.ev("__td.app.paused && __td.app.game.towers.length === 1"))
     await p.click('[data-a="restart"]')
     r.check("a new game does not show old messages", await r.ev("__td.app.game.towers.length === 0 && __td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
-    await r.ev("(() => { const h = __td.app.hud; for (const id of ['minion2', 'rogue1', 'warrior1']) { h.announceEnemy(id); h.toast('A', ''); h.toast('B', ''); } })()")
-    r.check("other news does not push out the introduction of an enemy", await r.ev("__td.app.hud.toasts.filter((t) => t.foe).length") == 3 and await r.ev("__td.app.hud.toasts.filter((t) => !t.foe).length") == 2)
+    # in one go: the first of them is shown, and so leaves the queue, with the next frame
+    queue = await r.ev("(() => { const h = __td.app.hud; for (const id of ['minion2', 'rogue1', 'warrior1']) { h.announceEnemy(id); h.toast('A', ''); h.toast('B', ''); } h.announceCombo('burst'); h.toast('C', ''); h.toast('D', ''); return h.toasts.map((t) => t.foe ? 'enemy' : t.once ? 'combo' : 'other').sort(); })()")
+    r.check("other news does not push out the introduction of an enemy or a combo", queue == ["combo", "enemy", "enemy", "enemy", "other", "other"], queue)
     await r.pause(1500)
 
     overlaps = []
@@ -877,7 +878,37 @@ async def touch(r: Run) -> None:
         await context.close()
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+async def combos(r: Run) -> None:
+    """Towers that work together: every combo comes up in a real battle, with its word, its news and its line in the panel."""
+    p = r.page
+    ids = ["shatter", "burst", "conduct", "weakpoint", "scatter", "radiance"]
+    await r.open("q=medium")
+    await r.start()
+    await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; window.__words = {}; window.__most = 0;
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList.contains('combo')) __words[n.classList[1]] ??= n.textContent; __most = Math.max(__most, document.querySelectorAll('.floaters .combo').length); }).observe(document.querySelector('.floaters'), { childList: true });
+      const mid = g.level.path.at(g.level.path.length * 0.45), near = [...g.level.pads.keys()].sort((i, j) => Math.hypot(g.level.pads[i].x - mid.x, g.level.pads[i].z - mid.z) - Math.hypot(g.level.pads[j].x - mid.x, g.level.pads[j].z - mid.z));
+      window.__near = near; for (const [i, [kind, branch]] of [['frost', 'b'], ['cannon'], ['poison'], ['catapult'], ['storm'], ['axe'], ['musket'], ['holy'], ['catapult', 'b']].entries()) { const t = g.build(near[i], kind); if (branch) { g.upgrade(t, branch); g.upgrade(t, branch); } }
+      a.flush(); a.callWave(); a.game.callWave(); })()""")
+    await p.keyboard.press("f")
+    seen = await r.until("(() => { const g = __td.app.game; g.lives = 20; if (g.canCallWave) g.callWave(); return Object.keys(__words).length === 6; })()", 100)
+    r.check("all six combos come up in a battle", seen, await r.ev("__words"))
+    await r.shot("battle")
+    r.check("the first time, a message explains the combo", await r.until("document.querySelector('.toast').textContent.includes('連攜：')", 30))
+    r.check("only a few words at a time", await r.ev("__most") <= 12, await r.ev("__most"))
+    r.check("the browser remembers which ones have been explained", sorted((await r.ev("localStorage['td.combos']") or "").split(",")) == sorted(ids))
+    lines = {}
+    for i, kind in enumerate(["frost", "cannon", "poison", "catapult", "storm", "axe", "musket", "holy"]):
+        await r.ev(f"__td.app.select(__near[{i}])")
+        lines[kind] = await r.until("document.querySelector('.panel .combos b')", 3) and await r.ev("[...document.querySelectorAll('.panel .combos b')].map((b) => b.textContent).join()")
+    r.check("the panel of each of these towers names its combos", all(lines.values()) and lines["frost"] == "碎冰,感電", lines)
+    await r.shot("panel")
+
+    await r.ev("(() => { const a = __td.app; a.hud.toasts.length = 0; window.__late = []; const old = a.hud.announceCombo.bind(a.hud); a.hud.announceCombo = (id) => { __late.push(id); old(id); }; window.__words = {}; })()")
+    await r.until("(() => { const g = __td.app.game; g.lives = 20; if (g.canCallWave) g.callWave(); return Object.keys(__words).length >= 2; })()", 40)
+    r.check("the words go on, the explanations do not", await r.ev("Object.keys(__words).length >= 2 && __late.length === 0"), await r.ev("[__words, __late]"))
+
+
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

@@ -3,6 +3,7 @@ import { GameAudio } from './audio';
 import { Progress, unfinished } from './progress';
 import { CameraRig } from './render/camera';
 import type { CharacterFactory } from './render/characters';
+import { showCombo } from './render/combos';
 import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
@@ -17,7 +18,7 @@ import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
-import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
+import { COMBOS, ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
@@ -73,6 +74,9 @@ export class App {
   private result: (ReturnType<Progress['finish']> & { first: boolean }) | null = null;
   private saveIn = SAVE_EVERY;
   private readonly seen = new Set<EnemyId>();
+  /** combos this player has been told about, ever; and when each was last shown in full */
+  private readonly known = new Set((store.get('td.combos') ?? '').split(',').filter(Boolean));
+  private readonly comboAt = new Map<ComboId, number>();
   private readonly pointer = new THREE.Vector2(-1, -1);
   private touch = false;
   private downAt = { x: 0, y: 0 };
@@ -588,6 +592,20 @@ export class App {
         fx.puff(e.x, 0.6, e.z, 10, e.r * 0.8, 1.2, COLORS.miasma, 0.5);
         audio.play('plague', e.x);
         break;
+      case 'combo': {
+        // a shot into a crowd does it to many at once: one word and one full show for each kind, the others only sparks
+        const now = performance.now();
+        const lead = now - (this.comboAt.get(e.id) ?? -1e9) > 450;
+        showCombo(show, e, lead);
+        if (!lead) break;
+        this.comboAt.set(e.id, now);
+        this.popup(COMBOS[e.id].name, e.enemy.x, ENEMY_LOOKS[e.enemy.def.id].height + 0.9, e.enemy.z, `combo ${e.id}`);
+        if (this.known.has(e.id)) break;
+        this.known.add(e.id);
+        store.set('td.combos', [...this.known].join());
+        this.hud.announceCombo(e.id);
+        break;
+      }
       case 'skill':
         fx.ring(e.x, e.z, e.r * 1.7, e.r * 0.3, e.delay, COLORS.holy, 0.6);
         fx.mark('holy', e.x, e.z, e.r, COLORS.holy, { life: e.delay + 1.4, end: COLORS.flame, lines: 0.75, body: 0.05, spin: 0.9, grow: e.delay * 0.6, steady: true });

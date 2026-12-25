@@ -356,6 +356,41 @@ export const RULES = {
   frenzyShots: 10, frenzyIdle: 1.6,
 };
 
+// ---- combos ----------------------------------------------------------------
+export type ComboId = 'shatter' | 'burst' | 'conduct' | 'weakpoint' | 'scatter' | 'radiance';
+/**
+ * What happens when the work of two towers meets on one enemy. Always a gain: nothing is used up, so another tower never makes things worse.
+ * pause: seconds before the same combo works (or, for weakpoint, radiance and conduct, is shown) again on the same enemy.
+ */
+export const COMBOS = {
+  shatter: { name: '碎冰', desc: '冰凍的敵人被火砲或投石打中，冰塊炸開，傷到周圍的敵人。', pause: 1.5, share: 0.6, radius: 2.4 },
+  burst: { name: '毒爆', desc: '中毒的敵人著火，剩下的毒立刻多爆發一半。', pause: 2.5, share: 0.5 },
+  conduct: { name: '感電', desc: '雷電打中被減速的敵人，多跳 2 個敵人。', pause: 1.5, jumps: 2 },
+  weakpoint: { name: '弱點', desc: '弩箭與火槍對暈住的敵人，傷害提高 50%。', pause: 1.2, bonus: 0.5 },
+  scatter: { name: '散毒', desc: '飛斧砍中中毒的敵人，把毒帶給旁邊 3 個敵人。', pause: 2, radius: 2.6, targets: 3, doses: 2 },
+  radiance: { name: '聖焰', desc: '聖光照著燃燒的敵人，升溫快 1 倍。', pause: 4, speed: 2 },
+} as const satisfies Record<ComboId, { name: string; desc: string; pause: number; [value: string]: string | number }>;
+export const COMBO_IDS = Object.keys(COMBOS) as ComboId[];
+
+/** The combos a tower takes part in, and who has to join it. */
+export function combosOf(kind: TowerKind, s: TowerStats): { id: ComboId; partner: string }[] {
+  const list: [ComboId, boolean, string][] = [
+    ['shatter', kind === 'cannon' || kind === 'catapult', '寒冰塔'],
+    ['shatter', !!s.freezeEvery, '火砲、投石'],
+    ['burst', !!s.burnDps, '毒霧'],
+    ['burst', !!s.poisonDps, '投石、聖火'],
+    ['conduct', kind === 'storm', '冰霜、寒刃斧'],
+    ['conduct', !!s.slow, '雷電'],
+    ['weakpoint', kind === 'ballista' || kind === 'musket', '會擊暈的塔'],
+    ['weakpoint', !!s.stun && kind !== 'musket', '弩箭、火槍'],
+    ['scatter', kind === 'axe', '毒霧'],
+    ['scatter', !!s.poisonDps, '飛斧'],
+    ['radiance', kind === 'holy', '投石、聖火'],
+    ['radiance', !!s.burnDps, '聖光'],
+  ];
+  return list.filter(([, on]) => on).map(([id, , partner]) => ({ id, partner }));
+}
+
 /** 聖火爆發: the player's own attack, called down anywhere on the map. It grows with the waves so that it stays useful. */
 export const SKILL = { name: '聖火爆發', radius: 3.6, delay: 0.75, damage: 110, damagePerWave: 26, burnDps: 16, burnTime: 4, stun: 0.6, cooldown: 50 };
 export const STEP = 1 / 60;
