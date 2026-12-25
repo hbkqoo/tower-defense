@@ -146,6 +146,7 @@ async def basics(r: Run) -> None:
     await p.keyboard.press("2")
     await r.pause(150)
     r.check("hotkey 2 does nothing where there is one option", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    await r.until("performance.now() - __td.app.hud.panelAt > 400", 3)  # right after an upgrade a click is taken for a double click
     await p.click(".up")
     r.check("the upgrade to level 3 stays on the path", await r.until("(() => { const t = __td.app.game.towerAt(1); return t.level === 3 && t.branch === 'b'; })()", 2))
     r.check("no more upgrades at the top level", await r.until("!document.querySelector('.up') && !!document.querySelector('.max')", 2))
