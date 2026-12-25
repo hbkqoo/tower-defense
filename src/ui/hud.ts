@@ -226,8 +226,11 @@ export class Hud {
     const next = el(this.root, '.next').getBoundingClientRect();
     const skill = el(this.root, '.skill').getBoundingClientRect();
     const box = next.width ? { left: Math.min(next.left, skill.left), top: Math.min(next.top, skill.top) } : skill;
-    if (px + w > box.left - 8 && py + h > box.top - 8) {
-      if (box.top - 8 - h >= 76) py = box.top - 8 - h;
+    const hits = (l: number, t: number) => l + w > box.left - 8 && t + h > box.top - 8;
+    if (hits(px, py)) {
+      const high = box.top - 8 - h;
+      if (high >= 76) py = high;
+      else if (side && x - w - 70 >= 12 && !hits(x - w - 70, py)) px = x - w - 70; // the other side of the tower, not on top of it
       else px = Math.max(12, box.left - 8 - w);
     }
     this.panel.style.transform = `translate(${Math.round(px)}px,${Math.round(py)}px)`;

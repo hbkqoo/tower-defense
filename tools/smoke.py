@@ -280,7 +280,7 @@ async def details(r: Run) -> None:
     await r.pause(1500)
 
     overlaps = []
-    for w, h in ((1280, 720), (1366, 768), (1366, 650), (1280, 560), (820, 1180), (1920, 1080)):
+    for w, h in ((1280, 720), (1366, 768), (1366, 650), (1280, 560), (820, 1180), (1920, 1080), (667, 375), (360, 640)):
         await p.set_viewport_size({"width": w, "height": h})
         await r.pause(200)
         for tower in (0, 1, 2):  # nothing built, level 1 with its three paths, level 2
@@ -289,13 +289,13 @@ async def details(r: Run) -> None:
             for i in range(14):
                 await r.ev(f"(() => {{ __td.app.select({i}); window.__f = __td.frames(); }})()")
                 await r.until("__td.frames() > __f + 1", 3)
-                bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), hit = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
-                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || hit('.next') || hit('.skill')
-                    || [...document.querySelectorAll('.up,.sell')].some((b) => { const q = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(q.x + q.width / 2, q.bottom - 3)); }); })()""")
+                bad = await r.ev("""([x, y, phone, tower]) => { const a = document.querySelector('.panel').getBoundingClientRect(), hit = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
+                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || (tower && x > a.left && x < a.right && y > a.top && y < a.bottom) || !phone && (hit('.next') || hit('.skill')
+                    || [...document.querySelectorAll('.up,.sell')].some((b) => { const q = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(q.x + q.width / 2, q.bottom - 3)); })); }""", [*await r.pad(i, 1), w <= 620 or h <= 480, tower])
                 if bad:
                     overlaps.append((w, h, tower, i))
         await r.ev("(() => { const a = __td.app; for (const t of [...a.game.towers]) a.sell(t); })()")
-    r.check("panels stay on screen with every button in view, off the wave button and the skill", not overlaps, overlaps)
+    r.check("panels stay on screen with every button in view, off the tower, the wave button and the skill", not overlaps, overlaps)
     await p.set_viewport_size({"width": 1600, "height": 900})
     await r.ev("(() => { const g = __td.app.game; g.phase = 'playing'; g.finish(false); })()")
     await r.pause(100)
