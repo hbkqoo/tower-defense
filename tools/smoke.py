@@ -142,8 +142,7 @@ async def basics(r: Run) -> None:
     r.check("level 2 offers only the end of that path", await r.until("[...document.querySelectorAll('.up')].map((b) => b.dataset.up).join() === 'b'", 2))
     for mode in ("strong", "mage", "first"):
         await p.click(f"[data-target={mode}]")
-        await r.pause(60)
-        r.check(f"targeting '{mode}' can be chosen", await r.ev(f"__td.app.game.towerAt(1).targeting === '{mode}' && document.querySelector('[data-target={mode}]').classList.contains('on')"))
+        r.check(f"targeting '{mode}' can be chosen", await r.until(f"__td.app.game.towerAt(1).targeting === '{mode}' && document.querySelector('[data-target={mode}]').classList.contains('on')", 3))
     await p.keyboard.press("2")
     await r.pause(150)
     r.check("hotkey 2 does nothing where there is one option", await r.ev("__td.app.game.towerAt(1).level") == 2)
