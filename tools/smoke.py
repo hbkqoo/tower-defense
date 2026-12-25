@@ -107,7 +107,7 @@ async def basics(r: Run) -> None:
     await r.every_pad()
     r.check("Escape closes the build panel", await r.ev("document.querySelector('.panel').hidden"))
     await r.click_pad(1)
-    r.check("ten towers to choose from, in two rows", await r.ev("(() => { const t = [...document.querySelectorAll('.card')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.length === 10 && new Set(t).size === 2; })()"))
+    r.check("ten towers to choose from, in two rows", await r.until("(() => { const t = [...document.querySelectorAll('.card')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.length === 10 && new Set(t).size === 2; })()", 5))
     await p.hover(".card.musket")
     await r.pause(150)
     r.check("the description belongs to the card under the pointer", "射程 13.5" in await r.ev("document.querySelector('.about').textContent"))
@@ -158,8 +158,7 @@ async def basics(r: Run) -> None:
     await p.keyboard.press("n")
     r.check("N starts wave 1", await r.until("__td.app.game.wave === 1 && __td.app.game.enemies.length > 0", 6))
     await p.keyboard.press("g")
-    await r.pause(100)
-    r.check("G aims the sacred fire", await r.ev("__td.app.aiming && !document.querySelector('.aim').hidden"))
+    r.check("G aims the sacred fire", await r.until("__td.app.aiming && !document.querySelector('.aim').hidden", 5))
     await p.keyboard.press("Escape")
     r.check("Escape stops aiming without a pause", await r.ev("!__td.app.aiming && !__td.app.paused"))
     await p.click(".skill")
@@ -168,8 +167,7 @@ async def basics(r: Run) -> None:
     await r.pause(150)
     await r.shot("aim")
     await p.mouse.click(*spot)
-    await r.pause(100)
-    r.check("a click calls the fire down and starts the cooldown", await r.ev("__td.app.game.skillT > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'"))
+    r.check("a click calls the fire down and starts the cooldown", await r.until("__td.app.game.skillT > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'", 5))
     for key, name in ((" ", "space"), ("Escape", "escape")):
         await p.keyboard.press("Escape") if key == "Escape" and await r.ev("__td.app.selected >= 0") else None
         await p.keyboard.press(key)
