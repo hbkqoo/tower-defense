@@ -12,7 +12,7 @@ export interface Enemy {
   slow: number; slowT: number; freezeT: number; stunT: number; burnDps: number; burnT: number; burnBy: Tower | null;
   poison: Dose[];
   /** seconds during which it cannot be stunned again */
-  dazeT: number;
+  dazeT: number; daze: number;
   /** extra damage it takes, and extra gold it is worth, for so long */
   brittle: number; brittleT: number; bounty: number; bountyT: number;
   /** distance still to be thrown back, and seconds of standing firm afterwards */
@@ -318,7 +318,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);
@@ -604,6 +604,7 @@ export class Game {
       }
       if (p.freeze) this.emit({ type: 'freeze', x: p.tx, z: p.tz, r: s.splash });
     } else if (p.target && !p.target.dead) {
+      this.mark(p.target, s); // first, so that it also counts when this very shot kills
       this.damage(p.target, s.damage, s.type, p.tower, s.pierce);
       if (!p.target.dead) this.applyEffects(p.target, s, p.tower);
     }
@@ -654,14 +655,21 @@ export class Game {
     // a weaker effect must not prolong a stronger one: it waits until that has run out
     if (s.slow && e.def.slowEffect > 0 && (s.slow >= e.slow || e.slowT <= 0)) { e.slowT = Math.max(s.slow === e.slow ? e.slowT : 0, s.slowTime!); e.slow = s.slow; }
     if (s.burnDps && (s.burnDps >= e.burnDps || e.burnT <= 0)) { e.burnDps = s.burnDps; e.burnT = s.burnTime!; e.burnBy = tower; }
-    if (s.stun && (!tower || e.dazeT <= 0)) { // several towers together must not hold somebody forever; the player's own fire always works
+    // several towers together must not hold somebody forever, but a short stun does not keep out a longer one; the player's own fire always works
+    if (s.stun && (!tower || e.dazeT <= 0 || s.stun > e.daze)) {
+      e.daze = s.stun;
       e.stunT = Math.max(e.stunT, s.stun * (0.35 + 0.65 * e.def.slowEffect));
       e.dazeT = e.stunT + RULES.stunPause;
     }
     if (s.brittle && (s.brittle >= e.brittle || e.brittleT <= 0)) { e.brittle = s.brittle; e.brittleT = s.brittleTime!; }
-    if (s.bounty && (s.bounty >= e.bounty || e.bountyT <= 0)) { e.bounty = s.bounty; e.bountyT = s.bountyTime!; }
+    this.mark(e, s);
     if (s.knockback && e.firmT <= 0) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
     if (s.poisonDps) this.addPoison(e, { dps: s.poisonDps, t: s.poisonTime!, by: tower, plague: s.plague ?? 0, acid: s.acid ?? 0 }, s.poisonStacks!);
+  }
+
+  /** The golden mark: whoever bears it pays more. */
+  private mark(e: Enemy, s: Pick<TowerStats, 'bounty' | 'bountyTime'>): void {
+    if (s.bounty && (s.bounty >= e.bounty || e.bountyT <= 0)) { e.bounty = s.bounty; e.bountyT = s.bountyTime!; }
   }
 
   private stepWaves(dt: number): void {

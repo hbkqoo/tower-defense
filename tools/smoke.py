@@ -280,21 +280,22 @@ async def details(r: Run) -> None:
     await r.pause(1500)
 
     overlaps = []
-    for w, h in ((1280, 720), (1366, 768), (820, 1180), (1920, 1080)):
+    for w, h in ((1280, 720), (1366, 768), (1366, 650), (1280, 560), (820, 1180), (1920, 1080)):
         await p.set_viewport_size({"width": w, "height": h})
         await r.pause(200)
-        for tower in (False, True):
+        for tower in (0, 1, 2):  # nothing built, level 1 with its three paths, level 2
             if tower:
-                await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t, 'a'); __td.app.flush(); })()")
+                await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'poison'); } if (%s) for (const t of g.towers) g.upgrade(t, 'a'); __td.app.flush(); })()" % ('true' if tower == 2 else 'false'))
             for i in range(14):
                 await r.ev(f"(() => {{ __td.app.select({i}); window.__f = __td.frames(); }})()")
                 await r.until("__td.frames() > __f + 1", 3)
                 bad = await r.ev("""(() => { const a = document.querySelector('.panel').getBoundingClientRect(), hit = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; };
-                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || hit('.next') || hit('.skill'); })()""")
+                  return a.width === 0 || a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight || hit('.next') || hit('.skill')
+                    || [...document.querySelectorAll('.up,.sell')].some((b) => { const q = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(q.x + q.width / 2, q.bottom - 3)); }); })()""")
                 if bad:
-                    overlaps.append((w, tower, i))
+                    overlaps.append((w, h, tower, i))
         await r.ev("(() => { const a = __td.app; for (const t of [...a.game.towers]) a.sell(t); })()")
-    r.check("panels stay on screen and off the wave button and the skill", not overlaps, overlaps)
+    r.check("panels stay on screen with every button in view, off the wave button and the skill", not overlaps, overlaps)
     await p.set_viewport_size({"width": 1600, "height": 900})
     await r.ev("(() => { const g = __td.app.game; g.phase = 'playing'; g.finish(false); })()")
     await r.pause(100)
@@ -817,6 +818,8 @@ async def touch(r: Run) -> None:
         await r.shot(f"{name}_tower")
         inside = await r.ev("(() => { const b = document.querySelector('.panel').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; })()")
         r.check(f"{name}: the panel fits the screen", inside)
+        seen = await r.ev("(() => { const c = document.querySelector('.panel').getBoundingClientRect(); return [...document.querySelectorAll('.up')].filter((b) => { const q = b.getBoundingClientRect(); return q.top >= c.top && q.bottom <= c.bottom; }).length; })()")
+        r.check(f"{name}: all three paths are seen at once", seen == 3, seen)
         await p.tap('[data-a="close"]')
         hidden = []
         for i in range(await r.ev("__td.app.game.level.pads.length")) if w > h else []:

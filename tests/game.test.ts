@@ -433,6 +433,22 @@ describe('towers', () => {
     (g as any).applyEffects(e, s, t);
     expect(e.stunT).toBeCloseTo(s.stun!);
   });
+  it('a short stun does not keep out a longer one, but a longer one keeps out the short', () => {
+    const g = board();
+    const [a, b] = [dummy(g, 'minion1', 10), dummy(g, 'minion1', 10)];
+    const t = g.build(12, 'storm')!;
+    const [short, long] = [TOWERS.storm.paths.c[0], TOWERS.catapult.paths.b[1]];
+    (g as any).applyEffects(a, short, t);
+    (g as any).applyEffects(b, long, t);
+    run(g, long.stun! + 0.1);
+    (g as any).applyEffects(a, long, t);
+    (g as any).applyEffects(b, short, t);
+    expect(a.stunT).toBeCloseTo(long.stun!);
+    expect(b.stunT).toBe(0);
+    run(g, long.stun! + 0.1);
+    (g as any).applyEffects(a, long, t);
+    expect(a.stunT).toBe(0);
+  });
   it('whom the silver bolt fells stays down', () => {
     for (const [branch, raised] of [['c', 0], ['b', 1]] as const) {
       const g = board();
@@ -500,6 +516,16 @@ describe('towers', () => {
     run(g, bountyTime! + 0.1);
     expect(pay(b)).toBe(ENEMIES.warrior1.reward);
     expect(Number.isInteger(g.gold)).toBe(true);
+  });
+  it('the missile that marks an enemy and fells it at once is paid for as well', () => {
+    const g = board();
+    const t = final(g, 1, 'arcane', 'c');
+    const at = Array.from({ length: 80 }, (_, d) => d).find((d) => { const p = g.level.path.at(d); return Math.hypot(p.x - t.x, p.z - t.z) < t.stats.range - 2; })!;
+    const e = place(g, 'warrior1', at);
+    e.speed = 0; e.shield = 0; e.hp = 1;
+    const paid: number[] = [];
+    run(g, 4, (x) => { if (x.type === 'death') paid.push(x.reward); });
+    expect(paid).toEqual([Math.round(ENEMIES.warrior1.reward * (1 + t.stats.bounty!))]);
   });
   it('a blessing speeds up the others within its range, once, and not while silenced', () => {
     const g = board();
