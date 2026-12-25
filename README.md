@@ -4,6 +4,10 @@
 
 ## 開始玩
 
+**線上版：<https://hbkqoo.github.io/tower-defense/>**，建議用電腦版 Chrome。第一次開啟要下載約 18 MB 並準備畫面，需要等一下。進度存在自己的瀏覽器裡。
+
+### 在自己的電腦上執行
+
 Windows：雙擊 `start-game.bat`（需要 [Node.js](https://nodejs.org)），瀏覽器會自動開啟 <http://localhost:15289>。
 
 其他系統：
@@ -84,6 +88,8 @@ python -I tools/build_audio.py                             # 重新下載並混�
 - `src/sim`：純遊戲規則，固定每秒 60 步，不依賴畫面。數值在 `config.ts`，地圖與每一波在 `levels.ts`。
 - `src/render`：畫面。`scenery/` 是五張地圖、`towers/` 是十座塔、`looks/` 是人物與敵人的裝扮、`vfx/` 是特效元件，由 `fx.ts` 組合使用。
 - `src/ui`：介面。`src/app.ts` 把規則事件轉成畫面與聲音。`src/progress.ts` 是成績與續玩存檔。
+
+推送到 `main` 後，GitHub Actions 會跑 `npm test`，通過才更新線上版（`.github/workflows/pages.yml`）。
 
 規則裡只能用 `Game.random()`：續玩是重播玩家的操作，結果必須每次相同。
 
