@@ -411,10 +411,9 @@ export class Hud {
     el(this.overlay, '.resume-box').innerHTML = saved ? `<button class="go continue" data-a="continue" aria-disabled="${!this.loaded}">繼續上次的戰鬥<small>${LEVELS[saved.level].name}・${saved.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[saved.difficulty].name}</small></button>` : unfinished.outdated() ? '<p class="note">遊戲更新過，上次沒打完的那一局無法接續。成績都還在。</p>' : '';
     el(this.overlay, '.replace').hidden = !saved;
     el(this.overlay, '.levels').innerHTML = LEVEL_IDS.map((id) => {
-      const open = p.unlocked(id);
       const on = id === level;
       const marks = DIFFICULTY_IDS.map((d) => { const b = p.best(id, d); return b ? `<span class="mark" title="${DIFFICULTIES[d].name}最佳：剩 ${b.lives} 點生命，${clock(b.time)}">${DIFFICULTIES[d].name}${stars(b.stars)}</span>` : ''; }).join('');
-      return `<button class="level${on ? ' on' : ''}" data-level="${id}" aria-pressed="${on}" aria-disabled="${!open || this.locked}"><span class="no">${open ? id : ICON.lock}</span><span class="what"><b>${LEVELS[id].name}</b><small>${open ? (on ? LEVELS[id].hint : `魔王：${ENEMIES[LEVELS[id].boss].name}`) : `先通過第 ${id - 1} 關`}</small></span><span class="marks">${marks}</span></button>`;
+      return `<button class="level${on ? ' on' : ''}" data-level="${id}" aria-pressed="${on}" aria-disabled="${this.locked}"><span class="no">${id}</span><span class="what"><b>${LEVELS[id].name}</b><small>${on ? LEVELS[id].hint : `魔王：${ENEMIES[LEVELS[id].boss].name}`}</small></span><span class="marks">${marks}</span></button>`;
     }).join('');
     const seg = <T extends string>(kind: string, list: [T, string, boolean?][], now: T) => `<div class="seg">${list.map(([v, name, off]) => `<button data-${kind}="${v}" class="${v === now ? 'on' : ''}" aria-pressed="${v === now}" aria-disabled="${!!off}">${name}</button>`).join('')}</div>`;
     const endless = p.endless(level, this.difficulty);
@@ -471,12 +470,11 @@ export class Hud {
   }
 
   /** first: this map had not been beaten before */
-  showEnd(g: Game, result: { record: boolean; unlocked: LevelId | null; stored: boolean }, first: boolean): void {
+  showEnd(g: Game, result: { record: boolean; stored: boolean }, first: boolean): void {
     const won = g.phase === 'won';
     const endless = g.mode === 'endless';
     const news = [
       result.record && !first ? '新紀錄！' : '',
-      result.unlocked ? `已開啟第 ${result.unlocked} 關「${LEVELS[result.unlocked].name}」` : '',
       won && first ? '已開啟這一關的無盡模式' : '',
       result.stored ? '' : '瀏覽器不讓遊戲儲存，關閉分頁後這次的成績就會消失。',
     ].filter(Boolean);

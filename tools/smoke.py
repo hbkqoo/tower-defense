@@ -99,7 +99,10 @@ async def basics(r: Run) -> None:
     p = r.page
     await r.open()
     await r.shot("title")
-    r.check("only the first map is open", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join()") == "false,true,true,true,true")
+    r.check("a new player can choose every map", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join()") == "false,false,false,false,false")
+    for level in (5, 1):
+        await p.click(f"[data-level='{level}']")
+        r.check(f"map {level} opens without any victory", await r.until(f"__td.world.level.id === {level} && __td.app.game.level.id === {level} && document.querySelector('.level.on').dataset.level === '{level}' && document.querySelector('[data-a=start]').textContent === '點燃聖火'", 30))
     r.check("endless mode is closed at first", await r.ev("document.querySelector('[data-mode=endless]').getAttribute('aria-disabled')") == "true")
     await r.start()
     await r.pause(2500)  # opening camera move
@@ -124,7 +127,7 @@ async def basics(r: Run) -> None:
     await p.keyboard.press("8")
     await r.pause(100)
     r.check("cannot build without the gold", await r.ev(towers) == 2, await r.ev(gold))
-    r.check("too expensive cards are marked", await r.ev("document.querySelector('.card.storm').getAttribute('aria-disabled')") == "true")
+    r.check("too expensive cards are marked", await r.until("document.querySelector('.card.storm')?.getAttribute('aria-disabled') === 'true'", 3))
     await p.keyboard.press("Escape")
     await r.ev("__td.app.game.gold = 5000")
     for h in (0.4, 3.2):  # the pedestal and the body of the tower
@@ -346,7 +349,7 @@ async def campaign(r: Run, level: int, team: str = "first") -> None:
     await p.keyboard.press("Escape")
     await p.click('[data-a="title"]')
     await r.until("!!document.querySelector('.levels')", 3)
-    r.check("map 2 and endless mode are open now, the rest is not", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join() + document.querySelector('[data-mode=endless]').getAttribute('aria-disabled')") == "false,false,true,true,truefalse")
+    r.check("all maps and endless mode are open now", await r.ev("[...document.querySelectorAll('[data-level]')].map((b) => b.getAttribute('aria-disabled')).join() + document.querySelector('[data-mode=endless]').getAttribute('aria-disabled')") == "false,false,false,false,falsefalse")
     r.check("the title shows the stars", await r.ev("document.querySelectorAll('[data-level=\"1\"] .stars .on').length") == best["stars"])
     await r.shot("title_after")
 
@@ -506,7 +509,7 @@ async def trouble(r: Run) -> None:
     # the results are gone, the save is not
     await p.evaluate("(s) => { __td.app.toTitle(); localStorage.clear(); localStorage.setItem('td.save', s); }", save)
     await reload()
-    r.check("only the first map is open", await r.ev("document.querySelectorAll('.level[aria-disabled=false]').length") == 1)
+    r.check("no results are shown any more", await r.ev("document.querySelectorAll('.level .mark').length") == 0)
     await p.click(".continue")
     r.check("the save on a locked map still works", await r.until("__td.app.started && __td.world.level.id === 3", 30) and await r.ev(STATE) == before)
 

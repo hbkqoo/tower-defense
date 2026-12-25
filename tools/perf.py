@@ -13,7 +13,7 @@ from playwright.async_api import async_playwright
 ARGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-unsafe-webgpu", "--mute-audio", "--disable-frame-rate-limit", "--disable-gpu-vsync"]
 COUNT = """window.__late = []; if (window.GPUDevice) for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) { const make = GPUDevice.prototype[name];
   GPUDevice.prototype[name] = function (d) { __late.push(d.label || 'pipeline'); return make.call(this, d); }; }"""
-SETUP = """async (map) => { const a = __td.app; a.progress.unlocked = () => true; if (map > 1) await a.open(map);
+SETUP = """async (map) => { const a = __td.app; if (map > 1) await a.open(map);
   __late.length = 0; a.start(); const g = a.game; g.gold = 1e6; const kinds = Object.keys(__td.TOWERS);
   g.level.pads.forEach((_, p) => { a.build(p, kinds[p % kinds.length]); const t = g.towerAt(p); const b = 'abc'[(p + Math.floor(p / kinds.length)) % 3]; a.upgrade(t, b); a.upgrade(t, b); });
   a.select(-1); g.wave = 9; a.callWave(); a.speed = 2;

@@ -128,7 +128,7 @@ export class App {
   async boot(): Promise<void> {
     this.again = unfinished.receive();
     const last = Number(store.get('td.level')) as LevelId;
-    const level = this.again ? unfinished.peek()!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
+    const level = this.again ? unfinished.peek()!.level : LEVELS[last] ? last : 1;
     this.hud.choose(level);
     const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()];
     try { await this.bring(level, more); } catch (e) {
@@ -176,7 +176,7 @@ export class App {
 
   /** Chosen on the title. */
   async open(id: LevelId): Promise<void> {
-    if (this.started || this.hud.locked || !this.progress.unlocked(id)) return;
+    if (this.started || this.hud.locked) return;
     this.hud.choose(id);
     try {
       if (!(await this.bring(id))) return;

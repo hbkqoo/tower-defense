@@ -3,7 +3,7 @@ import { Game, SAVE_VERSION, type SavedGame } from './sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from './sim/levels';
 import { store } from './storage';
 
-/** Best results, what they unlock, and the game that was left unfinished. */
+/** Best results and the game that was left unfinished. Every map is open from the start. */
 export interface Best { stars: number; lives: number; time: number; kills: number }
 export interface EndlessBest { waves: number; kills: number; time: number }
 type Key = `${LevelId}/${Difficulty}`;
@@ -47,30 +47,26 @@ export class Progress {
   endless(level: LevelId, difficulty: Difficulty): EndlessBest | null { return read().endless[`${level}/${difficulty}`] ?? null; }
   /** Beaten on any difficulty. */
   cleared(level: LevelId): boolean { return !!(this.best(level, 'normal') ?? this.best(level, 'hard')); }
-  unlocked(level: LevelId): boolean { return level === 1 || this.cleared((level - 1) as LevelId) || this.cleared(level); }
   /** Endless mode opens on every map that has been beaten. */
   endlessUnlocked(level: LevelId): boolean { return this.cleared(level); }
 
   /** Call once when a game has ended. record: better than anything before; stored: false when it will be gone with the page. */
-  finish(g: Game): { record: boolean; unlocked: LevelId | null; stored: boolean } {
+  finish(g: Game): { record: boolean; stored: boolean } {
     const data = read();
     const key: Key = `${g.level.id}/${g.difficulty}`;
     let record = false;
-    let unlocked: LevelId | null = null;
     if (g.mode === 'endless') {
       const old = data.endless[key];
       const now = { waves: g.survived, kills: g.kills, time: g.time };
       record = now.waves > 0 && (!old || now.waves > old.waves || (now.waves === old.waves && now.kills > old.kills));
       if (record) data.endless[key] = now;
     } else if (g.phase === 'won') {
-      const next = LEVEL_IDS.find((id) => id === g.level.id + 1) ?? null;
-      if (next && !this.unlocked(next)) unlocked = next;
       const old = data.clears[key];
       const now = { stars: starsOf(g), lives: g.lives, time: g.time, kills: g.kills };
       record = !old || now.stars > old.stars || (now.stars === old.stars && (now.lives > old.lives || (now.lives === old.lives && now.time < old.time)));
       if (record) data.clears[key] = now;
     }
-    return { record, unlocked, stored: !record || store.set(PROGRESS, JSON.stringify(data)) };
+    return { record, stored: !record || store.set(PROGRESS, JSON.stringify(data)) };
   }
 }
 

@@ -185,17 +185,16 @@ describe('progress', () => {
     for (let i = 0; i < (o.waves ?? 0); i++) (g as any).cleared.add(i);
     return g;
   };
-  it('opens the next map after a victory on any difficulty, and endless mode on the beaten one', () => {
+  it('a victory on any difficulty opens endless mode on that map', () => {
     const p = new Progress();
-    expect(LEVEL_IDS.filter((l) => p.unlocked(l))).toEqual([1]);
-    expect(p.endlessUnlocked(1)).toBe(false);
-    expect(p.finish(ended({ won: false, lives: 0 }))).toEqual({ record: false, unlocked: null, stored: true });
-    expect(p.unlocked(2)).toBe(false);
-    expect(p.finish(ended({ difficulty: 'hard', lives: 12 }))).toEqual({ record: true, unlocked: 2, stored: true });
-    expect(LEVEL_IDS.filter((l) => new Progress().unlocked(l))).toEqual([1, 2]);
-    expect(p.endlessUnlocked(1)).toBe(true);
-    expect(p.finish(ended({})).unlocked).toBeNull(); // open already
-    expect(p.finish(ended({ level: 5 })).unlocked).toBeNull();
+    const open = () => LEVEL_IDS.filter((l) => new Progress().endlessUnlocked(l));
+    expect(open()).toEqual([]);
+    expect(p.finish(ended({ won: false, lives: 0 }))).toEqual({ record: false, stored: true });
+    expect(open()).toEqual([]);
+    expect(p.finish(ended({ difficulty: 'hard', lives: 12 }))).toEqual({ record: true, stored: true });
+    expect(open()).toEqual([1]);
+    p.finish(ended({ level: 5 }));
+    expect(open()).toEqual([1, 5]);
   });
   it('keeps the best result of every map and difficulty', () => {
     const p = new Progress();
@@ -217,11 +216,11 @@ describe('progress', () => {
   });
   it('survives nonsense and blocked storage', () => {
     const p = new Progress();
-    for (const junk of ['{', '5', 'null', '{"clears":7}', '{"clears":{"1/normal":{"stars":"x"}},"endless":[]}']) { memory.set('td.progress', junk); expect(p.unlocked(2), junk).toBe(false); }
+    for (const junk of ['{', '5', 'null', '{"clears":7}', '{"clears":{"1/normal":{"stars":"x"}},"endless":[]}']) { memory.set('td.progress', junk); expect(p.cleared(1), junk).toBe(false); }
     expect(p.finish(ended({})).stored).toBe(true);
-    expect(p.unlocked(2)).toBe(true);
+    expect(p.cleared(1)).toBe(true);
     blocked = true;
-    expect(p.unlocked(2)).toBe(false);
+    expect(p.cleared(1)).toBe(false);
     expect(p.finish(ended({}))).toMatchObject({ record: true, stored: false });
   });
 });

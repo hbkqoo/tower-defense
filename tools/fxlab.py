@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright
 from shot import ARGS
 
 OPEN = """async ([map, dist]) => { const a = __td.app; if (map > 1) { localStorage.setItem('td.progress', JSON.stringify({ clears: Object.fromEntries([1,2,3,4,5].map((i) => [i + '/normal', { stars: 1, lives: 1, time: 1, kills: 1 }])), endless: {} })); }
-  if (map > 1) { a.progress.unlocked = () => true; await a.open(map); }
+  if (map > 1) { await a.open(map); }
   a.start(); const style = document.createElement('style'); style.textContent = 'body > :not(#stage) { display: none !important }'; document.head.append(style); a.hud.root.style.display = 'none';
   const p = a.game.level.path.at(a.game.level.path.length * 0.45); window.__at = p; a.camera.set({ x: p.x, z: p.z, dist, pitch: 0.84 }, true);
   __td.stage.renderer.setAnimationLoop(null); window.__clock = performance.now() / 1000;
