@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANCHES, COMBOS, COMBO_IDS, ENEMIES, SKILL, TOWERS, TOWER_KINDS, combosOf, statsOf, type Branch, type ComboId, type EnemyId, type TowerKind } from '../src/sim/config';
+import { BRANCHES, COMBOS, COMBO_IDS, ENEMIES, SKILL, TOWERS, TOWER_KINDS, combosOf, type Branch, type ComboId, type EnemyId, type TowerKind } from '../src/sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from '../src/sim/game';
 
 type Combo = Extract<GameEvent, { type: 'combo' }>;
@@ -21,6 +21,9 @@ const land = (g: Game, t: Tower, e: Enemy) => {
   (g as any).stepProjectile({ id: 0, tower: t, target: e, stats: t.stats, freeze: false, slot: 0, x0: e.x, z0: e.z, x: e.x, z: e.z, tx: e.x, tz: e.z, t: 0, duration: 0.01, struck: null, back: false }, 0.02);
 };
 const poisoned = (e: Enemy, by: Tower | null = null, dps = 10, t = 5) => e.poison.push({ dps, t, by, plague: 0, acid: 0 });
+/** Lets the clock run without anything else. */
+const wait = (g: Game, seconds: number) => { (g as any).time += seconds; };
+const forms = (kind: TowerKind) => [{ s: TOWERS[kind].base, branch: undefined, level: 1 }, ...BRANCHES.flatMap((b) => TOWERS[kind].paths[b].map((s, i) => ({ s, branch: b as Branch | undefined, level: i + 2 })))];
 
 describe('combos', () => {
   it('shatter: the ice around a frozen enemy bursts and hurts the neighbours, for the credit of the gun', () => {
@@ -57,6 +60,33 @@ describe('combos', () => {
     expect(combos(g)).toHaveLength(1);
     expect(es[0].freezeT).toBeGreaterThan(0); // they stay frozen: the gun takes nothing away from the ice
   });
+  it('shatter: as far as the rules say, whatever the size of the shell', () => {
+    const g = board();
+    const t = idle(g, 'cannon');
+    const [a, inside, outside] = [0, COMBOS.shatter.radius - 0.01, COMBOS.shatter.radius + 0.01].map((x) => dummy(g, x));
+    a.freezeT = 1;
+    land(g, t, a);
+    expect([lost(inside) > 0, lost(outside)]).toEqual([true, 0]);
+  });
+  it('shatter: grapeshot, which has no explosion of its own, sets it off with the whole load; stones that fall apart each with their own', () => {
+    const burst = (kind: TowerKind) => {
+      const hit = (frozen: boolean) => {
+        const g = board();
+        const t = idle(g, kind, 'c');
+        const [a, b] = [dummy(g, 0), dummy(g, COMBOS.shatter.radius - 0.01)];
+        if (frozen) a.freezeT = 1;
+        land(g, t, a);
+        expect(combos(g, 'shatter')).toHaveLength(frozen ? 1 : 0);
+        return { t: t.stats, b: lost(b) };
+      };
+      return { t: hit(true).t, b: hit(true).b - hit(false).b };
+    };
+    const [shot, stones] = [burst('cannon'), burst('catapult')];
+    expect(shot.t.splash).toBeUndefined();
+    expect(shot.b).toBeCloseTo(shot.t.damage * shot.t.volley! * COMBOS.shatter.share);
+    expect(stones.t.volley).toBeGreaterThan(1);
+    expect(stones.b).toBeCloseTo(stones.t.damage * COMBOS.shatter.share);
+  });
   it('burst: whoever is poisoned and catches fire loses half of the poison left at once, in either order', () => {
     const g = board();
     const [fire, venom] = [idle(g, 'catapult'), idle(g, 'poison', undefined, 2)];
@@ -77,6 +107,25 @@ describe('combos', () => {
     (g as any).applyEffects(e, ice.stats, ice); // neither fire nor poison
     expect([lost(e), combos(g).length]).toEqual([0, 0]);
   });
+  it('burst: only while the fire burns, not again at once, and for the credit of the one who set it off', () => {
+    const g = board();
+    const [fire, venom] = [idle(g, 'catapult'), idle(g, 'poison', undefined, 2)];
+    const e = dummy(g, 0);
+    e.burnDps = 50; // went out long ago
+    (g as any).applyEffects(e, venom.stats, venom);
+    expect([lost(e), combos(g).length]).toEqual([0, 0]);
+    e.burnDps = 0;
+    (g as any).applyEffects(e, fire.stats, fire);
+    const once = lost(e);
+    expect(once).toBeGreaterThan(0);
+    expect([fire.dealt, venom.dealt]).toEqual([once, 0]);
+    wait(g, COMBOS.burst.pause - 0.05);
+    (g as any).applyEffects(e, fire.stats, fire);
+    expect(lost(e)).toBe(once);
+    wait(g, 0.1);
+    (g as any).applyEffects(e, fire.stats, fire);
+    expect(lost(e)).toBeGreaterThan(once);
+  });
   it('burst: the sacred fire sets off poison too', () => {
     const g = board();
     const e = dummy(g, 0);
@@ -96,6 +145,44 @@ describe('combos', () => {
       expect(combos(g)).toHaveLength(slowed.length ? 1 : 0);
     }
   });
+  it('conduct: the frozen count as well as the slowed', () => {
+    const g = board();
+    const t = idle(g, 'storm');
+    const es = [...Array(10)].map((_, i) => dummy(g, i * 2));
+    es[1].freezeT = 2;
+    (g as any).chain(t, es[0]);
+    expect(es.filter((e) => lost(e) > 0)).toHaveLength(t.stats.chain! + COMBOS.conduct.jumps);
+  });
+  it('conduct: says nothing when there is nobody left to jump to', () => {
+    const seen = (count: number) => {
+      const g = board();
+      const t = idle(g, 'storm');
+      const es = [...Array(t.stats.chain! + count)].map((_, i) => dummy(g, i * 2));
+      es[0].slow = 0.4; es[0].slowT = 2;
+      (g as any).chain(t, es[0]);
+      return combos(g).map((c) => c.enemy.id - es[0].id);
+    };
+    expect([seen(-1), seen(0), seen(1), seen(5)]).toEqual([[], [], [0], [0]]);
+  });
+  it('conduct: the smite goes on from anybody chilled whom it strikes, not only from its target', () => {
+    const g = board();
+    const t = idle(g, 'storm', 'b');
+    const r = t.stats.splash!;
+    const es = [0, r - 0.1, r + 1, r + 3.9].map((x) => dummy(g, x));
+    es[1].slow = 0.4; es[1].slowT = 2;
+    (g as any).smite(t, es[0]);
+    expect(es.map((e) => lost(e) > 0)).toEqual([true, true, true, true]);
+    expect(combos(g).map((c) => [c.enemy, c.to.length])).toEqual([[es[1], 2]]);
+    // the nearest one that is chilled has nobody else in reach: the next one is asked
+    const b = board();
+    const u = idle(b, 'storm', 'b');
+    const [one, two, away] = [0, r - 0.1, r + 4].map((x) => dummy(b, x));
+    for (const e of [one, two]) { e.slow = 0.4; e.slowT = 2; }
+    (b as any).smite(u, one);
+    expect(away.x - one.x).toBeGreaterThan(4.2);
+    expect(lost(away)).toBeGreaterThan(0);
+    expect(combos(b).map((c) => c.enemy)).toEqual([two]);
+  });
   it('conduct: the smite goes on to two more as well', () => {
     const struck = (slowed: boolean) => {
       const g = board();
@@ -112,6 +199,10 @@ describe('combos', () => {
       const hit = (stunned: boolean) => { const g = board(); const t = idle(g, kind); const e = dummy(g, 0); if (stunned) e.stunT = 1; land(g, t, e); return lost(e); };
       expect(hit(true) / hit(false), kind).toBeCloseTo(kind === 'ballista' || kind === 'musket' ? 1 + COMBOS.weakpoint.bonus : 1);
     }
+  });
+  it('weakpoint: exploding bullets hurt the stunned more, too', () => {
+    const hit = (stunned: boolean) => { const g = board(); const t = idle(g, 'musket', 'c'); expect(t.stats.splash).toBeGreaterThan(0); const e = dummy(g, 0); if (stunned) e.stunT = 1; land(g, t, e); return lost(e); };
+    expect(hit(true) / hit(false)).toBeCloseTo(1 + COMBOS.weakpoint.bonus);
   });
   it('weakpoint: every shot counts, but the word appears only now and then', () => {
     const g = board();
@@ -138,6 +229,29 @@ describe('combos', () => {
     expect(far.poison).toEqual([]);
     for (const e of near.slice(0, 3)) for (const p of e.poison) expect(p.t).toBeLessThan(5);
     expect(from.poison).toHaveLength(3);
+  });
+  it('scatter: not again at once, and the copies run out by themselves', () => {
+    const g = board();
+    const [from, to] = [dummy(g, 0), dummy(g, 1)];
+    poisoned(from);
+    (g as any).scatter(from); (g as any).scatter(from);
+    expect(to.poison).toHaveLength(1);
+    expect(to.poison[0]).not.toBe(from.poison[0]);
+    wait(g, COMBOS.scatter.pause - 0.05);
+    (g as any).scatter(from);
+    expect(to.poison).toHaveLength(1);
+    wait(g, 0.1);
+    (g as any).scatter(from);
+    expect(to.poison).toHaveLength(2);
+  });
+  it('scatter: one dose does not become many: what an axe brought stays where it is', () => {
+    const g = board();
+    const t = idle(g, 'axe');
+    const es = [...Array(8)].map((_, i) => dummy(g, t.x + 1 + i * 0.6, t.z));
+    poisoned(es[0], null, 10, 60);
+    (g as any).throwLine(t, es[7]);
+    run(g, 1);
+    expect(es.reduce((a, e) => a + e.poison.length, 0)).toBe(1 + COMBOS.scatter.targets);
   });
   it('scatter: does not go round for ever: all poison ends in its time', () => {
     const g = board();
@@ -171,14 +285,54 @@ describe('combos', () => {
     land(g, t, e);
     expect(combos(g).map((c) => c.id)).toEqual(['weakpoint']);
   });
-  it('every tower lists the combos it really takes part in, and every combo has at least two kinds of tower', () => {
-    const parts = new Map<ComboId, Set<TowerKind>>(COMBO_IDS.map((id) => [id, new Set()]));
-    for (const kind of TOWER_KINDS) {
-      const forms = [TOWERS[kind].base, ...BRANCHES.flatMap((b) => TOWERS[kind].paths[b])];
-      for (const s of forms) for (const { id, partner } of combosOf(kind, s)) { parts.get(id)!.add(kind); expect(partner).toBeTruthy(); }
+  /** Fourteen seconds of the real rules: a form shoots into a crowd on the road that is kept in the given state. */
+  const fight = (kind: TowerKind, branch: Branch | undefined, level: number, before: (e: Enemy) => void, after: (e: Enemy, seen: Set<ComboId>) => void): Set<ComboId> => {
+    const g = board();
+    const t = g.build(1, kind)!;
+    for (let l = 1; l < level; l++) g.upgrade(t, branch!);
+    const { path } = g.level;
+    const away = (d: number) => { const p = path.at(d); return Math.abs(Math.hypot(p.x - t.x, p.z - t.z) - Math.max(3, (t.stats.minRange ?? 0) + 0.8)); };
+    let best = 0;
+    for (let d = 0; d < path.length; d += 0.1) if (away(d) < away(best)) best = d;
+    const es = [...Array(16)].map((_, i) => { const e = (g as any).spawn(ENEMIES.minion1, 0, best + (i - 8) * 0.35, 0, 0) as Enemy; Object.assign(e, { hp: 1e9, maxHp: 1e9, speed: 0 }); return e; });
+    const seen = new Set<ComboId>();
+    for (let i = 0; i < 60 * 14; i++) {
+      es.forEach((e, k) => { e.dist = best + (k - 8) * 0.35; before(e); });
+      g.advance(1 / 60 + 1e-9);
+      for (const c of combos(g)) seen.add(c.id);
+      for (const e of es) after(e, seen);
     }
+    expect(t.dealt > 0 || t.stats.attack === 'aura', `${kind} ${branch}${level} strikes somebody`).toBe(true);
+    return seen;
+  };
+  it('every one of the 70 forms lists exactly the combos it takes part in', () => {
+    let count = 0;
+    const nothing = () => {};
+    for (const kind of TOWER_KINDS) for (const { s, branch, level } of forms(kind)) {
+      count++;
+      const does = new Set<ComboId>();
+      // its own shots, into a crowd that others have prepared …
+      const states: ((e: Enemy) => void)[] = [
+        (e) => { e.freezeT = 1; }, (e) => { e.slow = 0.3; e.slowT = 1; }, (e) => { e.stunT = 1; }, (e) => { e.burnT = 1; e.burnDps = 0; },
+        (e) => { if (!e.poison.some((p) => !p.by)) poisoned(e, null, 1, 1); },
+      ];
+      for (const state of states) for (const id of fight(kind, branch, level, state, nothing)) does.add(id);
+      // … and what it leaves behind on them, for others to use
+      for (const id of fight(kind, branch, level, nothing, (e, seen) => {
+        if (e.freezeT > 0) seen.add('shatter');
+        if (e.slowT > 0) seen.add('conduct');
+        if (e.stunT > 0) seen.add('weakpoint');
+        if (e.burnT > 0) { seen.add('burst'); seen.add('radiance'); }
+        if (e.poison.length) { seen.add('burst'); seen.add('scatter'); }
+      })) does.add(id);
+      expect([...does].sort(), `${kind} ${branch ?? ''}${level}`).toEqual(combosOf(kind, s).map((c) => c.id).filter((id, i, all) => all.indexOf(id) === i).sort());
+    }
+    expect(count).toBe(70);
+  }, 60000);
+  it('every combo has at least two kinds of tower', () => {
+    const parts = new Map<ComboId, Set<TowerKind>>(COMBO_IDS.map((id) => [id, new Set()]));
+    for (const kind of TOWER_KINDS) for (const { s } of forms(kind)) for (const { id, partner } of combosOf(kind, s)) { parts.get(id)!.add(kind); expect(partner).toBeTruthy(); }
     for (const [id, kinds] of parts) expect(kinds.size, id).toBeGreaterThanOrEqual(2);
-    expect(combosOf('cannon', statsOf('cannon', 1, null)).map((c) => c.id)).toContain('shatter');
   });
   it('the descriptions quote the numbers the rules use', () => {
     const quote: [ComboId, string][] = [

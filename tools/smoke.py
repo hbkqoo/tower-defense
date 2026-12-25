@@ -280,7 +280,8 @@ async def details(r: Run) -> None:
     await p.click('[data-a="restart"]')
     r.check("a new game does not show old messages", await r.ev("__td.app.game.towers.length === 0 && __td.app.hud.toasts.length === 0 && !document.querySelector('.floaters').childElementCount") and await r.until("document.querySelector('.toast').hidden", 0.5))
     # in one go: the first of them is shown, and so leaves the queue, with the next frame
-    queue = await r.ev("(() => { const h = __td.app.hud; for (const id of ['minion2', 'rogue1', 'warrior1']) { h.announceEnemy(id); h.toast('A', ''); h.toast('B', ''); } h.announceCombo('burst'); h.toast('C', ''); h.toast('D', ''); return h.toasts.map((t) => t.foe ? 'enemy' : t.once ? 'combo' : 'other').sort(); })()")
+    queue = await r.ev("(() => { const h = __td.app.hud; for (const id of ['minion2', 'rogue1', 'warrior1']) { h.announceEnemy(id); h.toast('A', ''); h.toast('B', ''); } h.announceCombo('burst'); h.toast('C', ''); h.toast('D', ''); return h.toasts.map((t) => t.foe ? 'enemy' : t.combo ? 'combo' : 'other').sort(); })()")
+    r.check("what still waits to be told does not count as told", "burst" not in (await r.ev("localStorage['td.combos'] ?? ''")))
     r.check("other news does not push out the introduction of an enemy or a combo", queue == ["combo", "enemy", "enemy", "enemy", "other", "other"], queue)
     await r.pause(1500)
 
@@ -895,12 +896,14 @@ async def combos(r: Run) -> None:
     await r.shot("battle")
     r.check("the first time, a message explains the combo", await r.until("document.querySelector('.toast').textContent.includes('連攜：')", 30))
     r.check("only a few words at a time", await r.ev("__most") <= 12, await r.ev("__most"))
+    r.check("a combo counts as explained once its message has been on the screen, not before", await r.ev("(() => { const told = (localStorage['td.combos'] ?? '').split(',').filter(Boolean), waiting = __td.app.hud.toasts.flatMap((t) => t.combo ?? []); return told.length > 0 && !told.some((id) => waiting.includes(id)) && new Set([...told, ...waiting]).size === 6 && told.length + waiting.length === 6; })()"), await r.ev("[localStorage['td.combos'], __td.app.hud.toasts.map((t) => t.combo)]"))
+    await r.until("(() => { __td.app.game.lives = 20; return localStorage['td.combos'].split(',').length === 6; })()", 60)
     r.check("the browser remembers which ones have been explained", sorted((await r.ev("localStorage['td.combos']") or "").split(",")) == sorted(ids))
     lines = {}
     for i, kind in enumerate(["frost", "cannon", "poison", "catapult", "storm", "axe", "musket", "holy"]):
         await r.ev(f"__td.app.select(__near[{i}])")
-        lines[kind] = await r.until("document.querySelector('.panel .combos b')", 3) and await r.ev("[...document.querySelectorAll('.panel .combos b')].map((b) => b.textContent).join()")
-    r.check("the panel of each of these towers names its combos", all(lines.values()) and lines["frost"] == "碎冰,感電", lines)
+        lines[kind] = await r.until(f"document.querySelector('.panel.tower.{kind} .combos b')", 3) and await r.ev("[...document.querySelectorAll('.panel .combos b')].map((b) => b.textContent).join()")
+    r.check("the panel of each of these towers names its combos", lines == {"frost": "碎冰,感電", "cannon": "碎冰", "poison": "毒爆,散毒", "catapult": "碎冰,毒爆,聖焰", "storm": "感電", "axe": "散毒", "musket": "弱點", "holy": "聖焰"}, lines)
     await r.shot("panel")
 
     await r.ev("(() => { const a = __td.app; a.hud.toasts.length = 0; window.__late = []; const old = a.hud.announceCombo.bind(a.hud); a.hud.announceCombo = (id) => { __late.push(id); old(id); }; window.__words = {}; })()")
@@ -908,7 +911,25 @@ async def combos(r: Run) -> None:
     r.check("the words go on, the explanations do not", await r.ev("Object.keys(__words).length >= 2 && __late.length === 0"), await r.ev("[__words, __late]"))
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+async def panels(r: Run) -> None:
+    """The descriptions of the towers differ in length: the building panel must not move away under the pointer."""
+    p = r.page
+    await r.open("q=low")
+    await r.start()
+    await r.ev("__td.app.togglePause()")
+    for w, h in ((1600, 900), (1280, 560), (390, 844), (844, 390)):
+        await p.set_viewport_size({"width": w, "height": h})
+        await r.pause(300)
+        moved = await r.ev("""async () => { const a = __td.app, bad = [], box = () => { const b = document.querySelector('.panel').getBoundingClientRect(); return [b.top, b.left, b.height].map(Math.round).join(); };
+          const frame = () => new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f))), shown = async () => { do await frame(); while (document.querySelector('.panel').hidden || !document.querySelector('.panel.build')); await frame(); };
+          for (let i = 0; i < a.game.level.pads.length; i++) { a.select(i); await shown(); const first = box();
+            for (const kind of ['musket', 'poison', 'catapult', 'storm', 'arcane']) { document.querySelector(`.card.${kind}`).dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })); await frame(); if (box() !== first || !document.querySelector('.about .combos') && kind !== 'arcane') bad.push([i, kind, first, box()]); }
+            a.select(-1); }
+          return bad; }""")
+        r.check(f"{w}x{h}: the building panel stays where it is whatever tower the mouse is on", not moved, moved[:4])
+
+
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

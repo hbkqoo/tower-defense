@@ -103,6 +103,7 @@ export class App {
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
       quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
+      told: (id) => { this.known.add(id); store.set('td.combos', [...this.known].join()); },
     }, { backend: stage.backendName, gpu, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted }, this.progress);
     this.hud.setMuted(this.audio.muted);
     const at = (e: PointerEvent) => { this.pointer.set(e.clientX, e.clientY); this.touch = e.pointerType === 'touch'; };
@@ -600,10 +601,7 @@ export class App {
         if (!lead) break;
         this.comboAt.set(e.id, now);
         this.popup(COMBOS[e.id].name, e.enemy.x, ENEMY_LOOKS[e.enemy.def.id].height + 0.9, e.enemy.z, `combo ${e.id}`);
-        if (this.known.has(e.id)) break;
-        this.known.add(e.id);
-        store.set('td.combos', [...this.known].join());
-        this.hud.announceCombo(e.id);
+        if (!this.known.has(e.id)) this.hud.announceCombo(e.id);
         break;
       }
       case 'skill':

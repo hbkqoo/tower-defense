@@ -4,7 +4,8 @@ import {
 } from './config';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
-export interface Dose { dps: number; t: number; by: Tower | null; plague: number; acid: number }
+/** carried: an axe brought it here from somebody else, and will not take it any further */
+export interface Dose { dps: number; t: number; by: Tower | null; plague: number; acid: number; carried?: boolean }
 export interface Enemy {
   id: number; def: EnemyDef; hp: number; maxHp: number; shield: number; maxShield: number; speed: number; dist: number; offset: number; x: number; z: number; dx: number; dz: number;
   /** seconds left of climbing out of the ground: cannot move or be hit */
@@ -541,13 +542,16 @@ export class Game {
     let current = first;
     let amount = s.damage;
     let jumps = s.chain!;
-    const conduct = (e: Enemy) => { if (jumps === s.chain && this.chilled(e)) { jumps += COMBOS.conduct.jumps; this.combo('conduct', e); } };
+    /** the first one that was chilled: the lightning goes further because of it */
+    let through: Enemy | null = null;
+    const conduct = (e: Enemy) => { if (!through && this.chilled(e)) { through = e; jumps += COMBOS.conduct.jumps; } };
     conduct(first);
     this.zap(first, amount, t);
     while (struck.size < jumps) {
       const next = this.enemies.filter((e) => this.hittable(e) && !struck.has(e) && Math.hypot(e.x - current.x, e.z - current.z) <= 4.2)
         .sort((a, b) => Math.hypot(a.x - current.x, a.z - current.z) - Math.hypot(b.x - current.x, b.z - current.z))[0];
       if (!next) break;
+      if (through && struck.size === s.chain) this.combo('conduct', through);
       amount *= s.chainFalloff!;
       struck.add(next);
       points.push({ x: next.x, z: next.z, id: next.id });
@@ -566,9 +570,15 @@ export class Game {
   private smite(t: Tower, first: Enemy): void {
     const s = t.stats;
     const near = this.around(first, s.splash!);
-    // lightning from above does not jump by itself: from a chilled enemy it goes on to the next ones
-    const more = this.chilled(first) ? this.around(first, 4.2).filter((e) => !near.includes(e)).slice(0, COMBOS.conduct.jumps) : [];
-    if (more.length) this.combo('conduct', first, 0, more);
+    // lightning from above does not jump by itself: from a chilled enemy, the nearest one with somebody else in reach, it goes on to the next ones
+    let more: Enemy[] = [];
+    for (const e of near) {
+      if (!this.chilled(e)) continue;
+      more = this.around(e, 4.2).filter((q) => !near.includes(q)).slice(0, COMBOS.conduct.jumps);
+      if (!more.length) continue;
+      this.combo('conduct', e, 0, more);
+      break;
+    }
     for (const e of [...near, ...more]) this.damage(e, e === first ? s.damage : s.damage * 0.4, s.type, t);
     this.emit({ type: 'smite', tower: t, x: first.x, z: first.z, r: s.splash! });
   }
@@ -609,8 +619,8 @@ export class Game {
     p.z = p.z0 + (p.tz - p.z0) * k;
     if (k < 1) return;
     const s = p.stats;
+    if (s.type === 'physical' && ['cannon', 'catapult'].includes(p.tower.kind)) this.shatter(p);
     if (s.splash) {
-      if (s.type === 'physical' && ['cannon', 'catapult'].includes(p.tower.kind)) this.shatter(p);
       for (const e of this.enemies) {
         if (!this.hittable(e)) continue;
         const d = Math.hypot(e.x - p.tx, e.z - p.tz);
@@ -702,17 +712,18 @@ export class Game {
     return this.enemies.filter((q) => this.hittable(q) && d(q) <= r).sort((a, b) => d(a) - d(b));
   }
 
-  /** One burst for each shot, however many are frozen: the one next to where it lands. */
+  /** One burst for each shot, however many are frozen: the one next to where it lands. Grapeshot counts as one shot, stones that fall apart from each other do not. */
   private shatter(p: Projectile): void {
     const s = p.stats;
     const d = (e: Enemy) => Math.hypot(e.x - p.tx, e.z - p.tz);
-    const frozen = this.enemies.filter((e) => this.hittable(e) && e.freezeT > 0 && (e.rest.shatter ?? 0) <= this.time && d(e) <= s.splash! + e.def.radius * 0.5).sort((a, b) => d(a) - d(b));
+    const frozen = this.enemies.filter((e) => this.hittable(e) && e.freezeT > 0 && (e.rest.shatter ?? 0) <= this.time && d(e) <= (s.splash ?? 0) + e.def.radius * 0.5).sort((a, b) => d(a) - d(b));
     if (!frozen.length) return;
     const { share, radius, pause } = COMBOS.shatter;
+    const damage = s.damage * (s.spread ? 1 : s.volley ?? 1) * share;
     this.combo('shatter', frozen[0], radius);
     for (const e of this.around(frozen[0], radius)) {
       if (e.freezeT > 0) e.rest.shatter = this.time + pause;
-      this.damage(e, s.damage * (s.volley ?? 1) * share, 'magic', p.tower);
+      this.damage(e, damage, 'magic', p.tower);
     }
   }
 
@@ -723,13 +734,14 @@ export class Game {
     return 1 + COMBOS.weakpoint.bonus;
   }
 
-  /** An axe carries the strongest poison on to the neighbours. */
+  /** An axe carries the strongest poison on to the neighbours, once: what it brought there stays there. */
   private scatter(from: Enemy): void {
     const { radius, targets, doses } = COMBOS.scatter;
+    const best = from.poison.filter((p) => !p.carried).sort((a, b) => b.dps * b.t - a.dps * a.t).slice(0, doses);
+    if (!best.length) return;
     const near = this.around(from, radius).filter((e) => e !== from).slice(0, targets);
     if (!near.length || !this.combo('scatter', from, radius, near)) return;
-    const best = [...from.poison].sort((a, b) => b.dps * b.t - a.dps * a.t).slice(0, doses);
-    for (const e of near) for (const p of best) this.addPoison(e, { ...p }, 4);
+    for (const e of near) for (const p of best) this.addPoison(e, { ...p, carried: true }, 4);
   }
 
   /** The golden mark: whoever bears it pays more. */

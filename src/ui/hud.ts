@@ -14,6 +14,8 @@ export interface HudActions {
   callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(): void;
   preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
+  /** the player has just been told about this combo */
+  told(id: ComboId): void;
 }
 export interface HudInfo { backend: string; gpu: Gpu; quality: QualityName; volume: Record<Channel, number>; muted: boolean }
 
@@ -38,11 +40,13 @@ export class Hud {
   private panelAt = 0;
   private toastTimer = 0;
   private heraldTimer = 0;
-  /** foe: news about an enemy; once: something that is told only once. Neither makes room for later news. */
-  private toasts: { title: string; text: string; icon: string; tone: string; foe?: string; once?: boolean }[] = [];
+  /** foe, combo: something that is told only once and does not make room for later news */
+  private toasts: { title: string; text: string; icon: string; tone: string; foe?: string; combo?: ComboId }[] = [];
   private last: Record<string, string> = {};
   private game: Game | null = null;
   private selected: { pad: number; tower: Tower | null } | null = null;
+  /** the window width for which the description of the towers has its height */
+  private aboutFor = 0;
   /** touch: the tower that was tapped once and is built with the next tap */
   private armed: TowerKind | null = null;
   // what is chosen on the title
@@ -178,6 +182,7 @@ export class Hud {
         const s = TOWERS[k].base;
         return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${(i + 1) % 10}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
       }).join('')}</div><div class="about"></div>`;
+      this.aboutFor = 0;
       this.describe(null);
     } else {
       const s = t.stats;
@@ -193,19 +198,30 @@ export class Hud {
     this.panel.hidden = false;
   }
 
-  /** The line below the ten towers. */
+  /** As tall as the longest description from the start: were it to grow under the pointer, the panel would jump and the click go wrong. */
+  private reserveAbout(): void {
+    const box = this.panel.querySelector<HTMLElement>('.about');
+    if (!box || this.aboutFor === innerWidth) return;
+    this.aboutFor = innerWidth;
+    box.style.minHeight = '';
+    const now = box.innerHTML;
+    const tallest = Math.max(...TOWER_KINDS.map((k) => { box.innerHTML = about(k); return box.getBoundingClientRect().height; }));
+    box.innerHTML = now;
+    box.style.minHeight = `${Math.ceil(tallest)}px`;
+  }
+  /** The lines below the ten towers. */
   private describe(kind: TowerKind | null): void {
     const box = this.panel.querySelector('.about');
     if (!box) return;
     for (const c of this.panel.querySelectorAll<HTMLElement>('.card')) c.classList.toggle('armed', c.dataset.build === this.armed);
     if (!kind) { box.innerHTML = '<span class="fine">把游標移到塔上看說明</span><span class="coarse">點一下看說明，再點一次建造</span>'; return; }
-    const { base: s, paths, summary } = TOWERS[kind];
-    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
+    box.innerHTML = about(kind);
   }
 
   /** x, y: a little above the place it belongs to; ground: where that place is */
   placePanel(x: number, y: number, ground: number): void {
     if (this.panel.hidden) return;
+    this.reserveAbout();
     const w = this.panel.offsetWidth;
     const h = this.panel.offsetHeight;
     const side = this.panel.classList.contains('tower');
@@ -272,6 +288,7 @@ export class Hud {
     if (this.toastTimer <= 0) {
       const t = this.toasts.shift();
       if (t) {
+        if (t.combo) this.act.told(t.combo);
         toast.className = `toast ${t.tone}`;
         toast.innerHTML = `<span class="ico">${t.icon}</span><div><b></b><small></small></div>`;
         el(toast, 'b').textContent = t.title;
@@ -331,7 +348,7 @@ export class Hud {
 
   /** foe: news about this enemy that must not be pushed out by others */
   toast(title: string, text: string, icon = ICON.life, tone = '', foe?: EnemyId): void {
-    const old = this.toasts.filter((x) => !x.foe && !x.once);
+    const old = this.toasts.filter((x) => !x.foe && !x.combo);
     if (old.length > 1) this.toasts.splice(this.toasts.indexOf(old[0]), 1); // old news goes first
     const news = { title, text, icon, tone, foe };
     if (foe) this.toasts.unshift(news); else this.toasts.push(news); // a lord does not wait until everybody else has been introduced
@@ -352,8 +369,10 @@ export class Hud {
     if (now) { this.toasts.unshift(news); this.toastTimer = 0; } else this.toasts.push(news);
   }
 
-  /** The first time two towers work together. */
-  announceCombo(id: ComboId): void { this.toasts.push({ title: `連攜：${COMBOS[id].name}`, text: COMBOS[id].desc, icon: ICON.link, tone: '', once: true }); }
+  /** Until the player has been told: act.told follows when it is on the screen. */
+  announceCombo(id: ComboId): void {
+    if (!this.toasts.some((t) => t.combo === id)) this.toasts.push({ title: `連攜：${COMBOS[id].name}`, text: COMBOS[id].desc, icon: ICON.link, tone: '', combo: id });
+  }
 
   float(text: string, x: number, y: number, cls: string): void {
     const box = el(this.root, '.floaters');
@@ -495,6 +514,10 @@ export class Hud {
   }
 }
 
+function about(kind: TowerKind): string {
+  const { base: s, paths, summary } = TOWERS[kind];
+  return `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
+}
 /** Which combos this tower takes part in, and with whom. */
 function comboRow(kind: TowerKind, s: TowerStats): string {
   const list = combosOf(kind, s);
