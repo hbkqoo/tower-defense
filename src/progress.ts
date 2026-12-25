@@ -1,5 +1,5 @@
 import { DIFFICULTIES, ENEMIES, RULES, SKILL, TOWERS, type Difficulty } from './sim/config';
-import { Game, type SavedGame } from './sim/game';
+import { Game, SAVE_VERSION, type SavedGame } from './sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from './sim/levels';
 import { store } from './storage';
 
@@ -11,11 +11,12 @@ interface Data { clears: Partial<Record<Key, Best>>; endless: Partial<Record<Key
 
 const PROGRESS = 'td.progress';
 const SAVE = 'td.save';
+const HANDED = 'td.handed';
 
-/** Changes with every balance number, not with the texts: a game saved under other rules would play out differently. After a change in sim/game.ts, raise `v` there. */
+/** Changes with every balance number, not with the texts: a game saved under other rules would play out differently. See SAVE_VERSION for the rest. */
 const RULES_ID = (() => {
   let h = 0;
-  for (const c of JSON.stringify([TOWERS, ENEMIES, RULES, SKILL, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  for (const c of JSON.stringify([TOWERS, ENEMIES, RULES, SKILL, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint', 'summary'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
   return h;
 })();
 
@@ -73,28 +74,47 @@ export class Progress {
   }
 }
 
+const pack = (s: SavedGame) => JSON.stringify({ rules: RULES_ID, ...s });
+function unpack(text: string | null): SavedGame | null {
+  try {
+    const s = JSON.parse(text ?? 'null');
+    const valid = s && s.rules === RULES_ID && s.v === SAVE_VERSION && LEVEL_IDS.includes(s.level) && ['normal', 'hard'].includes(s.difficulty) && ['campaign', 'endless'].includes(s.mode) && Array.isArray(s.log) && num(s.steps);
+    return valid ? s : null;
+  } catch { return null; }
+}
+/** what the page before this one has handed over, until this page keeps a game itself */
+let handed: SavedGame | null = null;
+
 /** The game that was left unfinished: kept when the page closes or reloads. */
 export const unfinished = {
   /** refused: the browser stores nothing, the game can only be continued until the page closes */
   keep(g: Game): 'kept' | 'refused' | 'nothing' {
     const s = g.save();
-    return !s ? 'nothing' : store.set(SAVE, JSON.stringify({ rules: RULES_ID, ...s })) ? 'kept' : 'refused';
+    if (!s) return 'nothing';
+    handed = null;
+    return store.set(SAVE, pack(s)) ? 'kept' : 'refused';
+  },
+  /** For the page that comes next in this tab. Other tabs share what is kept, and may replace it while that page is loading; this belongs to the tab. */
+  handOver(g: Game): void {
+    const s = g.save();
+    try { if (s) sessionStorage.setItem(HANDED, pack(s)); } catch { /* then the title offers what is kept */ }
+  },
+  /** Once, at the start: true when there is a game to go on with at once. */
+  receive(): boolean {
+    try { handed = unpack(sessionStorage.getItem(HANDED)); sessionStorage.removeItem(HANDED); } catch { /* nothing was handed over */ }
+    return !!handed;
   },
   /** Only if it is the one that is stored: another tab may have left a different one meanwhile. */
   drop(g: Game | SavedGame): void {
-    const s = this.peek();
-    if (!s || (g instanceof Game ? s.seed === g.firstSeed && s.level === g.level.id : JSON.stringify(s) === JSON.stringify(g))) store.remove(SAVE);
+    const same = (s: SavedGame) => (g instanceof Game ? s.seed === g.firstSeed && s.level === g.level.id : JSON.stringify(s) === JSON.stringify(g));
+    if (handed && same(handed)) handed = null;
+    const s = unpack(store.get(SAVE));
+    if (!s || same(s)) store.remove(SAVE);
   },
   /** Left by another version of the game, with other rules. */
   outdated(): boolean {
-    try { const s = JSON.parse(store.get(SAVE) ?? 'null'); return !!s && num(s.rules) && s.rules !== RULES_ID; } catch { return false; }
+    try { const s = JSON.parse(store.get(SAVE) ?? 'null'); return !!s && num(s.rules) && (s.rules !== RULES_ID || s.v !== SAVE_VERSION); } catch { return false; }
   },
   /** For showing what can be continued, without playing it again. */
-  peek(): SavedGame | null {
-    try {
-      const s = JSON.parse(store.get(SAVE) ?? 'null');
-      const valid = s && s.rules === RULES_ID && s.v === 1 && LEVEL_IDS.includes(s.level) && ['normal', 'hard'].includes(s.difficulty) && ['campaign', 'endless'].includes(s.mode) && Array.isArray(s.log) && num(s.steps);
-      return valid ? s : null;
-    } catch { return null; }
-  },
+  peek(): SavedGame | null { return handed ?? unpack(store.get(SAVE)); },
 };

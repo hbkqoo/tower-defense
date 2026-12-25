@@ -12,7 +12,13 @@ let blocked = false;
   setItem: (k: string, v: string) => { if (blocked) throw new Error('blocked'); memory.set(k, v); },
   removeItem: (k: string) => { if (blocked) throw new Error('blocked'); memory.delete(k); },
 };
-beforeEach(() => { memory.clear(); blocked = false; for (const k of ['td.save', 'td.progress']) store.remove(k); });
+const tab = new Map<string, string>();
+(globalThis as any).sessionStorage = {
+  getItem: (k: string) => { if (blocked) throw new Error('blocked'); return tab.get(k) ?? null; },
+  setItem: (k: string, v: string) => { if (blocked) throw new Error('blocked'); tab.set(k, v); },
+  removeItem: (k: string) => { if (blocked) throw new Error('blocked'); tab.delete(k); },
+};
+beforeEach(() => { tab.clear(); memory.clear(); blocked = false; for (const k of ['td.save', 'td.progress']) store.remove(k); });
 
 /** Everything that matters for how the game goes on. */
 const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.skillT, g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
@@ -125,6 +131,37 @@ describe('the unfinished game in the browser', () => {
     expect(unfinished.peek()?.level).toBe(1);
     unfinished.drop(unfinished.peek()!);
     expect(unfinished.peek()).toBeNull();
+  });
+  it('handed over to the next page of the tab, it does not mind what other tabs store', () => {
+    const mine = play(3, 20);
+    const other = play(2, 20);
+    unfinished.keep(mine);
+    unfinished.handOver(mine);
+    unfinished.keep(other); // another tab, while the page is loading
+    expect(unfinished.receive()).toBe(true);
+    expect(state(again()!)).toBe(state(mine));
+    expect(JSON.parse(memory.get('td.save')!).level).toBe(2);
+    unfinished.drop(mine); // finished: the other one is left alone
+    expect(unfinished.peek()?.level).toBe(2);
+    expect(unfinished.receive()).toBe(false); // only once
+    unfinished.handOver(mine);
+    unfinished.receive();
+    unfinished.keep(mine); // from now on it is kept as usual
+    unfinished.drop(mine);
+    expect(unfinished.peek()).toBeNull();
+    blocked = true;
+    unfinished.handOver(mine);
+    expect(unfinished.receive()).toBe(false);
+  });
+  it('knows a save of another version', () => {
+    unfinished.keep(play(1, 10));
+    expect(unfinished.outdated()).toBe(false);
+    const s = JSON.parse(memory.get('td.save')!);
+    for (const change of [{ rules: 5 }, { v: 0 }, { v: 99 }]) {
+      memory.set('td.save', JSON.stringify({ ...s, ...change }));
+      expect(unfinished.outdated()).toBe(true);
+      expect(unfinished.peek()).toBeNull();
+    }
   });
   it('lasts until the page closes when the browser stores nothing', () => {
     const old = play(1, 10);

@@ -18,7 +18,7 @@ import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
 import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
-import { Game, type Enemy, type GameEvent, type SavedGame, type Tower } from './sim/game';
+import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
 import { Hud } from './ui/hud';
@@ -26,7 +26,6 @@ import { Hud } from './ui/hud';
 const SPEEDS = [1, 2, 3];
 /** Seconds between two automatic saves. */
 const SAVE_EVERY = 10;
-const RESUME = 'td.resume';
 
 /** Which enemies the first n waves of a map bring, and how many of each at once at most. */
 function cast(level: Level, mode: Mode, waves: number): Map<EnemyId, number> {
@@ -127,11 +126,9 @@ export class App {
   // ---- loading -----------------------------------------------------------
   /** First map, first drawing of everything. Afterwards the title can be used. */
   async boot(): Promise<void> {
-    const saved = unfinished.peek();
-    this.again = store.get(RESUME) === '1' ? saved : null;
-    store.remove(RESUME);
+    this.again = unfinished.receive();
     const last = Number(store.get('td.level')) as LevelId;
-    const level = this.again ? this.again.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
+    const level = this.again ? unfinished.peek()!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
     this.hud.choose(level);
     const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()];
     try { await this.bring(level, more); } catch (e) {
@@ -141,11 +138,11 @@ export class App {
       await this.bring(1, more);
     }
   }
-  /** the game that goes on by itself after a change of quality */
-  private again: SavedGame | null = null;
+  /** a game goes on by itself after a change of quality */
+  private again = false;
   /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
   async ready(): Promise<void> {
-    if (this.again) return this.resume(this.again);
+    if (this.again) return this.resume();
     this.hud.lock(false);
     this.hud.ready();
   }
@@ -248,8 +245,9 @@ export class App {
   }
 
   /** Goes on with the game that was left. Until then no other map can be chosen: it must come back on its own one. */
-  async resume(saved = unfinished.peek()): Promise<void> {
+  async resume(): Promise<void> {
     if (this.started || this.loading) return;
+    const saved = unfinished.peek();
     if (!saved) { this.hud.lock(false); this.hud.lostSave(); return; } // another tab may have finished it
     this.hud.lock(true);
     this.hud.choose(saved.level);
@@ -330,16 +328,19 @@ export class App {
   /** There is no picture any more: nothing goes on until the page is loaded again. Says what will be left then. */
   stop(): string {
     this.dead = true;
+    this.aim(false);
     this.audio.suspend(true);
     document.getElementById('ui')!.inert = true;
+    this.stage.renderer.domElement.style.pointerEvents = 'none';
     const how = this.keep();
+    if (how === 'nothing' && this.refused && unfinished.peek()) return '瀏覽器存不了進度，重新整理後，上次沒打完的那一局會消失。';
     return how === 'kept' ? '請重新整理頁面，就能接著玩這一局。' : how === 'refused' ? '瀏覽器存不了進度，重新整理後這一局要從頭開始。' : '請重新整理頁面。';
   }
 
   private changeQuality(q: QualityName): void {
     const u = new URL(location.href);
     if (store.set('td.quality', q)) u.searchParams.delete('q'); else u.searchParams.set('q', q);
-    if (this.keep() === 'kept') store.set(RESUME, '1');
+    if (this.keep() === 'kept') unfinished.handOver(this.game);
     location.href = u.href;
   }
 

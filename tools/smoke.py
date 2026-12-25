@@ -360,6 +360,9 @@ async def resume(r: Run) -> None:
     await p.keyboard.press("Escape")
     await p.keyboard.press("Escape") if not await r.ev("__td.app.paused") else None
     before = await r.ev(STATE)
+    # another tab leaves a different game while the page loads
+    await p.add_init_script("if (sessionStorage.other) { localStorage.setItem('td.save', sessionStorage.other); sessionStorage.removeItem('other'); }")
+    await r.ev("void (sessionStorage.other = JSON.stringify({ ...JSON.parse(localStorage['td.save']), level: 1, seed: 5 }))")
     async with p.expect_navigation():
         await p.click("[data-q=medium]")
     r.check("loads again after the change of quality", await r.until("window.__td?.ready()", 60))
@@ -626,13 +629,16 @@ async def webgl(r: Run) -> None:
     await r.start()
     await r.ev("__td.app.callWave()")
     await r.until("__td.app.game.time > 1", 10)
+    await r.page.keyboard.press("g")
     r.logs = [line for line in r.logs if "Lost" not in line]
     before = list(r.logs)
     await r.ev("document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
     r.check("says that the graphics card has gone", await r.until("document.querySelector('.fatal')?.textContent.includes('重新整理')", 5))
     steps = await r.ev("__td.app.game.steps")
     await r.pause(700)
-    r.check("and does not go on without a picture", await r.ev("__td.app.game.steps") == steps)
+    await r.page.mouse.click(700, 450)
+    await r.page.keyboard.press("n")
+    r.check("and does not go on without a picture, whatever one presses", await r.ev("__td.app.game.steps") == steps and await r.ev("__td.app.game.skillT") == 0 and not await r.ev("__td.app.aiming"))
     await r.shot("lost_card")
     r.logs = before  # the browser reports the loss as well
     await r.page.reload()

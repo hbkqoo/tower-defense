@@ -54,7 +54,9 @@ type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [ste
   | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', x: number, z: number] | [step: number, what: 'wave'];
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
-export interface SavedGame extends GameOptions { v: 1; steps: number; log: Action[]; check: string }
+/** Raise it whenever the rules in this file change: a saved game is played again from its log. */
+export const SAVE_VERSION = 1;
+export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
   readonly level: Level;
@@ -208,13 +210,13 @@ export class Game {
   /** null when there is nothing worth keeping */
   save(): SavedGame | null {
     if (this.over || !this.log.length) return null;
-    return { v: 1, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, steps: this.steps, log: [...this.log], check: this.check() };
+    return { v: SAVE_VERSION, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, steps: this.steps, log: [...this.log], check: this.check() };
   }
 
   /** null when the save is damaged, or from a version with other rules */
   static restore(s: SavedGame): Game | null {
     try {
-      if (s.v !== 1 || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode)) return null;
+      if (s.v !== SAVE_VERSION || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode)) return null;
       const g = new Game(s);
       for (let i = 0; ;) {
         for (; i < s.log.length && s.log[i][0] === g.steps; i++) if (!g.redo(s.log[i])) return null;
