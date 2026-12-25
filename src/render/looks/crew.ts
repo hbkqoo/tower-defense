@@ -3,14 +3,20 @@ import type { Attachment, Bone, Look, Recipe, Shape } from '../characters';
 import { BRASS, CLOTH, IRON, TIMBER, box, placed, rod, type V3 } from '../shapes';
 
 /** The people who man the towers. They are drawn smaller than the towers are, but bigger than life, so that they can be seen. */
-export type CrewId = 'musketeer' | 'veteran' | 'marksman' | 'liner' | 'axeman' | 'reaver' | 'runecaster' | 'berserker';
+export type CrewId = 'musketeer' | 'ranger' | 'marksman' | 'liner' | 'grenadier' | 'thunderer' | 'axeman' | 'reaver' | 'runecaster' | 'raider' | 'berserker' | 'icebreaker' | 'rimelord';
 
 export const ROYAL = 0x2a62ff;
 export const WHITE = 0xf2f0ea;
 export const GOLD = 0xe0a840;
+/** what shines on everything that stuns */
+export const VOLT = 0xffd23a;
+/** ice, and the frost on everything that belongs to it */
+export const ICE = 0x8fdcff;
+export const RIME = 0xe4f2fb;
 const STEEL = 0xa8b0bc;
 const WALNUT = 0x6e3f1e;
 const SKIN = 0xd9a07a;
+const COAL = 0x2b2d42;
 const SKIN_FINISH = { rough: 0.7, glow: 0.12 };
 
 const knob = (r: number, at: V3, scale: V3, color: number, finish = CLOTH): Shape => ({ geometry: placed(new THREE.IcosahedronGeometry(r, 0).scale(...scale), at), color, ...finish });
@@ -19,16 +25,20 @@ const band = (rx: number, rz: number, width: number, at: V3, tilt: number, color
   ({ geometry: placed(new THREE.TorusGeometry(1, 0.09, 4, 14).rotateX(Math.PI / 2).scale(rx, width / 0.18, rz), at, [0, 0, tilt]), color, ...finish });
 
 // ---- firearms --------------------------------------------------------------
-interface Gun { length: number; bayonet?: boolean; brass?: boolean; scope?: boolean }
+/** coils: how many rings of glowing wire lie around the barrel, which then ends in a funnel */
+interface Gun { length: number; bayonet?: boolean; scope?: boolean; coils?: number }
 /** A firearm that points along +z, held at the origin. */
-const gun = ({ length: l, bayonet, brass, scope }: Gun) => (): Shape[] => [
+const gun = ({ length: l, bayonet, scope, coils }: Gun) => (): Shape[] => [
   rod([0, 0.08, 0.1], [0, 0.08, l], 0.062, 0.05, STEEL, { rough: 0.3, metal: 0.4, glow: 0.12 }, 8),
   box([0.1, 0.12, l * 0.62], [0, 0, l * 0.29], WALNUT, { rough: 0.6, glow: 0.1 }),
   box([0.1, 0.16, 0.3], [0, -0.03, -0.14], WALNUT, { rough: 0.6, glow: 0.1 }, [0.35, 0, 0]),
   box([0.11, 0.26, 0.34], [0, -0.13, -0.4], WALNUT, { rough: 0.6, glow: 0.1 }, [0.2, 0, 0]),
   box([0.13, 0.12, 0.2], [0, 0.07, 0.04], GOLD, BRASS),
-  ...[0.45, 0.8].map((k) => rod([0, 0.06, l * k - 0.05], [0, 0.06, l * k + 0.05], 0.09, 0.09, brass || scope ? GOLD : STEEL, BRASS, 8)),
-  ...(brass ? [rod([0, 0.08, l - 0.24], [0, 0.08, l + 0.02], 0.07, 0.1, GOLD, BRASS, 8), rod([0, -0.02, l * 0.12], [0, -0.02, l * 0.42], 0.075, 0.075, GOLD, BRASS)] : []),
+  ...[0.45, 0.8].map((k) => rod([0, 0.06, l * k - 0.05], [0, 0.06, l * k + 0.05], 0.09, 0.09, coils || scope ? GOLD : STEEL, BRASS, 8)),
+  ...(coils ? [
+    rod([0, 0.08, l - 0.3], [0, 0.08, l + 0.04], 0.07, 0.17, GOLD, BRASS, 10), rod([0, 0.08, l + 0.03], [0, 0.08, l + 0.05], 0.13, 0.13, VOLT, { glow: 2.4 }, 10),
+    ...Array.from({ length: coils }, (_, i): Shape => ({ geometry: new THREE.TorusGeometry(0.115, 0.032, 5, 10).translate(0, 0.08, l * 0.5 + i * 0.12), color: VOLT, rough: 0.5, glow: 1.5 })),
+  ] : []),
   ...(bayonet ? [{ geometry: new THREE.ConeGeometry(0.075, 0.72, 4).rotateX(Math.PI / 2).translate(0, 0, l + 0.34), color: 0xe8eef6, rough: 0.2, metal: 0.3, glow: 0.45 }] : []),
   ...(scope ? [
     rod([0, 0.25, -0.1], [0, 0.25, 0.72], 0.065, 0.085, GOLD, BRASS, 8), rod([0, 0.25, 0.68], [0, 0.25, 0.8], 0.11, 0.11, GOLD, BRASS, 8),
@@ -37,7 +47,7 @@ const gun = ({ length: l, bayonet, brass, scope }: Gun) => (): Shape[] => [
   ] : []),
 ].map((s) => ({ ...s, geometry: s.geometry.rotateX(DOWN) }));
 const GUNS: Partial<Record<CrewId, Gun>> = {
-  musketeer: { length: 1.65 }, veteran: { length: 1.72, bayonet: true, brass: true }, marksman: { length: 2.35, scope: true }, liner: { length: 1.6, bayonet: true },
+  musketeer: { length: 1.65 }, ranger: { length: 2.1 }, marksman: { length: 2.35, scope: true }, liner: { length: 1.6, bayonet: true }, grenadier: { length: 1.5, coils: 2 }, thunderer: { length: 1.65, coils: 4 },
 };
 /** While aiming the hands do not lie one behind the other: the barrel points this far to his left, so he stands turned to the right by as much. */
 const ACROSS = 0.3;
@@ -84,6 +94,28 @@ const shako = (): Shape[] => [
   { geometry: placed(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 6).rotateX(Math.PI / 2), [0, 0.98, 0.57]), color: GOLD, ...BRASS, glow: 0.5 },
   ...[0, 1, 2].map((i) => knob(0.17 - i * 0.035, [0, 1.5 + i * 0.19, 0.4], [1, 1.25, 1], i ? WHITE : 0xd02a2a, { ...CLOTH, glow: 0.35 })),
 ];
+/** The high pointed cap of a grenadier, with a flash of lightning on its brass front. */
+const mitre = (): Shape[] => [
+  { geometry: new THREE.CylinderGeometry(0.1, 0.58, 1.05, 10).scale(1, 1, 0.82).translate(0, 1.1, -0.08), color: COAL, ...CLOTH, glow: 0.1 },
+  { geometry: new THREE.CylinderGeometry(0.6, 0.61, 0.16, 10).translate(0, 0.62, 0), color: VOLT, ...CLOTH, glow: 0.3 },
+  plate([[-0.5, 0.56], [0.5, 0.56], [0.46, 1.05], [0.24, 1.5], [0, 1.82], [-0.24, 1.5], [-0.46, 1.05]], 0.08, 1, GOLD, BRASS, [0, 0.12, 0.62], [-0.2, 0, 0]),
+  plate([[0.1, 1.5], [-0.2, 1.04], [0, 1.06], [-0.1, 0.68], [0.2, 1.18], [0.02, 1.16]], 0.1, 1, 0x1c1e2a, CLOTH, [0, 0.12, 0.63], [-0.2, 0, 0]),
+  knob(0.17, [0, 1.72, -0.1], [1, 1, 1], VOLT, { ...CLOTH, glow: 0.45 }),
+];
+/** A brass helmet that carries a lightning rod, and glasses that shine. */
+const stormHelmet = (): Shape[] => [
+  { geometry: new THREE.SphereGeometry(0.62, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.52, 0), color: 0xb87834, ...BRASS },
+  { geometry: new THREE.CylinderGeometry(0.66, 0.72, 0.12, 12).translate(0, 0.52, -0.02), color: 0x3a3440, ...IRON },
+  rod([0, 1.1, 0], [0, 1.6, 0], 0.06, 0.04, STEEL, IRON), knob(0.15, [0, 1.68, 0], [1, 1, 1], VOLT, { rough: 0.5, glow: 1.2 }), rod([0, 1.22, 0], [0, 1.28, 0], 0.17, 0.17, GOLD, BRASS, 8),
+  box([1.08, 0.12, 0.06], [0, 0.34, 0.5], 0x3a2418, CLOTH),
+  ...[-0.22, 0.22].flatMap((x) => [rod([x, 0.34, 0.5], [x, 0.34, 0.62], 0.18, 0.18, GOLD, BRASS, 9), rod([x, 0.34, 0.62], [x, 0.34, 0.63], 0.13, 0.13, VOLT, { glow: 2 }, 9)]),
+];
+/** A jar full of lightning in a frame of brass, carried on the back. */
+const jar: Attachment = { bone: 'chest', at: [0, -0.02, -0.56], shape: () => [
+  box([0.74, 0.1, 0.46], [0, -0.44, 0], 0x3a3440, IRON), box([0.74, 0.1, 0.46], [0, 0.42, 0], 0x3a3440, IRON),
+  rod([0, -0.4, 0], [0, 0.4, 0], 0.22, 0.22, VOLT, { rough: 0.4, glow: 0.7 }, 9), ...[-0.2, 0, 0.2].map((y) => rod([0, y - 0.03, 0], [0, y + 0.03, 0], 0.25, 0.25, GOLD, BRASS, 9)),
+  ...[-0.3, 0.3].flatMap((x) => [rod([x, -0.4, 0], [x, 0.4, 0], 0.05, 0.05, GOLD, BRASS), rod([x, 0.4, 0], [x * 1.7, 0.95, -0.1], 0.05, 0.035, GOLD, BRASS), knob(0.12, [x * 1.75, 1.02, -0.11], [1, 1, 1], VOLT, { rough: 0.5, glow: 1.1 })]),
+] };
 const SIDES = ['r', 'l'] as const;
 /** Skirts of a long coat with a coloured hem. */
 const skirts = (color: number, hem: number, length = 0.4): Attachment => ({
@@ -98,19 +130,12 @@ const facings = (cuff: number, shoulder: number): Attachment[] => SIDES.flatMap(
   { bone: `lowerarm${s}`, shape: () => rod([0, 0.1, 0], [0, 0.22, 0], 0.145, 0.165, cuff, { ...CLOTH, glow: 0.25 }, 8) },
   { bone: `upperarm${s}`, shape: () => knob(0.19, [0, 0.05, 0.08], [1.1, 0.95, 0.6], shoulder, BRASS) },
 ]);
-const cape = (color: number, cross?: number): Attachment => ({
+const cape = (color: number): Attachment => ({
   bone: 'chest', at: [0, 0.16, -0.27], turn: [0.36, 0, 0], shape: () => {
-    const bend = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + p.getX(i) ** 2 * 0.55);
-      return g;
-    };
-    const w = 1.02;
-    const h = 1.12;
-    const sheet: Shape = { geometry: bend(new THREE.BoxGeometry(w, h, 0.05, 6, 1, 1).translate(0, -h / 2, 0)), color, ...CLOTH };
-    if (cross === undefined) return sheet;
-    const part = (a: number, b: number, y: number): Shape => ({ geometry: bend(new THREE.BoxGeometry(a, b, 0.05, 6, 1, 1).translate(0, y, -0.03)), color: cross, ...CLOTH, glow: 0.3 });
-    return [sheet, part(0.2, 0.86, -0.56), part(0.74, 0.2, -0.46), part(w, 0.08, -h + 0.04)];
+    const g = new THREE.BoxGeometry(1.02, 1.12, 0.05, 6, 1, 1).translate(0, -0.56, 0);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + p.getX(i) ** 2 * 0.55);
+    return { geometry: g, color, ...CLOTH };
   },
 });
 const beard = (color: number): Attachment => ({ bone: 'head', shape: () => [box([0.36, 0.07, 0.08], [0, 0.17, 0.5], color, CLOTH), box([0.12, 0.18, 0.08], [0, -0.02, 0.47], color, CLOTH)] });
@@ -120,16 +145,17 @@ const gunner = (id: CrewId, o: Pick<Recipe, 'sources' | 'look' | 'scale'> & { at
 
 // ---- axes ------------------------------------------------------------------
 type Outline = [x: number, y: number][];
-const plate = (points: Outline, depth: number, side: number, color: number, finish: Pick<Shape, 'rough' | 'metal' | 'glow'>): Shape => {
+/** side -1 looks the other way; at and turn put it in its place */
+function plate(points: Outline, depth: number, side: number, color: number, finish: Pick<Shape, 'rough' | 'metal' | 'glow'>, at: V3 = [0, 0, 0], turn?: V3): Shape {
   const s = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
   const geometry = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
-  return { geometry: side < 0 ? geometry.rotateY(Math.PI) : geometry, color, ...finish };
-};
+  return { geometry: placed(side < 0 ? geometry.rotateY(Math.PI) : geometry, at, turn), color, ...finish };
+}
 const BLADE: Outline = [[0.02, -0.1], [0.24, -0.15], [0.4, -0.38], [0.5, -0.2], [0.53, 0.02], [0.5, 0.24], [0.4, 0.42], [0.24, 0.17], [0.02, 0.12]];
 const EDGE: Outline = [[0.4, -0.38], [0.5, -0.2], [0.53, 0.02], [0.5, 0.24], [0.4, 0.42], [0.42, 0.2], [0.44, 0.02], [0.42, -0.17]];
-interface Axe { size: number; double?: boolean; iron: number; edge: number; glow?: number; rune?: number; shaft?: number }
+interface Axe { size: number; double?: boolean; iron: number; edge: number; glow?: number; rune?: number; shaft?: number; ice?: number }
 /** An axe that stands upright (+y), held at the origin. */
-export const axe = ({ size: s, double, iron, edge, glow = 0.35, rune, shaft = 1 }: Axe) => (): Shape[] => {
+export const axe = ({ size: s, double, iron, edge, glow = 0.35, rune, shaft = 1, ice = 0 }: Axe) => (): Shape[] => {
   const top = 0.86 * shaft + 0.1;
   const sides = double ? [1, -1] : [1];
   const list: Shape[] = [
@@ -139,6 +165,11 @@ export const axe = ({ size: s, double, iron, edge, glow = 0.35, rune, shaft = 1 
     ...sides.flatMap((k) => [plate(BLADE.map(([x, y]) => [x, y + top]), 0.09, k, iron, IRON), plate(EDGE.map(([x, y]) => [x * 1.01, y + top]), 0.1, k, edge, { rough: 0.25, metal: 0.2, glow })]),
   ];
   if (!double) list.push(box([0.16, 0.14, 0.12], [-0.12, top, 0], iron, IRON));
+  // splinters of ice that have grown on the back of the head
+  for (let i = 0; i < ice; i++) {
+    const a = ((i + 0.5) / ice - 0.5) * 2.4;
+    list.push({ geometry: placed(new THREE.OctahedronGeometry(0.1).scale(0.8, 3.1 - Math.abs(a) * 0.9, 0.8).translate(0, 0.2, 0), [-0.06, top + a * 0.1, 0], [0, 0, Math.PI / 2 - a * 0.75]), color: ICE, rough: 0.2, glow: 0.9 });
+  }
   if (rune) for (const k of sides) for (const z of [0.065, -0.065]) {
     list.push(...([[0.2, 0, 0.05, 0.3, 0], [0.3, 0.07, 0.05, 0.2, 0.8], [0.3, -0.07, 0.05, 0.2, -0.8]] as const).map(([x, y, w, h, t]) => box([w, h, 0.02], [x * k, y + top, z], rune, { glow: 4 }, [0, 0, t * k])));
   }
@@ -148,7 +179,10 @@ export const AXES = {
   axeman: axe({ size: 1, iron: 0x6d7480, edge: 0xdfe6ee }),
   reaver: axe({ size: 1.22, double: true, iron: 0x565c68, edge: 0xe6ecf4 }),
   runecaster: axe({ size: 1.62, double: true, iron: 0x3a3f58, edge: 0xffb040, glow: 1.6, rune: 0xffa030, shaft: 0.9 }),
+  raider: axe({ size: 1.28, iron: 0x5a2a28, edge: 0xff6a40, glow: 0.7 }),
   berserker: axe({ size: 1.02, double: true, iron: 0x5a2a28, edge: 0xff5a38, glow: 0.9 }),
+  icebreaker: axe({ size: 1.36, iron: 0x3f6f98, edge: 0xc4efff, glow: 0.9 }),
+  rimelord: axe({ size: 1.8, iron: 0x2f6ea8, edge: 0xb4ecff, glow: 1.3, rune: 0x7fdcff, shaft: 0.85, ice: 5 }),
 };
 
 // ---- axe throwers ----------------------------------------------------------
@@ -173,12 +207,17 @@ const horn = (side: number, size: number, color: number): Shape[] => {
   const points: V3[] = [[0.45, 0.72, 0], [0.78, 0.8, 0.02], [1.0, 1.02, 0.06], [1.06, 1.36, 0.12]];
   return points.slice(1).map((b, i) => rod([points[i][0] * side, points[i][1], points[i][2]], [b[0] * side * size, b[1] * size, b[2]], 0.15 - i * 0.045, i === 2 ? 0.01 : 0.105 - i * 0.045, color, { rough: 0.5, glow: 0.22 }, 7));
 };
-const helmet = (iron: number, trim: number, horns?: number): Attachment => ({
+/** spikes = colour of a crown of ice instead of horns */
+const helmet = (iron: number, trim: number, horns?: number, spikes?: number): Attachment => ({
   bone: 'head', shape: () => [
     { geometry: new THREE.SphereGeometry(0.61, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.52, 0), color: iron, ...IRON },
     { geometry: new THREE.CylinderGeometry(0.63, 0.63, 0.14, 10).translate(0, 0.54, 0), color: trim, ...BRASS },
     box([0.12, 0.34, 0.1], [0, 0.44, 0.58], trim, BRASS), box([0.1, 0.12, 1.1], [0, 1.08, 0], trim, BRASS),
-    ...(horns ? [...horn(1, 1, horns), ...horn(-1, 1, horns)] : [{ geometry: new THREE.ConeGeometry(0.1, 0.3, 6).translate(0, 1.25, 0), color: trim, ...BRASS }]),
+    ...(spikes ? Array.from({ length: 9 }, (_, i): Shape => {
+      const a = (i / 9) * Math.PI * 2;
+      const h = i % 2 ? 0.5 : 0.78;
+      return { geometry: placed(new THREE.OctahedronGeometry(0.13).scale(1, h * 4, 1).translate(0, h * 0.4, 0), [Math.sin(a) * 0.6, 0.6, Math.cos(a) * 0.6], [Math.cos(a) * 0.42, 0, -Math.sin(a) * 0.42]), color: spikes, rough: 0.2, glow: 0.8 };
+    }) : horns ? [...horn(1, 1, horns), ...horn(-1, 1, horns)] : [{ geometry: new THREE.ConeGeometry(0.1, 0.3, 6).translate(0, 1.25, 0), color: trim, ...BRASS }]),
   ],
 });
 const hair = (color: number): Attachment => ({
@@ -194,6 +233,17 @@ const bareChest: Attachment = {
     band(0.6, 0.41, 0.11, [0, -0.1, 0.01], 0.75, 0xc01810, { ...CLOTH, glow: 0.4 }), band(0.44, 0.37, 0.09, [0, -0.2, 0.01], -0.25, 0xc01810, { ...CLOTH, glow: 0.4 }),
   ],
 };
+/** Shaved, but for a high red crest from the forehead to the neck. */
+const crest = (color: number): Attachment => ({
+  bone: 'head', shape: () => [
+    { geometry: new THREE.SphereGeometry(0.59, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-0.25).translate(0, 0.52, -0.03), color: SKIN, ...SKIN_FINISH },
+    ...Array.from({ length: 7 }, (_, i): Shape => {
+      const a = 0.75 - i * 0.42;
+      return { geometry: placed(new THREE.ConeGeometry(0.17, 0.62, 4).scale(0.7, 1, 1.3).translate(0, 0.25, 0), [0, 0.52 + Math.cos(a) * 0.52, -0.03 + Math.sin(a) * 0.52], [a, 0, 0]), color, ...CLOTH, glow: 0.3 };
+    }),
+  ],
+});
+const longBeard = (color: number): Attachment => ({ bone: 'head', shape: () => [-0.24, 0, 0.24].map((x) => rod([x, 0.12, 0.42], [x * 0.5, -0.55 + Math.abs(x) * 0.6, 0.5], 0.17, 0.03, color, { ...CLOTH, glow: 0.24 })) });
 const warFace: Attachment = { bone: 'head', shape: () => [box([0.72, 0.13, 0.05], [0, 0.4, 0.5], 0xc01810, { ...CLOTH, glow: 0.5 })] };
 
 const hand = (id: keyof typeof AXES, bone: Bone = 'handslotr'): Attachment => ({ shape: AXES[id], bone, name: bone === 'handslotr' ? 'axe' : undefined });
@@ -203,14 +253,16 @@ const thrower = (id: keyof typeof AXES, scale: number, o: { hat?: boolean; cape?
 });
 
 const BLUE = look({ dye: 0x5f8cff }); // the painted cloth is dark
+const COLD: Partial<Look> = { dye: 0x4a86b8, rim: 0xa8dcff };
+const DARK = look({ dye: 0x4a4e78, rim: 0xffe08a });
 export const CREW: Record<CrewId, Recipe> = {
   musketeer: gunner('musketeer', {
     sources: ROGUE, look: BLUE, scale: 1.3,
     attach: [{ bone: 'head', shape: cavalierHat(ROYAL, [WHITE], WHITE) }, beard(0x4a2412), skirts(ROYAL, WHITE), crossBelts, ...facings(WHITE, WHITE)],
   }),
-  veteran: gunner('veteran', {
-    sources: ROGUE, look: BLUE, scale: 1.4,
-    attach: [{ bone: 'head', shape: cavalierHat(ROYAL, [WHITE, 0xe03030], GOLD) }, beard(0x4a2412), skirts(ROYAL, GOLD, 0.44), cape(ROYAL, WHITE), ...facings(WHITE, GOLD)],
+  ranger: gunner('ranger', {
+    base: 'Rogue_Hooded', sources: [{ file: 'Rogue_Hooded', include: /^(?!.*Cape)/ }], look: look({ dye: 0x5f7a3a }), scale: 1.28,
+    attach: [skirts(0x6a4a2a, 0x3f6a34, 0.36), { bone: 'chest', shape: () => band(0.6, 0.44, 0.13, [0, -0.12, 0.01], 0.82, 0x3f6a34) }, ...facings(0x3f6a34, 0x6a4a2a)],
   }),
   marksman: gunner('marksman', {
     base: 'Rogue_Hooded', sources: [{ file: 'Rogue_Hooded', include: /^(?!.*Cape)/ }], look: look({ dye: 0x2f8a3e }), scale: 1.32,
@@ -220,8 +272,19 @@ export const CREW: Record<CrewId, Recipe> = {
     sources: ROGUE, look: BLUE, scale: 1.18,
     attach: [{ bone: 'head', shape: shako }, skirts(ROYAL, WHITE, 0.34), crossBelts, ...facings(0xd02a2a, GOLD)],
   }),
+  grenadier: gunner('grenadier', {
+    sources: ROGUE, look: DARK, scale: 1.34,
+    attach: [{ bone: 'head', shape: mitre }, beard(0x2a1c14), skirts(COAL, VOLT, 0.42), crossBelts, ...facings(VOLT, GOLD)],
+  }),
+  thunderer: gunner('thunderer', {
+    sources: ROGUE, look: DARK, scale: 1.42,
+    attach: [{ bone: 'head', shape: stormHelmet }, beard(0xd8d0c4), skirts(COAL, VOLT, 0.5), jar, ...facings(0xb87834, VOLT)],
+  }),
   axeman: thrower('axeman', 1.35, { hat: true, attach: [...arms(), fur(0x6e4a30, 0xa88358)] }),
   reaver: thrower('reaver', 1.45, { cape: true, attach: [...arms(), helmet(0x7c8494, GOLD), hair(0xc98a3a), fur(0x8a6a4a, 0xd8c4a0)] }),
   runecaster: thrower('runecaster', 1.45, { hat: true, cape: true, look: { dye: 0x3a4a6a }, attach: [...arms(0xffa030), fur(0xc8c0b4, 0xf0ece4)] }),
+  raider: thrower('raider', 1.4, { attach: [...arms(0xc01810), fur(0x4a2a22, 0x8a3a24), crest(0xd8341c), warFace] }),
   berserker: thrower('berserker', 1.5, { attach: [hand('berserker', 'handslotl'), ...arms(0xc01810), bareChest, helmet(0x4a4c58, 0x8a2018, 0xf0e4c8), hair(0x8a2a14), warFace] }),
+  icebreaker: thrower('icebreaker', 1.42, { look: COLD, attach: [...arms(ICE, 0x4a6078), helmet(0x5f86a8, RIME), fur(0xb4c6d6, RIME), hair(0xdfe9f0)] }),
+  rimelord: thrower('rimelord', 1.56, { cape: true, look: COLD, attach: [...arms(ICE, 0x35587c), helmet(0x34648f, RIME, undefined, ICE), fur(RIME, 0xffffff), hair(RIME), longBeard(RIME)] }),
 };
