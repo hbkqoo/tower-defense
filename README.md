@@ -93,4 +93,8 @@ python -I tools/build_audio.py                             # 重新下載並混�
 
 規則裡只能用 `Game.random()`：續玩是重播玩家的操作，結果必須每次相同。
 
+## 授權
+
+程式碼：[MIT License](LICENSE) — hbkqoo。
+
 模型、貼圖、音效皆為 CC0，來源見 [CREDITS.md](CREDITS.md)。
