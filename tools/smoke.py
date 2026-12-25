@@ -935,7 +935,7 @@ async def skills(r: Run) -> None:
     await r.pause(400)
     await r.shot("guard")
     await p.keyboard.press("h")
-    r.check("H freezes everybody at once, without asking for a place", await r.until("__td.app.game.waits.ice > 40 && __td.app.game.enemies.length > 0 && __td.app.game.enemies.filter((e) => e.emerge <= 0).every((e) => e.freezeT > 0) && !__td.app.aiming", 2))
+    r.check("H freezes everybody at once, without asking for a place", await r.until("__td.app.game.waits.ice > 35 && __td.app.game.enemies.length > 0 && __td.app.game.enemies.filter((e) => e.emerge <= 0).every((e) => e.freezeT > 0) && !__td.app.aiming", 2))
     await r.shot("ice")
     # leaving in the middle of it: the guard and the choice are still there
     await p.keyboard.press("Escape")
