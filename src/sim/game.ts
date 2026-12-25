@@ -1,6 +1,6 @@
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, STEP, TARGETINGS, TOWERS, hpScale,
-  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, hpScale, isSkillPair,
+  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from './config';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
@@ -44,6 +44,8 @@ export interface Zone { id: number; x: number; z: number; r: number; dps: number
   /** poisonous instead of burning: what a dose is made of, and seconds until the next one */
   poison: TowerStats | null; doseT: number;
 }
+/** The templar on the road. held: whom he stops, and where each of them has to wait. */
+export interface Guard { id: number; dist: number; x: number; z: number; dx: number; dz: number; t: number; held: Map<Enemy, number> }
 interface Corpse { def: EnemyDef; dist: number; offset: number; x: number; z: number; t: number; wave: number }
 
 export type Phase = 'ready' | 'playing' | 'won' | 'lost';
@@ -56,15 +58,15 @@ export type GameEvent =
   | { type: 'chain'; tower: Tower; points: { x: number; z: number; id: number }[] } | { type: 'smite'; tower: Tower; x: number; z: number; r: number }
   | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; to: { x: number; z: number }[] }
   | { type: 'combo'; id: ComboId; enemy: Enemy; r: number; to: { x: number; z: number }[] }
-  | { type: 'skill'; x: number; z: number; r: number; delay: number } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean };
+  | { type: 'skill'; id: SkillId; x: number; z: number } | { type: 'guard'; guard: Guard; state: 'hold' | 'broken' | 'gone'; enemy: Enemy | null } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean };
 
 /** What the player did, and after how many steps. */
 type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [step: number, what: 'upgrade', pad: number, branch: Branch | null] | [step: number, what: 'sell', pad: number]
-  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', x: number, z: number] | [step: number, what: 'wave'];
-export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number }
+  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'];
+export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -81,8 +83,12 @@ export class Game {
   countdown: number | null = null;
   time = 0;
   kills = 0;
-  /** seconds until the sacred fire can be called down again */
-  skillT = 0;
+  /** the two the player has brought, and seconds until each can be used again */
+  readonly skills: SkillPair;
+  readonly waits: Record<SkillId, number> = { fire: 0, ice: 0, guard: 0, drum: 0 };
+  /** seconds the drums go on */
+  drumT = 0;
+  guards: Guard[] = [];
   enemies: Enemy[] = [];
   towers: Tower[] = [];
   projectiles: Projectile[] = [];
@@ -106,6 +112,7 @@ export class Game {
     this.level = LEVELS[o.level ?? 1];
     this.difficulty = o.difficulty ?? 'normal';
     this.mode = o.mode ?? 'campaign';
+    this.skills = isSkillPair(o.skills) ? o.skills : FIRST_SKILLS;
     this.firstSeed = this.seed = (o.seed ?? 1) >>> 0;
     const d = DIFFICULTIES[this.difficulty];
     this.gold = Math.round(this.level.startGold * d.gold);
@@ -130,7 +137,7 @@ export class Game {
   /** The next wave may be called as soon as the current one has finished spawning. */
   get canCallWave(): boolean { return (this.phase === 'ready' || this.phase === 'playing') && this.wave < this.totalWaves && !this.spawning; }
   get earlyBonus(): number { return this.phase === 'ready' ? 0 : Math.ceil((this.countdown ?? RULES.prepTime) * RULES.earlyBonusPerSecond); }
-  get canUseSkill(): boolean { return this.phase === 'playing' && this.skillT <= 0; }
+  canUse(id: SkillId): boolean { return this.phase === 'playing' && this.skills.includes(id) && this.waits[id] <= 0; }
 
   callWave(): boolean {
     if (!this.canCallWave) return false;
@@ -165,9 +172,9 @@ export class Game {
     return tower.level === 2 ? [{ branch: tower.branch!, stats: paths[tower.branch!][1] }] : [];
   }
 
-  /** How much faster a tower attacks thanks to the others around it: 0.2 = +20%. */
+  /** How much faster a tower attacks thanks to the others around it and to the drums: 0.2 = +20%. */
   hasteOf(tower: Tower): number {
-    return this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
+    return (this.drumT > 0 ? SKILLS.drum.haste : 0) + this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
   }
 
   /** At level 2 the path is already settled. */
@@ -209,14 +216,27 @@ export class Game {
     return true;
   }
 
-  /** 聖火爆發: a blast of sacred fire at a place of the player's choice. */
-  useSkill(x: number, z: number): boolean {
-    if (!this.canUseSkill || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
-    this.log.push([this.steps, 'skill', x, z]);
-    this.skillT = SKILL.cooldown;
-    this.strikes.push({ x, z, t: SKILL.delay, damage: SKILL.damage + SKILL.damagePerWave * (this.wave - 1) });
-    this.emit({ type: 'skill', x, z, r: SKILL.radius, delay: SKILL.delay });
+  /** x, z only matter for those that are aimed. */
+  useSkill(id: SkillId, x = 0, z = 0): boolean {
+    if (!this.canUse(id) || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
+    this.log.push([this.steps, 'skill', id, x, z]);
+    this.waits[id] = SKILLS[id].cooldown;
+    if (id === 'guard') { const g = this.postOf(x, z); x = g.x; z = g.z; this.guards.push({ id: this.nextId++, ...g, t: SKILLS.guard.time, held: new Map() }); }
+    this.emit({ type: 'skill', id, x, z });
+    if (id === 'fire') this.strikes.push({ x, z, t: SKILLS.fire.delay, damage: SKILLS.fire.damage + SKILLS.fire.damagePerWave * (this.wave - 1) });
+    if (id === 'drum') this.drumT = SKILLS.drum.time;
+    if (id === 'ice') for (const e of this.enemies) {
+      if (!this.hittable(e)) continue;
+      if (e.def.boss) this.applyEffects(e, SKILLS.ice, null); else e.freezeT = Math.max(e.freezeT, SKILLS.ice.freeze);
+    }
     return true;
+  }
+
+  /** Where the guard stands when he is called to this place: on the road, not on the graves nor on the altar. */
+  postOf(x: number, z: number): { dist: number; x: number; z: number; dx: number; dz: number } {
+    const { path } = this.level;
+    const dist = Math.min(path.length - 4, Math.max(5, path.nearest(x, z).dist));
+    return { dist, ...path.at(dist) };
   }
 
   // ------------------------------------------------------------------ saving
@@ -224,13 +244,13 @@ export class Game {
   /** null when there is nothing worth keeping */
   save(): SavedGame | null {
     if (this.over || !this.log.length) return null;
-    return { v: SAVE_VERSION, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, steps: this.steps, log: [...this.log], check: this.check() };
+    return { v: SAVE_VERSION, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, skills: this.skills, steps: this.steps, log: [...this.log], check: this.check() };
   }
 
   /** null when the save is damaged, or from a version with other rules */
   static restore(s: SavedGame): Game | null {
     try {
-      if (s.v !== SAVE_VERSION || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode)) return null;
+      if (s.v !== SAVE_VERSION || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode) || !isSkillPair(s.skills)) return null;
       const g = new Game(s);
       for (let i = 0; ;) {
         for (; i < s.log.length && s.log[i][0] === g.steps; i++) if (!g.redo(s.log[i])) return null;
@@ -247,7 +267,7 @@ export class Game {
 
   private redo(a: Action): boolean {
     if (a[1] === 'wave') return this.callWave();
-    if (a[1] === 'skill') return this.useSkill(a[2], a[3]);
+    if (a[1] === 'skill') return this.useSkill(a[2], a[3], a[4]);
     if (a[1] === 'build') return !!this.build(a[2], a[3]);
     const tower = this.towerAt(a[2]);
     if (!tower) return false;
@@ -270,7 +290,9 @@ export class Game {
     const dt = STEP;
     this.steps++;
     this.time += dt;
-    this.skillT = Math.max(0, this.skillT - dt);
+    for (const id of SKILL_IDS) this.waits[id] = Math.max(0, this.waits[id] - dt);
+    this.drumT = Math.max(0, this.drumT - dt);
+    this.stepGuards(dt);
     this.stepSpawns(dt);
     for (const e of this.enemies) { if (this.over) return; if (!e.dead) this.stepEnemy(e, dt); }
     if (this.over) return;
@@ -360,7 +382,7 @@ export class Game {
       const d = Math.min(e.push, RULES.knockbackSpeed * dt);
       e.dist = Math.max(0, e.dist - d);
       e.push -= d;
-    } else e.dist += this.speedOf(e) * dt;
+    } else e.dist = this.stopped(e, e.dist + this.speedOf(e) * dt);
     this.place(e);
     if (e.castT > 0 && e.freezeT <= 0 && e.stunT <= 0) { e.castT -= dt; if (e.castT <= 0) this.finishCast(e); }
     e.freezeT = Math.max(0, e.freezeT - dt);
@@ -381,6 +403,33 @@ export class Game {
       this.emit({ type: 'leak', enemy: e, lives: this.lives });
       if (this.lives === 0) this.finish(false);
     }
+  }
+
+  /** How far an enemy gets that wants to go there: whom a guard stops waits in front of him, three in a row. */
+  private stopped(e: Enemy, to: number): number {
+    for (const g of this.guards) {
+      if (g.t <= 0 || e.dist >= g.dist || e.def.kind === 'wraith') continue;
+      const at = g.held.get(e);
+      if (at !== undefined) { to = Math.min(to, Math.max(e.dist, at)); continue; }
+      if (e.def.boss) {
+        if (to >= g.dist - 1.6) { g.t = 0; this.emit({ type: 'guard', guard: g, state: 'broken', enemy: e }); }
+        continue;
+      }
+      const wait = g.dist - 1.1 - Math.floor(g.held.size / 3) * 0.9;
+      if (g.held.size >= SKILLS.guard.holds || to < wait) continue;
+      g.held.set(e, wait);
+      this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e });
+      to = Math.max(e.dist, Math.min(to, wait));
+    }
+    return to;
+  }
+
+  private stepGuards(dt: number): void {
+    for (const g of this.guards) {
+      if (g.t > 0 && (g.t -= dt) <= 0) this.emit({ type: 'guard', guard: g, state: 'gone', enemy: null });
+      for (const e of g.held.keys()) if (e.dead) g.held.delete(e);
+    }
+    this.guards = this.guards.filter((g) => g.t > 0);
   }
 
   private raisable(mage: Enemy): Corpse[] {
@@ -667,15 +716,16 @@ export class Game {
   }
 
   private sacredFire(x: number, z: number, damage: number): void {
+    const s = SKILLS.fire;
     let hits = 0;
     for (const e of this.enemies) {
       const d = Math.hypot(e.x - x, e.z - z);
-      if (!this.hittable(e) || d > SKILL.radius + e.def.radius * 0.5) continue;
+      if (!this.hittable(e) || d > s.radius + e.def.radius * 0.5) continue;
       hits++;
-      this.damage(e, damage * (1 - 0.3 * Math.min(1, d / SKILL.radius)), 'magic', null);
-      if (!e.dead) this.applyEffects(e, SKILL, null);
+      this.damage(e, damage * (1 - 0.3 * Math.min(1, d / s.radius)), 'magic', null);
+      if (!e.dead) this.applyEffects(e, s, null);
     }
-    this.emit({ type: 'skillHit', x, z, r: SKILL.radius, hits });
+    this.emit({ type: 'skillHit', x, z, r: s.radius, hits });
   }
 
   private applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null): void {

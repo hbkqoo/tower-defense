@@ -21,19 +21,19 @@ const tab = new Map<string, string>();
 beforeEach(() => { tab.clear(); memory.clear(); blocked = false; for (const k of ['td.save', 'td.progress']) store.remove(k); });
 
 /** Everything that matters for how the game goes on. */
-const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.skillT, g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
+const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.waits, g.drumT, g.guards.map((q) => [q.t, q.dist, q.held.size]), g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
   g.enemies.map((e) => [e.id, e.def.id, e.hp, e.shield, e.dist, e.poison.length, e.burnT, e.slowT]), g.projectiles.map((p) => [p.id, p.t, p.x, p.z]), g.zones.map((z) => z.t)]);
 
 /** Plays with every kind of action, at an uneven frame rate, for so many seconds. */
 function play(level: LevelId, seconds: number, mode: 'campaign' | 'endless' = 'campaign', each?: (g: Game, t: number) => void, difficulty: 'normal' | 'hard' = 'normal'): Game {
-  const g = new Game({ level, difficulty, mode, seed: 4242 + level });
+  const g = new Game({ level, difficulty, mode, seed: 4242 + level, skills: level % 2 ? ['fire', 'guard'] : ['ice', 'drum'] });
   const { steps } = teamPlan('', randomTeam(level * 7, 10), level);
   let i = 0;
   let t = 0;
   for (let f = 0; t < seconds; f++) {
     for (; i < steps.length; i++) { const s = steps[i]; const at = g.towerAt(s.pad); if ('build' in s ? !g.build(s.pad, s.build) : at && !g.upgrade(at, s.branch)) break; }
     if (f % 700 === 0 || g.phase === 'ready' && f > 3) g.callWave();
-    if (f % 131 === 0 && g.enemies.length) g.useSkill(g.enemies[0].x, g.enemies[0].z);
+    if (f % 131 === 0 && g.enemies.length) g.useSkill(g.skills[f % 2], g.enemies[0].x, g.enemies[0].z);
     if (f % 211 === 0 && g.towers.length > 2) g.setTargeting(g.towers[f % g.towers.length], (['first', 'strong', 'mage'] as const)[f % 3]);
     if (f === 2500 && g.towers.length > 3) g.sell(g.towers[0]);
     const dt = [0.016, 0.031, 0.007, 0.1][f % 4];

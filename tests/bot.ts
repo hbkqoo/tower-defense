@@ -1,11 +1,11 @@
-import { BRANCHES, SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type TowerKind } from '../src/sim/config';
+import { BRANCHES, SKILLS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
 import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 
 /** Carried out in order as soon as each step is affordable. */
 export type Step = { pad: number; build: TowerKind } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
-export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; maxWaves?: number }
+export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; maxWaves?: number }
 export interface Report {
   won: boolean; lives: number; wave: number; livesByWave: number[]; time: number; goldLeft: number; stepsDone: number;
   /** damage dealt per tower type and per gold spent on it */
@@ -13,7 +13,7 @@ export interface Report {
 }
 
 export function playPlan(plan: Plan, o: Play = {}): Report {
-  const g = new Game({ level: o.level, difficulty: o.difficulty, mode: o.mode, seed: o.seed ?? 1 });
+  const g = new Game({ level: o.level, difficulty: o.difficulty, mode: o.mode, seed: o.seed ?? 1, skills: o.skills });
   let i = 0;
   let mostEnemies = 0;
   const livesByWave: number[] = [];
@@ -30,7 +30,7 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
     if (t % 15 === 0) {
       act();
       if (o.early && g.canCallWave && g.countdown !== null) g.callWave();
-      if (o.skill && g.canUseSkill) castWell(g);
+      if (o.skill) castWell(g);
     }
     mostEnemies = Math.max(mostEnemies, g.enemies.length);
     for (const e of g.takeEvents()) if (e.type === 'waveCleared') livesByWave[e.index] = g.lives;
@@ -41,17 +41,26 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
   return { won: g.phase === 'won', lives: g.lives, wave: g.wave, livesByWave, time: g.time, goldLeft: g.gold, stepsDone: i, dealt, spent, mostEnemies, game: g };
 }
 
-/** Where a player would throw the fire: into the thickest crowd, or on the boss. */
+/** What a player would do with the skills: the fire goes into the thickest crowd or on the boss, the others are for when it gets crowded. */
 function castWell(g: Game): void {
-  let best = 0;
-  let at = { x: 0, z: 0 };
-  for (const e of g.enemies) {
-    if (e.emerge > 0) continue;
-    const p = g.level.path.at(e.dist + g.speedOf(e) * SKILL.delay);
-    const n = g.enemies.filter((q) => q.emerge <= 0 && Math.hypot(q.x - e.x, q.z - e.z) < SKILL.radius).length + (e.def.boss ? 4 : 0);
-    if (n > best) { best = n; at = p; }
+  const out = g.enemies.filter((e) => e.emerge <= 0);
+  if (g.canUse('fire')) {
+    let best = 0;
+    let at = { x: 0, z: 0 };
+    for (const e of out) {
+      const n = out.filter((q) => Math.hypot(q.x - e.x, q.z - e.z) < SKILLS.fire.radius).length + (e.def.boss ? 4 : 0);
+      if (n > best) { best = n; at = g.level.path.at(e.dist + g.speedOf(e) * SKILLS.fire.delay); }
+    }
+    if (best >= 5) g.useSkill('fire', at.x, at.z);
   }
-  if (best >= 5) g.useSkill(at.x, at.z);
+  const { length } = g.level.path;
+  const near = out.filter((e) => e.dist > length * 0.35).length;
+  if (g.canUse('ice') && (near >= 7 || out.some((e) => e.dist > length * 0.85))) g.useSkill('ice');
+  if (g.canUse('drum') && (near >= 7 || out.some((e) => e.def.boss && e.dist > length * 0.3))) g.useSkill('drum');
+  if (g.canUse('guard')) { // in front of the leaders of a crowd, while they are still well before the altar
+    const lead = out.filter((e) => e.def.kind !== 'wraith' && !e.def.boss && e.dist > length * 0.3 && e.dist < length - 6).sort((a, b) => b.dist - a.dist)[0];
+    if (lead && out.filter((e) => e.dist <= lead.dist && e.dist > lead.dist - 12).length >= 5) { const p = g.level.path.at(lead.dist + 2); g.useSkill('guard', p.x, p.z); }
+  }
 }
 
 /** "ballista:b" = this tower, on this path. */

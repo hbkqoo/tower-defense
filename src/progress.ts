@@ -1,4 +1,4 @@
-import { COMBOS, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, TOWERS, type Difficulty } from './sim/config';
+import { COMBOS, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILLS, TOWERS, isSkillPair, type Difficulty } from './sim/config';
 import { Game, SAVE_VERSION, type SavedGame } from './sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from './sim/levels';
 import { store } from './storage';
@@ -16,7 +16,7 @@ const HANDED = 'td.handed';
 /** Changes with every balance number, not with the texts: a game saved under other rules would play out differently. See SAVE_VERSION for the rest. */
 const RULES_ID = (() => {
   let h = 0;
-  for (const c of JSON.stringify([TOWERS, ENEMIES, MAGE, RULES, COMBOS, SKILL, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint', 'summary'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  for (const c of JSON.stringify([TOWERS, ENEMIES, MAGE, RULES, COMBOS, SKILLS, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint', 'summary'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
   return h;
 })();
 
@@ -74,7 +74,7 @@ const pack = (s: SavedGame) => JSON.stringify({ rules: RULES_ID, ...s });
 function unpack(text: string | null): SavedGame | null {
   try {
     const s = JSON.parse(text ?? 'null');
-    const valid = s && s.rules === RULES_ID && s.v === SAVE_VERSION && LEVEL_IDS.includes(s.level) && ['normal', 'hard'].includes(s.difficulty) && ['campaign', 'endless'].includes(s.mode) && Array.isArray(s.log) && num(s.steps);
+    const valid = s && s.rules === RULES_ID && s.v === SAVE_VERSION && LEVEL_IDS.includes(s.level) && ['normal', 'hard'].includes(s.difficulty) && ['campaign', 'endless'].includes(s.mode) && isSkillPair(s.skills) && Array.isArray(s.log) && num(s.steps);
     return valid ? s : null;
   } catch { return null; }
 }

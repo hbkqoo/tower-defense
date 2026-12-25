@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANCHES, DIFFICULTIES, ENEMIES, ENEMY_IDS, FORMS, RULES, SKILL, TOWERS, TOWER_KINDS, hpScale, statsOf, type Branch, type EnemyId, type TowerKind } from '../src/sim/config';
+import { BRANCHES, DIFFICULTIES, ENEMIES, ENEMY_IDS, FORMS, RULES, SKILLS, TOWERS, TOWER_KINDS, hpScale, statsOf, type Branch, type EnemyId, type TowerKind } from '../src/sim/config';
 import { Game, type Enemy, type GameEvent, type GameOptions, type Tower } from '../src/sim/game';
 import { LEVELS } from '../src/sim/levels';
 
@@ -427,9 +427,9 @@ describe('towers', () => {
     run(g, s.stun! + 0.1);
     (g as any).applyEffects(e, s, t);
     expect(e.stunT).toBe(0);
-    (g as any).applyEffects(e, SKILL, null);
-    expect(e.stunT).toBeCloseTo(SKILL.stun);
-    run(g, SKILL.stun + RULES.stunPause + 0.1);
+    (g as any).applyEffects(e, SKILLS.fire, null);
+    expect(e.stunT).toBeCloseTo(SKILLS.fire.stun);
+    run(g, SKILLS.fire.stun + RULES.stunPause + 0.1);
     (g as any).applyEffects(e, s, t);
     expect(e.stunT).toBeCloseTo(s.stun!);
   });
@@ -710,33 +710,33 @@ describe('sacred fire', () => {
     const g = board();
     const near = dummy(g, 'warrior3', 10);
     const far = dummy(g, 'minion1', 25);
-    expect(g.useSkill(near.x, near.z)).toBe(true);
-    expect(g.useSkill(near.x, near.z)).toBe(false);
-    run(g, SKILL.delay - 0.1);
+    expect(g.useSkill('fire', near.x, near.z)).toBe(true);
+    expect(g.useSkill('fire', near.x, near.z)).toBe(false);
+    run(g, SKILLS.fire.delay - 0.1);
     expect(lost(near)).toBe(0);
     let hits = -1;
     run(g, 0.2, (e) => { if (e.type === 'skillHit') hits = e.hits; });
     expect(hits).toBe(1);
-    expect(lost(near)).toBeGreaterThanOrEqual(SKILL.damage); // armour does not help
+    expect(lost(near)).toBeGreaterThanOrEqual(SKILLS.fire.damage); // armour does not help
     expect(near.stunT).toBeGreaterThan(0);
     expect(lost(far)).toBe(0);
-    run(g, SKILL.cooldown);
-    expect(g.canUseSkill).toBe(true);
+    run(g, SKILLS.fire.cooldown);
+    expect(g.canUse('fire')).toBe(true);
   });
   it('cannot be used before the first wave, after the end or outside the map, and grows with the waves', () => {
     const g = rich();
-    expect(g.useSkill(0, 0)).toBe(false);
+    expect(g.useSkill('fire', 0, 0)).toBe(false);
     start(g);
-    expect(g.useSkill(500, 0)).toBe(false);
-    expect(g.useSkill(Number.NaN, 0)).toBe(false);
+    expect(g.useSkill('fire', 500, 0)).toBe(false);
+    expect(g.useSkill('fire', Number.NaN, 0)).toBe(false);
     g.wave = 9;
     const e = dummy(g, 'minion1', 10);
-    g.useSkill(e.x, e.z);
-    run(g, SKILL.delay + 0.05);
-    expect(lost(e)).toBeGreaterThanOrEqual(SKILL.damage + 8 * SKILL.damagePerWave);
+    g.useSkill('fire', e.x, e.z);
+    run(g, SKILLS.fire.delay + 0.05);
+    expect(lost(e)).toBeGreaterThanOrEqual(SKILLS.fire.damage + 8 * SKILLS.fire.damagePerWave);
     g.phase = 'lost';
-    g.skillT = 0;
-    expect(g.useSkill(0, 0)).toBe(false);
+    g.waits.fire = 0;
+    expect(g.useSkill('fire', 0, 0)).toBe(false);
   });
 });
 

@@ -339,7 +339,7 @@ export type Mode = 'campaign' | 'endless';
 
 /** Enemy hit points grow with every wave (index 0 = first wave). Bosses are tuned one by one and only grow beyond the campaign. */
 export const hpScale = (wave: number, kind: EnemyKind): number => {
-  if (kind !== 'boss') return 1 + 0.13 * wave + 0.03 * wave * wave;
+  if (kind !== 'boss') return 1 + 0.13 * wave + 0.035 * wave * wave;
   const beyond = Math.max(0, wave - 9);
   return 1 + 0.16 * beyond + 0.014 * beyond * beyond;
 };
@@ -391,6 +391,21 @@ export function combosOf(kind: TowerKind, s: TowerStats): { id: ComboId; partner
   return list.filter(([, on]) => on).map(([id, , partner]) => ({ id, partner }));
 }
 
-/** 聖火爆發: the player's own attack, called down anywhere on the map. It grows with the waves so that it stays useful. */
-export const SKILL = { name: '聖火爆發', radius: 3.6, delay: 0.75, damage: 110, damagePerWave: 26, burnDps: 16, burnTime: 4, stun: 0.6, cooldown: 50 };
+// ---- the player's own skills -------------------------------------------------
+export type SkillId = 'fire' | 'ice' | 'guard' | 'drum';
+/**
+ * Two of them go into every game. aimed: the player says where; the others work everywhere at once.
+ * The fire grows with the waves so that it stays useful; the others do by themselves.
+ */
+export const SKILLS = {
+  fire: { name: '聖火爆發', aimed: true, desc: '聖火落在你指定的地方，燒傷並擊暈一群敵人。敵人快守不住時用來救急。', cooldown: 50, radius: 3.6, delay: 0.75, damage: 100, damagePerWave: 22, burnDps: 16, burnTime: 4, stun: 0.6 },
+  ice: { name: '寒冰禁錮', aimed: false, desc: '全場敵人冰凍 2 秒。魔王凍不住，但會減速 50%，持續 4 秒。', cooldown: 45, freeze: 2, slow: 0.5, slowTime: 4 },
+  guard: { name: '聖殿守衛', aimed: true, desc: '守衛站在路上 10 秒，最多擋住 8 個敵人。擋不住幽靈，魔王會把他撞倒。', cooldown: 50, time: 10, holds: 8 },
+  drum: { name: '戰鼓', aimed: false, desc: '所有塔的攻擊速度提高 40%，持續 8 秒。', cooldown: 45, haste: 0.4, time: 8 },
+} as const satisfies Record<SkillId, { name: string; desc: string; aimed: boolean; cooldown: number; [value: string]: string | number | boolean }>;
+export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
+export type SkillPair = readonly [SkillId, SkillId];
+export const FIRST_SKILLS: SkillPair = ['fire', 'ice'];
+/** Two different ones that exist. */
+export const isSkillPair = (v: unknown): v is SkillPair => Array.isArray(v) && v.length === 2 && v[0] !== v[1] && v.every((id) => SKILL_IDS.includes(id));
 export const STEP = 1 / 60;

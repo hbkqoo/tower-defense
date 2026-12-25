@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANCHES, COMBOS, COMBO_IDS, ENEMIES, SKILL, TOWERS, TOWER_KINDS, combosOf, type Branch, type ComboId, type EnemyId, type TowerKind } from '../src/sim/config';
+import { BRANCHES, COMBOS, COMBO_IDS, ENEMIES, SKILLS, TOWERS, TOWER_KINDS, combosOf, type Branch, type ComboId, type EnemyId, type TowerKind } from '../src/sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from '../src/sim/game';
 
 type Combo = Extract<GameEvent, { type: 'combo' }>;
@@ -131,7 +131,7 @@ describe('combos', () => {
     const e = dummy(g, 0);
     poisoned(e, null, 40, 5);
     (g as any).sacredFire(0, 0, 0);
-    expect(SKILL.burnDps).toBeGreaterThan(0);
+    expect(SKILLS.fire.burnDps).toBeGreaterThan(0);
     expect(lost(e)).toBeCloseTo(200 * COMBOS.burst.share);
   });
   it('conduct: a chain through somebody slowed goes on to two more, however many are slowed', () => {

@@ -32,15 +32,19 @@ export class Path {
     return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: (b.x - a.x) / seg, dz: (b.z - a.z) / seg };
   }
 
-  distanceTo(x: number, z: number): number {
-    let best = Infinity;
+  distanceTo(x: number, z: number): number { return this.nearest(x, z).away; }
+
+  /** The point of the road next to this place: how far along the road it lies, and how far from the place. */
+  nearest(x: number, z: number): { dist: number; away: number } {
+    let best = { dist: 0, away: Infinity };
     for (let i = 1; i < this.pts.length; i++) {
       const a = this.pts[i - 1];
       const b = this.pts[i];
       const vx = b.x - a.x;
       const vz = b.z - a.z;
       const t = Math.min(1, Math.max(0, ((x - a.x) * vx + (z - a.z) * vz) / (vx * vx + vz * vz || 1)));
-      best = Math.min(best, Math.hypot(x - a.x - vx * t, z - a.z - vz * t));
+      const away = Math.hypot(x - a.x - vx * t, z - a.z - vz * t);
+      if (away < best.away) best = { dist: this.acc[i - 1] + (this.acc[i] - this.acc[i - 1]) * t, away };
     }
     return best;
   }
