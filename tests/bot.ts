@@ -1,11 +1,12 @@
 import { BRANCHES, SKILLS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
+import { lootDef, type LootId } from '../src/sim/loot';
 import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 
 /** Carried out in order as soon as each step is affordable. */
 export type Step = { pad: number; build: TowerKind } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
-export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; maxWaves?: number }
+export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; loot?: (g: Game) => LootId; maxWaves?: number }
 export interface Report {
   won: boolean; lives: number; wave: number; livesByWave: number[]; time: number; goldLeft: number; stepsDone: number;
   /** damage dealt per tower type and per gold spent on it */
@@ -27,6 +28,7 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
   g.callWave();
   for (let t = 0; t < 60 * 60 * 60 && g.phase === 'playing' && g.wave <= (o.maxWaves ?? Infinity); t++) {
     g.advance(1 / 60 + 1e-9);
+    if (g.offer) g.take((o.loot ?? rarest)(g));
     if (t % 15 === 0) {
       act();
       if (o.early && g.canCallWave && g.countdown !== null) g.callWave();
@@ -40,6 +42,10 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
   for (const t of g.towers) { const k = t.kind + (t.branch ? `/${t.branch}` : ''); dealt[k] = (dealt[k] ?? 0) + t.dealt; spent[k] = (spent[k] ?? 0) + t.spent; }
   return { won: g.phase === 'won', lives: g.lives, wave: g.wave, livesByWave, time: g.time, goldLeft: g.gold, stepsDone: i, dealt, spent, mostEnemies, game: g };
 }
+
+/** Most players take whatever is rarest, and of those the one that helps more towers. */
+const RANK = { common: 0, rare: 1, legend: 2 };
+export const rarest = (g: Game): LootId => [...g.offer!].sort((a, b) => RANK[lootDef(b).rarity] - RANK[lootDef(a).rarity] || g.helped(b).length - g.helped(a).length)[0];
 
 /** What a player would do with the skills: the fire goes into the thickest crowd or on the boss, the others are for when it gets crowded. */
 function castWell(g: Game): void {

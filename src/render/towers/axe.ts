@@ -212,7 +212,7 @@ const RIBBONS: Ribbon[] = [
   { color: COLORS.ice, width: 0.3, life: 0.28, strength: 0.7 }, { color: COLORS.ice, width: 0.5, life: 0.4 },
 ];
 /** the form of the tower that threw it, even if the tower has been improved since */
-const formOf = (p: Projectile): number => FORMS.findIndex(([s]) => s === p.stats);
+const formOf = (p: Projectile): number => FORMS.findIndex(([s]) => s.name === p.stats.name);
 
 /** A streak of light behind a turning blade; it gets thinner towards its end. */
 function sweep(r: number, width: number, start: number, angle: number, color: number): Shape {

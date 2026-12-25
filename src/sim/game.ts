@@ -1,7 +1,8 @@
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, hpScale, isSkillPair,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, combosOf, hpScale, isSkillPair,
   type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from './config';
+import { LOOT, LOOT_IDS, RARITY, SPOILS, lootDef, offersBefore, tune, type LootId } from './loot';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
 /** carried: an axe brought it here from somebody else, and will not take it any further */
@@ -58,15 +59,16 @@ export type GameEvent =
   | { type: 'chain'; tower: Tower; points: { x: number; z: number; id: number }[] } | { type: 'smite'; tower: Tower; x: number; z: number; r: number }
   | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; to: { x: number; z: number }[] }
   | { type: 'combo'; id: ComboId; enemy: Enemy; r: number; to: { x: number; z: number }[] }
-  | { type: 'skill'; id: SkillId; x: number; z: number } | { type: 'guard'; guard: Guard; state: 'hold' | 'broken' | 'gone'; enemy: Enemy | null } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean };
+  | { type: 'skill'; id: SkillId; x: number; z: number } | { type: 'guard'; guard: Guard; state: 'hold' | 'broken' | 'gone'; enemy: Enemy | null } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean }
+  | { type: 'offer'; loot: readonly LootId[] } | { type: 'loot'; id: LootId; towers: Tower[] } | { type: 'corpse'; x: number; z: number; r: number; to: { x: number; z: number }[] } | { type: 'phoenix'; lives: number };
 
 /** What the player did, and after how many steps. */
 type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [step: number, what: 'upgrade', pad: number, branch: Branch | null] | [step: number, what: 'sell', pad: number]
-  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'];
+  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId];
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -89,6 +91,16 @@ export class Game {
   /** seconds the drums go on */
   drumT = 0;
   guards: Guard[] = [];
+  /** what has been found, and how many of each */
+  readonly loot = new Map<LootId, number>();
+  /** the three the player is to choose from: everything stands still until then */
+  offer: readonly LootId[] | null = null;
+  /** choices the player has not been given yet: two waves can be beaten in the same moment */
+  private owed = 0;
+  private offers = 0;
+  private lootSeed: number;
+  /** the fire has been lit again already */
+  private reborn = false;
   enemies: Enemy[] = [];
   towers: Tower[] = [];
   projectiles: Projectile[] = [];
@@ -114,6 +126,7 @@ export class Game {
     this.mode = o.mode ?? 'campaign';
     this.skills = isSkillPair(o.skills) ? o.skills : FIRST_SKILLS;
     this.firstSeed = this.seed = (o.seed ?? 1) >>> 0;
+    this.lootSeed = (this.firstSeed ^ 0x5bd1e995) >>> 0; // of its own: what is found does not change who comes
     const d = DIFFICULTIES[this.difficulty];
     this.gold = Math.round(this.level.startGold * d.gold);
     this.lives = this.maxLives = d.lives;
@@ -135,9 +148,85 @@ export class Game {
   get nextWave(): Wave | null { return waveOf(this.level, this.wave, this.mode); }
   get spawning(): boolean { return this.queue.length > 0; }
   /** The next wave may be called as soon as the current one has finished spawning. */
-  get canCallWave(): boolean { return (this.phase === 'ready' || this.phase === 'playing') && this.wave < this.totalWaves && !this.spawning; }
+  get canCallWave(): boolean { return (this.phase === 'ready' || this.phase === 'playing') && this.wave < this.totalWaves && !this.spawning && !this.offer; }
   get earlyBonus(): number { return this.phase === 'ready' ? 0 : Math.ceil((this.countdown ?? RULES.prepTime) * RULES.earlyBonusPerSecond); }
-  canUse(id: SkillId): boolean { return this.phase === 'playing' && this.skills.includes(id) && this.waits[id] <= 0; }
+  canUse(id: SkillId): boolean { return this.phase === 'playing' && !this.offer && this.skills.includes(id) && this.waits[id] <= 0; }
+
+  // ---- loot --------------------------------------------------------------
+  has(id: LootId): number { return this.loot.get(id) ?? 0; }
+  /** The numbers of a tower with everything that has been found, also of one that does not stand yet. */
+  tuned(kind: TowerKind, s: TowerStats, level: number): TowerStats { return tune(kind, s, level, this.loot); }
+  baseOf(kind: TowerKind): TowerStats { return this.tuned(kind, TOWERS[kind].base, 1); }
+  cooldownOf(id: SkillId): number { return SKILLS[id].cooldown * (1 - this.has('hourglass') * LOOT.hourglass.cooldown); }
+  /** How much better the skills are. */
+  private get blessing(): number { return 1 + this.has('saint') * LOOT.saint.more; }
+  /** How long a skill goes on. */
+  timeOf(id: 'guard' | 'drum'): number { return SKILLS[id].time * this.blessing; }
+  /** Combos do this much more. */
+  private get echo(): number { return 1 + this.has('resonance') * LOOT.resonance.more; }
+  /** The gold a coffin holds now. */
+  get coffin(): number { return LOOT.coffin.gold + LOOT.coffin.perWave * this.wave; }
+
+  /** Is there a combo for which both towers stand? */
+  private get linked(): boolean {
+    const all = this.towers.flatMap((t) => combosOf(t.kind, t.stats));
+    return all.some((a) => all.some((b) => a.id === b.id && a.partner !== b.partner));
+  }
+
+  /** Would it be of any use now? */
+  private worth(id: LootId): boolean {
+    const def = lootDef(id);
+    if (this.has(id) && !def.again) return false;
+    if (id === 'oil') return this.lives < this.maxLives;
+    if (id === 'resonance') return this.linked;
+    return !def.kinds || this.towers.some((t) => def.kinds!.includes(t.kind));
+  }
+  private chance(): number { this.lootSeed = (Math.imul(this.lootSeed, 1664525) + 1013904223) >>> 0; return this.lootSeed / 4294967296; }
+
+  /** Puts the next three on the table: first how rare, then which. */
+  private lay(): void {
+    if (!this.owed || this.offer || this.over) return;
+    this.owed--;
+    const weight = (id: LootId) => { const r = RARITY[lootDef(id).rarity]; return r.weight + r.more * this.offers; };
+    const left = LOOT_IDS.filter((id) => this.worth(id));
+    const picked: LootId[] = [];
+    while (picked.length < SPOILS.choices && left.length) {
+      const kinds = [...new Set(left.map((id) => lootDef(id).rarity))].map((rarity) => ({ rarity, w: weight(left.find((id) => lootDef(id).rarity === rarity)!) }));
+      let at = this.chance() * kinds.reduce((n, k) => n + k.w, 0);
+      const { rarity } = kinds.find((k) => (at -= k.w) < 0) ?? kinds[kinds.length - 1];
+      const same = left.filter((id) => lootDef(id).rarity === rarity);
+      const id = same[Math.floor(this.chance() * same.length)];
+      picked.push(id);
+      left.splice(left.indexOf(id), 1);
+    }
+    this.offers++;
+    this.offer = picked;
+    this.emit({ type: 'offer', loot: picked });
+  }
+
+  /** The towers that would be better with it. */
+  helped(id: LootId): Tower[] {
+    const more = new Map(this.loot).set(id, this.has(id) + 1);
+    return this.towers.filter((t) => {
+      const s = t.level === 1 ? TOWERS[t.kind].base : TOWERS[t.kind].paths[t.branch!][t.level - 2];
+      const now = tune(t.kind, s, t.level, more);
+      return id === 'clockwork' || id === 'twin' || (Object.keys(now) as (keyof TowerStats)[]).some((k) => k !== 'cost' && now[k] !== t.stats[k]);
+    });
+  }
+
+  take(id: LootId): boolean {
+    if (this.over || !this.offer?.includes(id)) return false;
+    this.log.push([this.steps, 'loot', id]);
+    const towers = this.helped(id);
+    this.offer = null;
+    this.loot.set(id, this.has(id) + 1);
+    if (id === 'coffin') this.gold += this.coffin;
+    if (id === 'oil') this.lives = Math.min(this.maxLives, this.lives + LOOT.oil.lives);
+    for (const t of this.towers) t.stats = this.tuned(t.kind, t.level === 1 ? TOWERS[t.kind].base : TOWERS[t.kind].paths[t.branch!][t.level - 2], t.level);
+    this.emit({ type: 'loot', id, towers });
+    this.lay();
+    return true;
+  }
 
   callWave(): boolean {
     if (!this.canCallWave) return false;
@@ -150,7 +239,7 @@ export class Game {
   towerAt(pad: number): Tower | undefined { return this.towers.find((t) => t.pad === pad); }
 
   build(pad: number, kind: TowerKind): Tower | null {
-    const stats = TOWERS[kind].base;
+    const stats = this.baseOf(kind);
     if (this.over || !this.level.pads[pad] || this.towerAt(pad) || this.gold < stats.cost) return null;
     this.log.push([this.steps, 'build', pad, kind]);
     this.gold -= stats.cost;
@@ -168,13 +257,14 @@ export class Game {
   /** What the tower can become: three paths at level 1, the end of its own path at level 2, nothing at level 3. */
   upgradesOf(tower: Tower): { branch: Branch; stats: TowerStats }[] {
     const { paths } = TOWERS[tower.kind];
-    if (tower.level === 1) return BRANCHES.map((branch) => ({ branch, stats: paths[branch][0] }));
-    return tower.level === 2 ? [{ branch: tower.branch!, stats: paths[tower.branch!][1] }] : [];
+    const { kind, level } = tower;
+    if (level === 1) return BRANCHES.map((branch) => ({ branch, stats: this.tuned(kind, paths[branch][0], 2) }));
+    return level === 2 ? [{ branch: tower.branch!, stats: this.tuned(kind, paths[tower.branch!][1], 3) }] : [];
   }
 
-  /** How much faster a tower attacks thanks to the others around it and to the drums: 0.2 = +20%. */
+  /** How much faster a tower attacks thanks to the others around it, to the drums and to what has been found: 0.2 = +20%. */
   hasteOf(tower: Tower): number {
-    return (this.drumT > 0 ? SKILLS.drum.haste : 0) + this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
+    return this.has('clockwork') * LOOT.clockwork.haste + (this.drumT > 0 ? SKILLS.drum.haste : 0) + this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
   }
 
   /** At level 2 the path is already settled. */
@@ -220,14 +310,14 @@ export class Game {
   useSkill(id: SkillId, x = 0, z = 0): boolean {
     if (!this.canUse(id) || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
     this.log.push([this.steps, 'skill', id, x, z]);
-    this.waits[id] = SKILLS[id].cooldown;
-    if (id === 'guard') { const g = this.postOf(x, z); x = g.x; z = g.z; this.guards.push({ id: this.nextId++, ...g, t: SKILLS.guard.time, held: new Map() }); }
+    this.waits[id] = this.cooldownOf(id);
+    if (id === 'guard') { const g = this.postOf(x, z); x = g.x; z = g.z; this.guards.push({ id: this.nextId++, ...g, t: this.timeOf('guard'), held: new Map() }); }
     this.emit({ type: 'skill', id, x, z });
-    if (id === 'fire') this.strikes.push({ x, z, t: SKILLS.fire.delay, damage: SKILLS.fire.damage + SKILLS.fire.damagePerWave * (this.wave - 1) });
-    if (id === 'drum') this.drumT = SKILLS.drum.time;
+    if (id === 'fire') this.strikes.push({ x, z, t: SKILLS.fire.delay, damage: (SKILLS.fire.damage + SKILLS.fire.damagePerWave * (this.wave - 1)) * this.blessing });
+    if (id === 'drum') this.drumT = this.timeOf('drum');
     if (id === 'ice') for (const e of this.enemies) {
       if (!this.hittable(e)) continue;
-      if (e.def.boss) this.applyEffects(e, SKILLS.ice, null); else e.freezeT = Math.max(e.freezeT, SKILLS.ice.freeze);
+      if (e.def.boss) this.applyEffects(e, { slow: SKILLS.ice.slow, slowTime: SKILLS.ice.slowTime * this.blessing }, null); else e.freezeT = Math.max(e.freezeT, SKILLS.ice.freeze * this.blessing);
     }
     return true;
   }
@@ -267,6 +357,7 @@ export class Game {
 
   private redo(a: Action): boolean {
     if (a[1] === 'wave') return this.callWave();
+    if (a[1] === 'loot') return this.take(a[2]);
     if (a[1] === 'skill') return this.useSkill(a[2], a[3], a[4]);
     if (a[1] === 'build') return !!this.build(a[2], a[3]);
     const tower = this.towerAt(a[2]);
@@ -276,7 +367,7 @@ export class Game {
 
   private check(): string {
     const sum = (f: (e: Enemy) => number) => Math.round(this.enemies.reduce((n, e) => n + f(e), 0) * 100);
-    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist)].join('|');
+    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), [...this.loot].join(), this.offer?.join()].join('|');
   }
 
   // ------------------------------------------------------------------ simulation
@@ -286,7 +377,7 @@ export class Game {
   private random(): number { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
 
   private step(): void {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.offer) return;
     const dt = STEP;
     this.steps++;
     this.time += dt;
@@ -340,7 +431,7 @@ export class Game {
   private spawn(def: EnemyDef, wave: number, dist: number, offset: number, emerge: number, hpFraction = 1, revived = false): Enemy {
     if (def.boss) offset = 0;
     const d = DIFFICULTIES[this.difficulty];
-    const scale = hpScale(wave, def.kind) * d.hp * (def.boss ? 1 : this.level.hp);
+    const scale = hpScale(wave, def.kind) * (1 + SPOILS.hp * offersBefore(wave, this.mode)) * d.hp * (def.boss ? 1 : this.level.hp);
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
@@ -361,7 +452,7 @@ export class Game {
 
   speedOf(e: Enemy): number {
     if (e.emerge > 0 || e.freezeT > 0 || e.stunT > 0 || e.castT > 0 || e.push > 0) return 0;
-    return e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0));
+    return e.speed * (1 + this.has('wrath') * LOOT.wrath.speed - this.has('chains') * LOOT.chains.slow) * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0));
   }
 
   private hittable(e: Enemy): boolean { return !e.dead && e.emerge <= 0; }
@@ -401,8 +492,18 @@ export class Game {
       e.dead = true;
       this.lives = Math.max(0, this.lives - e.def.leak);
       this.emit({ type: 'leak', enemy: e, lives: this.lives });
-      if (this.lives === 0) this.finish(false);
+      if (this.lives === 0 && !this.rekindle()) this.finish(false);
     }
+  }
+
+  /** The ember that does not go out: once, and only for those who have found it. */
+  private rekindle(): boolean {
+    if (this.reborn || !this.has('phoenix')) return false;
+    this.reborn = true;
+    this.lives = LOOT.phoenix.lives;
+    for (const e of this.enemies) if (this.hittable(e)) e.freezeT = Math.max(e.freezeT, LOOT.phoenix.freeze);
+    this.emit({ type: 'phoenix', lives: this.lives });
+    return true;
   }
 
   /** How far an enemy gets that wants to go there: whom a guard stops waits in front of him, three in a row. */
@@ -459,6 +560,7 @@ export class Game {
   private damage(e: Enemy, amount: number, type: DamageType, tower: Tower | null, pierce = 0, silent = false): void {
     if (!this.hittable(e)) return;
     if (e.brittleT > 0) amount *= 1 + e.brittle;
+    if (e.def.boss) amount *= 1 + this.has('headhunter') * LOOT.headhunter.damage;
     const acid = e.poison.reduce((a, p) => Math.max(a, p.acid), 0);
     let left = amount;
     let soaked = 0;
@@ -477,7 +579,7 @@ export class Game {
     if (!silent) this.emit({ type: 'hit', enemy: e, amount: onShield ? amount : dealt, damage: type, shield: onShield });
     if (e.hp > 0) return;
     e.dead = true;
-    const reward = e.revived ? 0 : Math.round(e.def.reward * (1 + (e.bountyT > 0 ? e.bounty : 0)));
+    const reward = e.revived ? 0 : Math.round(e.def.reward * (1 + (e.bountyT > 0 ? e.bounty : 0))) + this.has('gravedigger') * LOOT.gravedigger.gold;
     this.gold += reward;
     this.kills++;
     if (tower) tower.kills++;
@@ -485,6 +587,16 @@ export class Game {
     if (!e.revived && !e.poison.length && !tower?.stats.banish && ['minion', 'rogue', 'warrior'].includes(e.def.kind)) this.corpses.push({ def: e.def, dist: e.dist, offset: e.offset, x: e.x, z: e.z, t: MAGE.corpseTime, wave: e.wave });
     this.emit({ type: 'death', enemy: e, tower, reward });
     this.spreadPlague(e);
+    if (this.has('rift')) for (const id of this.skills) this.waits[id] = Math.max(0, this.waits[id] - LOOT.rift.seconds);
+    if (this.has('corpse')) this.blowUp(e, tower);
+  }
+
+  /** The fallen one takes those around it along; whoever falls of that blows up in turn. */
+  private blowUp(from: Enemy, tower: Tower | null): void {
+    const { share, radius } = LOOT.corpse;
+    const near = this.around(from, radius);
+    this.emit({ type: 'corpse', x: from.x, z: from.z, r: radius, to: near.map(({ x, z }) => ({ x, z })) });
+    for (const e of near) this.damage(e, from.maxHp * share, 'magic', tower);
   }
 
   /** The poison of a fallen enemy jumps to those around it. */
@@ -534,6 +646,7 @@ export class Game {
     t.cooldown = s.cooldown / (1 + (s.frenzy ?? 0) * t.rage) / (1 + this.hasteOf(t));
     if (s.frenzy) { t.rage = Math.min(1, t.rage + 1 / RULES.frenzyShots); t.idle = 0; }
     t.shots++;
+    if (this.has('twin') && t.shots % LOOT.twin.every === 0) t.cooldown = Math.min(t.cooldown, LOOT.twin.wait);
     t.aimX = target.x;
     t.aimZ = target.z;
     switch (s.attack) {
@@ -593,7 +706,7 @@ export class Game {
     let jumps = s.chain!;
     /** the first one that was chilled: the lightning goes further because of it */
     let through: Enemy | null = null;
-    const conduct = (e: Enemy) => { if (!through && this.chilled(e)) { through = e; jumps += COMBOS.conduct.jumps; } };
+    const conduct = (e: Enemy) => { if (!through && this.chilled(e)) { through = e; jumps += Math.ceil(COMBOS.conduct.jumps * this.echo); } };
     conduct(first);
     this.zap(first, amount, t);
     while (struck.size < jumps) {
@@ -623,7 +736,7 @@ export class Game {
     let more: Enemy[] = [];
     for (const e of near) {
       if (!this.chilled(e)) continue;
-      more = this.around(e, 4.2).filter((q) => !near.includes(q)).slice(0, COMBOS.conduct.jumps);
+      more = this.around(e, 4.2).filter((q) => !near.includes(q)).slice(0, Math.ceil(COMBOS.conduct.jumps * this.echo));
       if (!more.length) continue;
       this.combo('conduct', e, 0, more);
       break;
@@ -648,7 +761,7 @@ export class Game {
     if (!t.beams.length) { t.cooldown = Math.max(0, t.cooldown); return; }
     for (const b of t.beams) {
       const burning = b.enemy.burnT > 0;
-      b.t += dt * (burning ? COMBOS.radiance.speed : 1);
+      b.t += dt * (burning ? 1 + (COMBOS.radiance.speed - 1) * this.echo : 1);
       if (burning && b.t < s.rampTime!) this.combo('radiance', b.enemy);
     }
     t.aimX = t.beams[0].enemy.x;
@@ -723,7 +836,7 @@ export class Game {
       if (!this.hittable(e) || d > s.radius + e.def.radius * 0.5) continue;
       hits++;
       this.damage(e, damage * (1 - 0.3 * Math.min(1, d / s.radius)), 'magic', null);
-      if (!e.dead) this.applyEffects(e, s, null);
+      if (!e.dead) this.applyEffects(e, { stun: s.stun * this.blessing, burnDps: s.burnDps * this.blessing, burnTime: s.burnTime * this.blessing }, null);
     }
     this.emit({ type: 'skillHit', x, z, r: s.radius, hits });
   }
@@ -742,7 +855,7 @@ export class Game {
     this.mark(e, s);
     if (s.knockback && e.firmT <= 0) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
     if (s.poisonDps) this.addPoison(e, { dps: s.poisonDps, t: s.poisonTime!, by: tower, plague: s.plague ?? 0, acid: s.acid ?? 0 }, s.poisonStacks!);
-    if (!e.dead && e.burnT > 0 && e.poison.length && (s.burnDps || s.poisonDps) && this.combo('burst', e)) this.damage(e, e.poison.reduce((a, p) => a + p.dps * p.t, 0) * COMBOS.burst.share, 'magic', tower);
+    if (!e.dead && e.burnT > 0 && e.poison.length && (s.burnDps || s.poisonDps) && this.combo('burst', e)) this.damage(e, e.poison.reduce((a, p) => a + p.dps * p.t, 0) * COMBOS.burst.share * this.echo, 'magic', tower);
   }
 
   // ---- combos ------------------------------------------------------------
@@ -769,7 +882,7 @@ export class Game {
     const frozen = this.enemies.filter((e) => this.hittable(e) && e.freezeT > 0 && (e.rest.shatter ?? 0) <= this.time && d(e) <= (s.splash ?? 0) + e.def.radius * 0.5).sort((a, b) => d(a) - d(b));
     if (!frozen.length) return;
     const { share, radius, pause } = COMBOS.shatter;
-    const damage = s.damage * (s.spread ? 1 : s.volley ?? 1) * share;
+    const damage = s.damage * (s.spread ? 1 : s.volley ?? 1) * share * this.echo;
     this.combo('shatter', frozen[0], radius);
     for (const e of this.around(frozen[0], radius)) {
       if (e.freezeT > 0) e.rest.shatter = this.time + pause;
@@ -781,7 +894,7 @@ export class Game {
   private opening(e: Enemy, t: Tower): number {
     if (e.stunT <= 0 || (t.kind !== 'ballista' && t.kind !== 'musket')) return 1;
     this.combo('weakpoint', e);
-    return 1 + COMBOS.weakpoint.bonus;
+    return 1 + COMBOS.weakpoint.bonus * this.echo;
   }
 
   /** An axe carries the strongest poison on to the neighbours, once: what it brought there stays there. */
@@ -789,7 +902,7 @@ export class Game {
     const { radius, targets, doses } = COMBOS.scatter;
     const best = from.poison.filter((p) => !p.carried).sort((a, b) => b.dps * b.t - a.dps * a.t).slice(0, doses);
     if (!best.length) return;
-    const near = this.around(from, radius).filter((e) => e !== from).slice(0, targets);
+    const near = this.around(from, radius).filter((e) => e !== from).slice(0, Math.ceil(targets * this.echo));
     if (!near.length || !this.combo('scatter', from, radius, near)) return;
     for (const e of near) for (const p of best) this.addPoison(e, { ...p, carried: true }, 4);
   }
@@ -806,10 +919,13 @@ export class Game {
       const { bonus } = waveOf(this.level, w, this.mode)!;
       this.gold += bonus;
       this.emit({ type: 'waveCleared', index: w, bonus });
+      if ((w + 1) % SPOILS.every[this.mode] === 0 && w + 1 < this.totalWaves) this.owed++;
     }
     while (this.cleared.has(this.firstOpen)) this.firstOpen++;
-    if (this.queue.length || this.enemies.length) return;
-    if (this.wave >= this.totalWaves) { this.finish(true); return; }
+    const quiet = !this.queue.length && !this.enemies.length;
+    if (quiet && this.wave >= this.totalWaves) { this.finish(true); return; }
+    this.lay();
+    if (!quiet || this.offer) return;
     if (this.countdown === null) this.countdown = RULES.prepTime;
     this.countdown -= dt;
     if (this.countdown <= 0) this.startWave();

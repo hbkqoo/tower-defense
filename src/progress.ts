@@ -1,4 +1,5 @@
 import { COMBOS, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILLS, TOWERS, isSkillPair, type Difficulty } from './sim/config';
+import { LOOT, RARITY, SPOILS } from './sim/loot';
 import { Game, SAVE_VERSION, type SavedGame } from './sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from './sim/levels';
 import { store } from './storage';
@@ -16,7 +17,7 @@ const HANDED = 'td.handed';
 /** Changes with every balance number, not with the texts: a game saved under other rules would play out differently. See SAVE_VERSION for the rest. */
 const RULES_ID = (() => {
   let h = 0;
-  for (const c of JSON.stringify([TOWERS, ENEMIES, MAGE, RULES, COMBOS, SKILLS, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint', 'summary'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  for (const c of JSON.stringify([TOWERS, ENEMIES, MAGE, RULES, COMBOS, SKILLS, LOOT, RARITY, SPOILS, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint', 'summary'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
   return h;
 })();
 

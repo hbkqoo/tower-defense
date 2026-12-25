@@ -6,12 +6,14 @@ import {
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
+import type { LootId } from '../sim/loot';
 import { store } from '../storage';
 import { ICON, SKILL_ICON, TOWER_ICON, face } from './icons';
+import { lootCards, lootList, lootRow } from './loot';
 
 export interface HudActions {
   choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode, skills: SkillPair): void; resume(): void; title(): void; next(): void;
-  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(id: SkillId): void;
+  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(id: SkillId): void; loot(id: LootId): void;
   preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
   /** the player has just been told about this combo */
@@ -68,6 +70,7 @@ export class Hud {
           <button data-a="pause" title="暫停（空白鍵）">${ICON.pause}</button><button data-a="speed" class="speed" title="遊戲速度（F）"><span data-k="speed">1×</span></button>
           <button data-a="mute" title="靜音（M）">${ICON.sound}</button><button data-a="menu" title="選單（Esc）">${ICON.menu}</button>
         </div>
+        <button class="boons" data-a="menu" title="這一局的戰利品" hidden></button>
       </div>
       <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
@@ -81,6 +84,7 @@ export class Hud {
       <div class="help"><span class="fine">左鍵 選塔位　右鍵拖曳 旋轉　滾輪 縮放　WASD 移動</span><span class="coarse">點一下 選塔位　單指 旋轉　雙指 縮放</span></div>
       <div class="floaters"></div>
       <div class="panel" hidden></div>
+      <div class="loot" hidden></div>
     </div>
     <div class="overlay" data-k="overlay"></div>`;
     this.root = el(host, '.hud');
@@ -104,7 +108,7 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick]');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick],[data-loot]');
     if (!b) return;
     const d = b.dataset;
     if (d.build && this.selected) {
@@ -125,6 +129,7 @@ export class Hud {
     if (d.foe) { this.toasts = this.toasts.filter((x) => x.foe !== d.foe); this.announceEnemy(d.foe as EnemyId, true); return; }
     if (d.skill) { this.act.skill(d.skill as SkillId); return; }
     if (d.pick) { this.pick(d.pick as SkillId); return; }
+    if (d.loot) { if (this.lootReady) this.act.loot(d.loot as LootId); return; }
     if (d.level) { this.act.choose(Number(d.level) as LevelId); return; }
     if (d.difficulty) { this.difficulty = d.difficulty as Difficulty; store.set('td.difficulty', this.difficulty); this.renderTitle(); return; }
     if (d.mode) { this.mode = d.mode as Mode; this.renderTitle(); return; }
@@ -182,7 +187,7 @@ export class Hud {
     if (!t) {
       this.panel.className = 'panel build';
       this.panel.innerHTML = `<div class="cards">${TOWER_KINDS.map((k, i) => {
-        const s = TOWERS[k].base;
+        const s = g.baseOf(k);
         return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${(i + 1) % 10}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
       }).join('')}</div><div class="about"></div>`;
       this.aboutFor = 0;
@@ -208,7 +213,7 @@ export class Hud {
     this.aboutFor = innerWidth;
     box.style.minHeight = '';
     const now = box.innerHTML;
-    const tallest = Math.max(...TOWER_KINDS.map((k) => { box.innerHTML = about(k); return box.getBoundingClientRect().height; }));
+    const tallest = Math.max(...TOWER_KINDS.map((k) => { box.innerHTML = about(k, this.game!); return box.getBoundingClientRect().height; }));
     box.innerHTML = now;
     box.style.minHeight = `${Math.ceil(tallest)}px`;
   }
@@ -218,7 +223,7 @@ export class Hud {
     if (!box) return;
     for (const c of this.panel.querySelectorAll<HTMLElement>('.card')) c.classList.toggle('armed', c.dataset.build === this.armed);
     if (!kind) { box.innerHTML = '<span class="fine">把游標移到塔上看說明</span><span class="coarse">點一下看說明，再點一次建造</span>'; return; }
-    box.innerHTML = about(kind);
+    box.innerHTML = about(kind, this.game!);
   }
 
   /** x, y: a little above the place it belongs to; ground: where that place is */
@@ -274,6 +279,7 @@ export class Hud {
     this.set('speed', `${speed}×`);
     this.updateNext(g);
     this.updateSkills(g, aiming);
+    this.updateLoot(g);
     this.bossBar.hidden = !boss;
     if (boss) {
       if (this.last.boss !== String(boss.id)) {
@@ -337,8 +343,8 @@ export class Hud {
 
   private updateSkills(g: Game, aiming: SkillId | null): void {
     const box = el(this.root, '.skills');
-    this.on('skills', g.skills.join(), () => {
-      box.innerHTML = g.skills.map((id, i) => `<button class="skill ${id}" data-skill="${id}" title="${SKILLS[id].name}（${KEYS[i]}）：${SKILLS[id].desc}每 ${SKILLS[id].cooldown} 秒一次。"><span class="skill-ico">${SKILL_ICON[id]}</span><b class="skill-t"></b><kbd>${KEYS[i]}</kbd></button>`).join('');
+    this.on('skills', `${g.skills.join()}/${g.has('hourglass')}`, () => {
+      box.innerHTML = g.skills.map((id, i) => `<button class="skill ${id}" data-skill="${id}" title="${SKILLS[id].name}（${KEYS[i]}）：${SKILLS[id].desc}每 ${fmt(g.cooldownOf(id))} 秒一次。"><span class="skill-ico">${SKILL_ICON[id]}</span><b class="skill-t"></b><kbd>${KEYS[i]}</kbd></button>`).join('');
       for (const id of SKILL_IDS) delete this.last[id];
     });
     for (const id of g.skills) {
@@ -346,7 +352,7 @@ export class Hud {
       const works = (id === 'drum' && g.drumT > 0) || (id === 'guard' && g.guards.length > 0);
       this.on(id, `${wait}/${aiming === id}/${g.canUse(id)}/${works}`, () => {
         const b = el(box, `[data-skill="${id}"]`);
-        b.style.setProperty('--left', String(wait / SKILLS[id].cooldown));
+        b.style.setProperty('--left', String(Math.min(1, wait / g.cooldownOf(id))));
         b.setAttribute('aria-disabled', String(!g.canUse(id)));
         b.setAttribute('aria-label', wait ? `${SKILLS[id].name}，還要 ${wait} 秒` : SKILLS[id].name);
         b.classList.toggle('aiming', aiming === id);
@@ -358,6 +364,22 @@ export class Hud {
       el(this.root, '.aim').hidden = !aiming;
       const what = aiming === 'guard' ? '守衛要站的路段' : '要焚燒的地方';
       for (const s of this.root.querySelectorAll('.aim-what')) s.textContent = what;
+    });
+  }
+  private lootAt = 0;
+  /** The cards come up in the middle of the fight: a click that was meant for something else must not choose one. */
+  get lootReady(): boolean { return performance.now() - this.lootAt > 600; }
+  private updateLoot(g: Game): void {
+    this.on('offer', g.offer ? `${g.loot.size}/${g.lives}/${g.offer.join()}` : '', () => {
+      const box = el(this.root, '.loot');
+      box.hidden = !g.offer;
+      box.innerHTML = g.offer ? lootCards(g) : '';
+      this.lootAt = performance.now();
+    });
+    this.on('boons', [...g.loot].join(), () => {
+      const row = el(this.root, '.boons');
+      row.hidden = !g.loot.size;
+      row.innerHTML = lootRow(g.loot, 6);
     });
   }
   /** Changes something on the page only when it is different from the last time. */
@@ -379,7 +401,7 @@ export class Hud {
     this.toasts.length = 0;
     this.toastTimer = this.heraldTimer = 0;
     el(this.root, '.herald').hidden = true;
-    for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss']) delete this.last[k];
+    for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss', 'offer', 'boons']) delete this.last[k];
     el(this.root, '.toast').hidden = true;
     el(this.root, '.aim').hidden = true;
     el(this.root, '.floaters').replaceChildren();
@@ -401,7 +423,7 @@ export class Hud {
     const s = document.createElement('span');
     s.className = cls;
     s.textContent = text;
-    s.style.left = `${x}px`;
+    s.style.left = `${cls.startsWith('combo') ? Math.max(70, Math.min(innerWidth - 70, x)) : x}px`; // words are wide
     s.style.top = `${y}px`;
     s.addEventListener('animationend', () => s.remove());
     box.append(s);
@@ -516,7 +538,7 @@ export class Hud {
     this.overlay.className = 'overlay';
     this.overlay.innerHTML = `<div class="sheet small"><h2>${title}</h2><button class="go" data-a="resume">繼續</button>
       <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">${forgetful ? '瀏覽器不讓遊戲儲存進度：切換畫質、重新整理或關閉分頁，這一局就會結束。' : '切換畫質會重新載入，然後接著玩這一局。'}</p>
-      <ul class="mine">${this.game ? mine(this.game.skills) : ''}</ul>
+      <ul class="mine">${this.game ? mine(this.game.skills) + lootList(this.game.loot) : ''}</ul>
       ${slider('music', '音樂')}${slider('sfx', '音效')}
       <button class="ghost" data-a="restart" data-sure="再按一次，這一局就重新開始">重新開始這一局</button><button class="ghost" data-a="title">回到選關（保留進度）</button><p class="note">顯示卡：<span class="gpu"></span>（${this.info.backend}）</p></div>`;
     for (const input of this.overlay.querySelectorAll('input')) {
@@ -541,7 +563,7 @@ export class Hud {
     this.overlay.innerHTML = `<div class="sheet small"><h2>${won ? (g.level.id === LEVEL_IDS.length ? '黎明到來' : '聖火長明') : '聖火熄滅'}</h2>
       ${won ? stars(starsOf(g)) : `<p class="lead">${endless ? `你守住了 ${g.survived} 波。${best && !result.record ? `最佳紀錄是 ${best.waves} 波。` : ''}` : `亡者在第 ${g.wave} 波吞沒了${g.level.name}。`}</p>`}
       ${news.map((n) => `<p class="news">${n}</p>`).join('')}
-      <dl>${endless ? '' : `<dt>剩餘生命</dt><dd>${g.lives} / ${g.maxLives}</dd>`}<dt>擊殺</dt><dd>${g.kills}</dd><dt>時間</dt><dd>${clock(g.time)}</dd></dl>
+      <dl>${endless ? '' : `<dt>剩餘生命</dt><dd>${g.lives} / ${g.maxLives}</dd>`}<dt>擊殺</dt><dd>${g.kills}</dd><dt>時間</dt><dd>${clock(g.time)}</dd></dl>${g.loot.size ? `<div class="boons">${lootRow(g.loot, 8)}</div>` : ''}
       ${next ? `<button class="go" data-a="next-level">前往第 ${g.level.id + 1} 關</button><button class="ghost" data-a="restart">再玩一次這一關</button>` : '<button class="go" data-a="restart">再來一局</button>'}<button class="ghost" data-a="title">選擇關卡</button></div>`;
     this.openOverlay();
   }
@@ -555,8 +577,9 @@ function readSkills(): SkillPair {
   return isSkillPair(saved) ? saved : FIRST_SKILLS;
 }
 
-function about(kind: TowerKind): string {
-  const { base: s, paths, summary } = TOWERS[kind];
+function about(kind: TowerKind, g: Game): string {
+  const { paths, summary } = TOWERS[kind];
+  const s = g.baseOf(kind);
   return `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
 }
 /** Which combos this tower takes part in, and with whom. */
@@ -584,7 +607,7 @@ function statRows(s: TowerStats): string {
   if (s.pierce) rows.push(['無視護甲', pct(s.pierce)]);
   if (s.knockback) rows.push(['擊退', fmt(s.knockback)]);
   if (s.slow) rows.push(['減速', pct(s.slow)]);
-  if (s.burnDps) rows.push(['燃燒', `每秒 ${s.burnDps}`]);
+  if (s.burnDps) rows.push(['燃燒', `每秒 ${fmt(s.burnDps)}`]);
   if (s.poisonDps) rows.push(['中毒', `每層每秒 ${fmt(s.poisonDps)}，最多 ${s.poisonStacks} 層`]);
   if (s.plague) rows.push(['傳染範圍', fmt(s.plague)]);
   if (s.acid) rows.push(['降低護甲', pct(s.acid)]);
@@ -592,6 +615,6 @@ function statRows(s: TowerStats): string {
   if (s.brittle) rows.push(['目標受到的傷害', `+${pct(s.brittle)}，${fmt(s.brittleTime!)} 秒`]);
   if (s.bounty) rows.push(['擊殺金幣', `+${pct(s.bounty)}`]);
   if (s.haste) rows.push(['其他塔攻速', `+${pct(s.haste)}`]);
-  if (s.freezeEvery) rows.push(['冰凍', `每 ${s.freezeEvery} 發 ${s.freezeTime} 秒`]);
+  if (s.freezeEvery) rows.push(['冰凍', `每 ${s.freezeEvery} 發 ${fmt(s.freezeTime!)} 秒`]);
   return rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }

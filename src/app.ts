@@ -4,6 +4,7 @@ import { Progress, unfinished } from './progress';
 import { CameraRig } from './render/camera';
 import type { CharacterFactory } from './render/characters';
 import { showCombo } from './render/combos';
+import { showCorpse, showLoot, showPhoenix } from './render/loot';
 import { GuardViews, SKILL_SHOW } from './render/skills';
 import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
@@ -19,9 +20,10 @@ import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
-import { COMBOS, ENEMIES, FIRST_SKILLS, SKILLS, TOWERS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
+import { COMBOS, ENEMIES, FIRST_SKILLS, SKILLS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
+import { LOOT, lootDef, type LootId } from './sim/loot';
 import { store } from './storage';
 import { Hud } from './ui/hud';
 
@@ -102,7 +104,7 @@ export class App {
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
       choose: (level) => void this.open(level), start: (difficulty, mode, skills) => this.start(difficulty, mode, skills), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
-      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id),
+      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id), loot: (id) => this.loot(id),
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
       quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
@@ -333,6 +335,7 @@ export class App {
     return how;
   }
 
+  private corpseAt = 0;
   private dead = false;
   /** There is no picture any more: nothing goes on until the page is loaded again. Says what will be left then. */
   stop(): string {
@@ -354,6 +357,7 @@ export class App {
   }
 
   // ---- commands ----------------------------------------------------------
+  loot(id: LootId): void { if (!this.paused && this.game.take(id)) this.flush(); }
   callWave(): void { if (this.started && !this.paused && this.game.callWave()) this.flush(); }
   build(pad: number, kind: TowerKind): void {
     if (this.paused) return;
@@ -432,7 +436,7 @@ export class App {
     return -1;
   }
   private clickBoard(): void {
-    if (!this.started || this.paused || this.over) return;
+    if (!this.started || this.paused || this.over || this.game.offer) return;
     if (this.aiming) { if (!this.touch) this.strike(); return; }
     const p = this.pick();
     this.select(p === this.selected ? -1 : p);
@@ -455,6 +459,7 @@ export class App {
     const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
     if (e.code === 'KeyX' && tower) this.sell(tower);
     const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    if (this.game.offer) { const id = n && this.game.offer[Number(n[1]) - 1]; if (id && this.hud.lootReady) this.loot(id); return; }
     if (!n || this.selected < 0) return;
     const i = (Number(n[1]) + 9) % 10; // 1..9, then 0 for the tenth
     if (!tower) { if (TOWER_KINDS[i]) this.build(this.selected, TOWER_KINDS[i]); } else { const o = this.game.upgradesOf(tower)[i]; if (o) this.upgrade(tower, o.branch); }
@@ -632,6 +637,31 @@ export class App {
         if (e.state === 'hold') this.guards.hold(e.guard, e.enemy!, show); else this.guards.leave(e.guard, e.state === 'broken', show);
         break;
       case 'zone': fx.addZone(e.zone); break;
+      case 'offer':
+        this.select(-1);
+        this.aim(null);
+        this.saveIn = 0;
+        audio.play('loot');
+        break;
+      case 'loot':
+        showLoot(show, e, altar);
+        this.saveIn = 0;
+        if (e.id === 'coffin') this.hud.pulse('gold');
+        if (e.id === 'oil') this.hud.pulse('lives');
+        this.popup(lootDef(e.id).name, altar.x, 6, altar.z, `combo ${lootDef(e.id).rarity}`);
+        break;
+      case 'corpse': {
+        const now = performance.now();
+        const strong = now - this.corpseAt > 110;
+        if (strong) this.corpseAt = now;
+        showCorpse(show, e, strong);
+        break;
+      }
+      case 'phoenix':
+        showPhoenix(show, altar);
+        this.hud.toast(LOOT.phoenix.name, `聖火重新燃起，還有 ${e.lives} 點生命。`);
+        this.hud.pulse('lives');
+        break;
       case 'end':
         this.endDelay = e.won ? 4 : 2;
         fx.retire();
@@ -664,13 +694,14 @@ export class App {
     const { game, fx } = this;
     const { pads } = game.level;
     const running = this.started && !this.paused;
-    const sim = running ? dt * this.speed : 0;
-    if (running) { game.advance(sim); this.flush(); }
+    if (running) { game.advance(dt * this.speed); this.flush(); }
+    const held = !!game.offer; // everybody waits until something has been chosen
+    const sim = running && !held ? dt * this.speed : 0;
     if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0 && this.result) this.hud.showEnd(game, this.result, this.result.first); }
     if (running && (this.saveIn -= dt) <= 0) { this.saveIn = SAVE_EVERY; this.keep(); }
     if (this.aiming && !game.canUse(this.aiming)) this.aim(null);
 
-    const active = running && !this.over;
+    const active = running && !this.over && !held;
     this.hover = active && !this.aiming && !this.touch && !this.camera.dragging ? this.pick() : -1;
     this.stage.renderer.domElement.style.cursor = this.aiming ? 'crosshair' : this.hover >= 0 ? 'pointer' : '';
     this.towers.highlight(this.started ? this.hover : -1, this.selected, (i) => !!game.towerAt(i));
@@ -681,7 +712,7 @@ export class App {
     if (this.aiming === 'guard') this.towers.showRange(aim && game.postOf(aim.x, aim.z), 1.9, 0xffd76a); // on the road, as near as possible
     else if (this.aiming) this.towers.showRange(aim, SKILLS.fire.radius, 0xff8a35);
     else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
-    else if (kind) this.towers.showRange(pads[this.selected], TOWERS[kind].base.range);
+    else if (kind) this.towers.showRange(pads[this.selected], game.baseOf(kind).range);
     else this.towers.showRange(null);
 
     this.blood += (this.bloodTarget - this.blood) * (1 - Math.exp(-0.9 * dt));
@@ -695,7 +726,7 @@ export class App {
     this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
     this.towers.update(fxDt, now, game.drumT > 0 && !this.over);
     this.guards.update(this.started ? sim : dt, game.guards, fx);
-    this.shots.update(this.show, fxDt, game.projectiles);
+    this.shots.update(this.show, held ? 0 : fxDt, game.projectiles);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);
     fx.update(fxDt, this.stage.camera);
     this.stage.setShocks(fx.shocks);
