@@ -927,6 +927,14 @@ async def panels(r: Run) -> None:
             a.select(-1); }
           return bad; }""")
         r.check(f"{w}x{h}: the building panel stays where it is whatever tower the mouse is on", not moved, moved[:4])
+    # an open panel hides the messages on phones: what nobody can see waits, and does not count as told
+    await p.set_viewport_size({"width": 390, "height": 844})
+    await r.ev("(() => { const a = __td.app, h = a.hud; a.togglePause(); a.select(0); h.toasts.length = 0; h.toastTimer = 0; h.announceCombo('burst'); })()")
+    await r.pause(700)
+    told = "(localStorage['td.combos'] ?? '').includes('burst')"
+    r.check("390x844: an explanation waits while the panel hides it", not await r.ev(told) and await r.ev("__td.app.hud.toasts.some((t) => t.combo === 'burst')"))
+    await r.ev("__td.app.select(-1)")
+    r.check("390x844: and is shown when the panel is closed", await r.until(told + " && document.querySelector('.toast').innerText.includes('毒爆') && getComputedStyle(document.querySelector('.toast')).visibility === 'visible'", 5))
 
 
 SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,

@@ -285,7 +285,8 @@ export class Hud {
     if (this.heraldTimer > 0 && (this.heraldTimer -= dt) <= 0) el(this.root, '.herald').hidden = true;
     this.toastTimer -= dt;
     const toast = el(this.root, '.toast');
-    if (this.toastTimer <= 0) {
+    // phones hide the messages while a panel is open: what cannot be seen waits
+    if (this.toastTimer <= 0 && !(this.toasts.length && getComputedStyle(toast).visibility === 'hidden')) {
       const t = this.toasts.shift();
       if (t) {
         if (t.combo) this.act.told(t.combo);
