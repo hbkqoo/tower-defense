@@ -833,9 +833,8 @@ async def touch(r: Run) -> None:
         await r.shot(f"{name}_next")
         # the last wave: no box says who comes next, but there is the most to tell
         await r.ev("(() => { const a = __td.app, g = a.game; window.__wave = g.wave; g.wave = 10; a.hud.toasts.length = 0; a.hud.toastTimer = 0; a.hud.toast('戰吼', '6 座塔被癱瘓 5 秒'); })()")
-        await r.pause(300)
         over = "(() => { const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.skill').getBoundingClientRect(); return document.querySelector('.next').hidden && a.width > 0 && !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); })()"
-        r.check(f"{name}: messages and the skill button do not cover each other in the last wave", await r.ev(over))
+        r.check(f"{name}: messages and the skill button do not cover each other in the last wave", await r.until(over, 5))
         await r.ev("__td.app.game.wave = __wave")
         cdp = await context.new_cdp_session(p)
 
