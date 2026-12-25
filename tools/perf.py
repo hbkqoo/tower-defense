@@ -15,7 +15,7 @@ COUNT = """window.__late = []; if (window.GPUDevice) for (const name of ['create
   GPUDevice.prototype[name] = function (d) { __late.push(d.label || 'pipeline'); return make.call(this, d); }; }"""
 SETUP = """async (map) => { const a = __td.app; a.progress.unlocked = () => true; if (map > 1) await a.open(map);
   __late.length = 0; a.start(); const g = a.game; g.gold = 1e6; const kinds = Object.keys(__td.TOWERS);
-  g.level.pads.forEach((_, p) => { a.build(p, kinds[p % kinds.length]); const t = g.towerAt(p); a.upgrade(t, null); a.upgrade(t, p % 2 ? 'a' : 'b'); });
+  g.level.pads.forEach((_, p) => { a.build(p, kinds[p % kinds.length]); const t = g.towerAt(p); const b = 'abc'[(p + Math.floor(p / kinds.length)) % 3]; a.upgrade(t, b); a.upgrade(t, b); });
   a.select(-1); g.wave = 9; a.callWave(); a.speed = 2;
   setInterval(() => { g.lives = 20; for (const e of g.enemies) { if (!e.tough) { e.tough = true; e.hp *= 20; e.maxHp *= 20; } if (!e.dead && e.hp < e.maxHp * 0.5) e.hp = e.maxHp; } }, 100); }"""
 MEASURE = """(ms) => new Promise((done) => { const t = []; let last = performance.now(), most = 0, long = 0; const end = last + ms;

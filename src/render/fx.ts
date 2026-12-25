@@ -123,7 +123,8 @@ export class Fx {
     const p = positionWorld as any;
     const n = (mx_noise_float as any)(vec3(p.xz.mul(2.2), time.mul(1.2))).mul(0.6).add((mx_noise_float as any)(vec3(p.xz.mul(5.5), time.mul(2))).mul(0.4)).add(0.5);
     const edge = smoothstep(1, 0.55, r.add(n.sub(0.5).mul(0.35)));
-    m.colorNode = mix(vec3(1.1, 0.07, 0.01), vec3(3, 0.95, 0.12), smoothstep(0.45, 0.95, n)) as any;
+    const burning = mix(vec3(1.1, 0.07, 0.01), vec3(3, 0.95, 0.12), smoothstep(0.45, 0.95, n));
+    m.colorNode = mix(burning, mix(vec3(0.03, 0.22, 0.01), vec3(0.5, 1.7, 0.12), smoothstep(0.5, 0.95, n)), d.x) as any; // d.x = 1: poisonous
     m.opacityNode = edge.mul(smoothstep(0.25, 0.6, n)).mul(d.w).mul(float(0.9));
     return m;
   }
@@ -310,13 +311,13 @@ export class Fx {
     this.flash(x, 2.2, z, COLORS.ice, strong ? 90 : 34, strong ? 0.45 : 0.25, strong ? 14 : 9);
   }
 
-  // ---- burning ground ----------------------------------------------------
+  // ---- burning and poisonous ground ----------------------------------------------------
   addZone(zone: Zone): void {
     const mesh = this.zonePool.pop() ?? new THREE.Mesh(this.rings[0].mesh.geometry, this.zoneMat);
     mesh.renderOrder = 5;
     mesh.scale.setScalar(zone.r * 1.15);
     mesh.position.set(zone.x, 0.13 + (zone.id % 5) * 0.006, zone.z);
-    const data = new THREE.Vector4(0, 0, 0, 0);
+    const data = new THREE.Vector4(zone.poison ? 1 : 0, 0, 0, 0);
     mesh.userData.fx = data;
     this.group.add(mesh);
     this.zones.set(zone.id, { mesh, zone, data, acc: 0, left: null });
@@ -372,14 +373,17 @@ export class Fx {
       if (z.left !== null) z.left -= dt;
       const t = z.left ?? z.zone.t;
       z.data.w = Math.max(0, Math.min(1, t * 1.5, (z.zone.total - z.zone.t) * 5 + 0.1));
-      z.acc += dt * 20 * this.density;
+      z.acc += dt * (z.zone.poison ? 9 : 20) * this.density;
       while (z.acc >= 1) {
         z.acc--;
         const a = Math.random() * 6.283;
         const r = Math.sqrt(Math.random()) * z.zone.r * 0.9;
-        this.glow.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.25, z: z.zone.z + Math.sin(a) * r, vy: 1.3 + Math.random() * 1.5, life: 0.55, size: 0.7, endSize: 0.5, color: COLORS.ember, endColor: COLORS.fireEnd, alpha: 0.7, billow: true });
+        if (z.zone.poison) { // bubbles, and vapour that hangs over it
+          this.glow.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.2, z: z.zone.z + Math.sin(a) * r, vy: 0.5 + Math.random() * 0.6, life: 0.9, size: 0.1, endSize: 0.26, color: COLORS.venom, endColor: COLORS.venomEnd, alpha: 0.7, fadeIn: 0.2 });
+          if (Math.random() < 0.4) this.smoke.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.3, z: z.zone.z + Math.sin(a) * r, vy: 0.35, life: 1.6, size: 0.7, endSize: 1.7, color: COLORS.miasma, alpha: 0.3, fadeIn: 0.3 });
+        } else this.glow.spawn({ x: z.zone.x + Math.cos(a) * r, y: 0.25, z: z.zone.z + Math.sin(a) * r, vy: 1.3 + Math.random() * 1.5, life: 0.55, size: 0.7, endSize: 0.5, color: COLORS.ember, endColor: COLORS.fireEnd, alpha: 0.7, billow: true });
       }
-      if (t > 0.2 && dt > 0) this.flash(z.zone.x, 2.4, z.zone.z, COLORS.fire, 34 + Math.random() * 10, 0.12, 10, id);
+      if (t > 0.2 && dt > 0) this.flash(z.zone.x, 2.4, z.zone.z, z.zone.poison ? COLORS.venom : COLORS.fire, z.zone.poison ? 16 : 34 + Math.random() * 10, 0.12, 10, id);
       if (t <= 0) { this.group.remove(z.mesh); this.zonePool.push(z.mesh); this.zones.delete(id); }
     }
     this.moveWisps(dt);

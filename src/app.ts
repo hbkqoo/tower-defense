@@ -352,7 +352,7 @@ export class App {
     this.flush();
     if (t) this.select(-1);
   }
-  upgrade(t: Tower, b: Branch | null): void { if (!this.paused && this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
+  upgrade(t: Tower, b: Branch): void { if (!this.paused && this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
   sell(t: Tower): void { if (!this.paused && this.game.sell(t)) { this.flush(); this.select(-1); } }
   setTargeting(t: Tower, m: Targeting): void { if (!this.paused && this.game.setTargeting(t, m)) this.audio.play('click'); }
   cycleSpeed(): void { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; }
@@ -653,7 +653,7 @@ export class App {
     this.towers.preview(kind ? this.selected : null, kind);
     if (this.aiming) this.towers.showRange(this.ground(), SKILL.radius, 0xff8a35);
     else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
-    else if (kind) this.towers.showRange(pads[this.selected], TOWERS[kind].levels[0].range);
+    else if (kind) this.towers.showRange(pads[this.selected], TOWERS[kind].base.range);
     else this.towers.showRange(null);
 
     this.blood += (this.bloodTarget - this.blood) * (1 - Math.exp(-0.9 * dt));

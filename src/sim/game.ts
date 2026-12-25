@@ -1,5 +1,5 @@
 import {
-  DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, STEP, TARGETINGS, TOWERS, hpScale,
+  BRANCHES, DIFFICULTIES, ENEMIES, MAGE, RULES, SKILL, STEP, TARGETINGS, TOWERS, hpScale,
   type Branch, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type Targeting, type TowerKind, type TowerStats,
 } from './config';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
@@ -11,6 +11,10 @@ export interface Enemy {
   emerge: number; emergeTotal: number;
   slow: number; slowT: number; freezeT: number; stunT: number; burnDps: number; burnT: number; burnBy: Tower | null;
   poison: Dose[];
+  /** seconds during which it cannot be stunned again */
+  dazeT: number;
+  /** extra damage it takes, and extra gold it is worth, for so long */
+  brittle: number; brittleT: number; bounty: number; bountyT: number;
   /** distance still to be thrown back, and seconds of standing firm afterwards */
   push: number; firmT: number;
   castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
@@ -33,7 +37,10 @@ export interface Projectile {
   /** line attacks: who has been hit on this leg, and whether it is on its way back */
   struck: Set<Enemy> | null; back: boolean;
 }
-export interface Zone { id: number; x: number; z: number; r: number; dps: number; t: number; total: number; tower: Tower }
+export interface Zone { id: number; x: number; z: number; r: number; dps: number; t: number; total: number; tower: Tower;
+  /** poisonous instead of burning: what a dose is made of, and seconds until the next one */
+  poison: TowerStats | null; doseT: number;
+}
 interface Corpse { def: EnemyDef; dist: number; offset: number; x: number; z: number; t: number; wave: number }
 
 export type Phase = 'ready' | 'playing' | 'won' | 'lost';
@@ -53,7 +60,7 @@ type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [ste
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -132,7 +139,7 @@ export class Game {
   towerAt(pad: number): Tower | undefined { return this.towers.find((t) => t.pad === pad); }
 
   build(pad: number, kind: TowerKind): Tower | null {
-    const stats = TOWERS[kind].levels[0];
+    const stats = TOWERS[kind].base;
     if (this.over || !this.level.pads[pad] || this.towerAt(pad) || this.gold < stats.cost) return null;
     this.log.push([this.steps, 'build', pad, kind]);
     this.gold -= stats.cost;
@@ -147,15 +154,20 @@ export class Game {
     return tower;
   }
 
-  /** What the tower can become: one option at level 1, two branches at level 2, nothing at level 3. */
-  upgradesOf(tower: Tower): { branch: Branch | null; stats: TowerStats }[] {
-    const def = TOWERS[tower.kind];
-    if (tower.level === 1) return [{ branch: null, stats: def.levels[1] }];
-    if (tower.level === 2) return [{ branch: 'a', stats: def.branches.a }, { branch: 'b', stats: def.branches.b }];
-    return [];
+  /** What the tower can become: three paths at level 1, the end of its own path at level 2, nothing at level 3. */
+  upgradesOf(tower: Tower): { branch: Branch; stats: TowerStats }[] {
+    const { paths } = TOWERS[tower.kind];
+    if (tower.level === 1) return BRANCHES.map((branch) => ({ branch, stats: paths[branch][0] }));
+    return tower.level === 2 ? [{ branch: tower.branch!, stats: paths[tower.branch!][1] }] : [];
   }
 
-  upgrade(tower: Tower, branch: Branch | null = null): boolean {
+  /** How much faster a tower attacks thanks to the others around it: 0.2 = +20%. */
+  hasteOf(tower: Tower): number {
+    return this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
+  }
+
+  /** At level 2 the path is already settled. */
+  upgrade(tower: Tower, branch: Branch | null = tower.branch): boolean {
     const option = this.upgradesOf(tower).find((o) => o.branch === branch);
     if (this.over || !this.towers.includes(tower) || !option || this.gold < option.stats.cost) return false;
     this.log.push([this.steps, 'upgrade', tower.pad, branch]);
@@ -260,7 +272,13 @@ export class Game {
     if (this.over) return;
     for (const z of this.zones) {
       z.t -= dt;
-      for (const e of this.enemies) if (this.hittable(e) && Math.hypot(e.x - z.x, e.z - z.z) < z.r + e.def.radius * 0.5) this.damage(e, z.dps * dt, 'magic', z.tower, 0, true);
+      z.doseT -= dt;
+      if (z.poison && z.doseT > 0) continue;
+      for (const e of this.enemies) {
+        if (!this.hittable(e) || Math.hypot(e.x - z.x, e.z - z.z) >= z.r + e.def.radius * 0.5) continue;
+        if (z.poison) this.applyEffects(e, z.poison, z.tower); else this.damage(e, z.dps * dt, 'magic', z.tower, 0, true);
+      }
+      if (z.poison) z.doseT += RULES.zoneDose;
     }
     this.zones = this.zones.filter((z) => z.t > 0);
     for (const s of this.strikes) { s.t -= dt; if (s.t <= 0) this.sacredFire(s.x, s.z, s.damage); }
@@ -300,7 +318,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], push: 0, firmT: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);
@@ -331,6 +349,9 @@ export class Game {
     }
     e.slowT = Math.max(0, e.slowT - dt);
     e.firmT = Math.max(0, e.firmT - dt);
+    e.dazeT = Math.max(0, e.dazeT - dt);
+    e.brittleT = Math.max(0, e.brittleT - dt);
+    e.bountyT = Math.max(0, e.bountyT - dt);
     if (e.push > 0) {
       const d = Math.min(e.push, RULES.knockbackSpeed * dt);
       e.dist = Math.max(0, e.dist - d);
@@ -384,6 +405,7 @@ export class Game {
 
   private damage(e: Enemy, amount: number, type: DamageType, tower: Tower | null, pierce = 0, silent = false): void {
     if (!this.hittable(e)) return;
+    if (e.brittleT > 0) amount *= 1 + e.brittle;
     const acid = e.poison.reduce((a, p) => Math.max(a, p.acid), 0);
     let left = amount;
     let soaked = 0;
@@ -402,12 +424,12 @@ export class Game {
     if (!silent) this.emit({ type: 'hit', enemy: e, amount: onShield ? amount : dealt, damage: type, shield: onShield });
     if (e.hp > 0) return;
     e.dead = true;
-    const reward = e.revived ? 0 : e.def.reward;
+    const reward = e.revived ? 0 : Math.round(e.def.reward * (1 + (e.bountyT > 0 ? e.bounty : 0)));
     this.gold += reward;
     this.kills++;
     if (tower) tower.kills++;
     // the revived stay down, and so do casters and the poisoned
-    if (!e.revived && !e.poison.length && ['minion', 'rogue', 'warrior'].includes(e.def.kind)) this.corpses.push({ def: e.def, dist: e.dist, offset: e.offset, x: e.x, z: e.z, t: MAGE.corpseTime, wave: e.wave });
+    if (!e.revived && !e.poison.length && !tower?.stats.banish && ['minion', 'rogue', 'warrior'].includes(e.def.kind)) this.corpses.push({ def: e.def, dist: e.dist, offset: e.offset, x: e.x, z: e.z, t: MAGE.corpseTime, wave: e.wave });
     this.emit({ type: 'death', enemy: e, tower, reward });
     this.spreadPlague(e);
   }
@@ -456,7 +478,7 @@ export class Game {
     if (!candidates.length) { t.cooldown = 0; return; }
     const targets = this.ranked(t, candidates);
     const target = targets[0];
-    t.cooldown = s.cooldown / (1 + (s.frenzy ?? 0) * t.rage);
+    t.cooldown = s.cooldown / (1 + (s.frenzy ?? 0) * t.rage) / (1 + this.hasteOf(t));
     if (s.frenzy) { t.rage = Math.min(1, t.rage + 1 / RULES.frenzyShots); t.idle = 0; }
     t.shots++;
     t.aimX = target.x;
@@ -469,8 +491,12 @@ export class Game {
       case 'chain': this.chain(t, target); break;
       case 'smite': this.smite(t, target); break;
       case 'line': this.throwLine(t, target); break;
-      case 'lob': this.lob(t, target); break;
-      case 'shot': for (let i = 0; i < (s.volley ?? 1); i++) this.shoot(t, targets[i % targets.length], i); break;
+      case 'lob': for (let i = 0; i < (s.volley ?? 1); i++) this.lob(t, target, i); break;
+      case 'shot': {
+        const aim = s.cone ? targets.filter((e) => this.within(t, target, e, s.cone!)) : targets;
+        for (let i = 0; i < (s.volley ?? 1); i++) this.shoot(t, aim[i % aim.length], i);
+        break;
+      }
     }
   }
 
@@ -480,16 +506,23 @@ export class Game {
     this.emit({ type: 'shoot', tower: t, projectile });
   }
 
+  /** Seen from the tower, is this enemy no more than so many degrees away from the one it aims at? */
+  private within(t: Tower, aim: Enemy, e: Enemy, degrees: number): boolean {
+    const [ax, az, bx, bz] = [aim.x - t.x, aim.z - t.z, e.x - t.x, e.z - t.z];
+    return Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz)) <= (degrees * Math.PI) / 180;
+  }
+
   private shoot(t: Tower, target: Enemy, slot: number): void {
     const s = t.stats;
     const d = Math.hypot(target.x - t.x, target.z - t.z);
     this.launch(t, { target, slot, freeze: !!s.freezeEvery && t.shots % s.freezeEvery === 0, tx: target.x, tz: target.z, duration: Math.max(0.05, d / s.speed!) });
   }
 
-  private lob(t: Tower, target: Enemy): void {
+  private lob(t: Tower, target: Enemy, slot: number): void {
+    const { volley = 1, spread = 0 } = t.stats;
     const duration = 0.75 + Math.hypot(target.x - t.x, target.z - t.z) * 0.045;
-    const p = this.level.path.at(target.dist + this.speedOf(target) * duration);
-    this.launch(t, { tx: p.x - p.dz * target.offset, tz: p.z + p.dx * target.offset, duration });
+    const p = this.level.path.at(Math.max(0, target.dist + this.speedOf(target) * duration + (slot - (volley - 1) / 2) * spread));
+    this.launch(t, { slot, tx: p.x - p.dz * target.offset, tz: p.z + p.dx * target.offset, duration });
   }
 
   private throwLine(t: Tower, target: Enemy): void {
@@ -504,7 +537,7 @@ export class Game {
     const struck = new Set([first]);
     let current = first;
     let amount = s.damage;
-    this.damage(first, amount, s.type, t);
+    this.zap(first, amount, t);
     while (struck.size < s.chain!) {
       const next = this.enemies.filter((e) => this.hittable(e) && !struck.has(e) && Math.hypot(e.x - current.x, e.z - current.z) <= 4.2)
         .sort((a, b) => Math.hypot(a.x - current.x, a.z - current.z) - Math.hypot(b.x - current.x, b.z - current.z))[0];
@@ -512,10 +545,15 @@ export class Game {
       amount *= s.chainFalloff!;
       struck.add(next);
       points.push({ x: next.x, z: next.z, id: next.id });
-      this.damage(next, amount, s.type, t);
+      this.zap(next, amount, t);
       current = next;
     }
     this.emit({ type: 'chain', tower: t, points });
+  }
+
+  private zap(e: Enemy, amount: number, t: Tower): void {
+    this.damage(e, amount, t.stats.type, t);
+    if (!e.dead) this.applyEffects(e, t.stats, t);
   }
 
   private smite(t: Tower, first: Enemy): void {
@@ -542,7 +580,7 @@ export class Game {
     t.aimX = t.beams[0].enemy.x;
     t.aimZ = t.beams[0].enemy.z;
     if (t.cooldown > 0) return;
-    t.cooldown += s.cooldown;
+    t.cooldown += s.cooldown / (1 + this.hasteOf(t));
     t.shots++;
     for (const b of t.beams) this.damage(b.enemy, s.damage * s.cooldown * Game.heat(s, b.t), s.type, t, 0, true);
     this.emit({ type: 'beam', tower: t });
@@ -570,7 +608,7 @@ export class Game {
       if (!p.target.dead) this.applyEffects(p.target, s, p.tower);
     }
     if (s.zoneTime) {
-      const zone: Zone = { id: this.nextId++, x: p.tx, z: p.tz, r: s.splash! * 0.85, dps: s.burnDps!, t: s.zoneTime, total: s.zoneTime, tower: p.tower };
+      const zone: Zone = { id: this.nextId++, x: p.tx, z: p.tz, r: s.splash! * 0.85, dps: s.burnDps ?? 0, t: s.zoneTime, total: s.zoneTime, tower: p.tower, poison: s.poisonDps ? s : null, doseT: RULES.zoneDose };
       this.zones.push(zone);
       this.emit({ type: 'zone', zone });
     }
@@ -612,11 +650,16 @@ export class Game {
     this.emit({ type: 'skillHit', x, z, r: SKILL.radius, hits });
   }
 
-  private applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid'>, tower: Tower | null): void {
+  private applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null): void {
     // a weaker effect must not prolong a stronger one: it waits until that has run out
     if (s.slow && e.def.slowEffect > 0 && (s.slow >= e.slow || e.slowT <= 0)) { e.slowT = Math.max(s.slow === e.slow ? e.slowT : 0, s.slowTime!); e.slow = s.slow; }
     if (s.burnDps && (s.burnDps >= e.burnDps || e.burnT <= 0)) { e.burnDps = s.burnDps; e.burnT = s.burnTime!; e.burnBy = tower; }
-    if (s.stun) e.stunT = Math.max(e.stunT, s.stun * (0.35 + 0.65 * e.def.slowEffect));
+    if (s.stun && (!tower || e.dazeT <= 0)) { // several towers together must not hold somebody forever; the player's own fire always works
+      e.stunT = Math.max(e.stunT, s.stun * (0.35 + 0.65 * e.def.slowEffect));
+      e.dazeT = e.stunT + RULES.stunPause;
+    }
+    if (s.brittle && (s.brittle >= e.brittle || e.brittleT <= 0)) { e.brittle = s.brittle; e.brittleT = s.brittleTime!; }
+    if (s.bounty && (s.bounty >= e.bounty || e.bountyT <= 0)) { e.bounty = s.bounty; e.bountyT = s.bountyTime!; }
     if (s.knockback && e.firmT <= 0) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
     if (s.poisonDps) this.addPoison(e, { dps: s.poisonDps, t: s.poisonTime!, by: tower, plague: s.plague ?? 0, acid: s.acid ?? 0 }, s.poisonStacks!);
   }

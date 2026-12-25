@@ -10,9 +10,11 @@ export function fateOf(e: Enemy, by: Tower | null): Fate {
   if (e.freezeT > 0) return 'freeze';
   if (!by) return 'burn'; // the sacred fire
   switch (by.kind) {
-    case 'cannon': case 'axe': return 'shatter';
+    case 'cannon': return 'shatter';
+    case 'axe': return by.branch === 'c' ? 'freeze' : 'shatter';
     case 'catapult': return by.branch === 'b' ? 'shatter' : 'burn';
-    case 'ballista': case 'musket': return by.branch === 'a' ? 'shatter' : 'fall';
+    case 'ballista': return by.branch === 'c' ? 'ascend' : by.branch === 'a' ? 'shatter' : 'fall';
+    case 'musket': return by.branch === 'a' ? 'shatter' : by.branch === 'c' ? 'shock' : 'fall';
     case 'frost': return 'freeze';
     case 'poison': return 'melt';
     case 'storm': return 'shock';

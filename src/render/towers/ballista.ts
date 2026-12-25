@@ -69,3 +69,4 @@ export const heavybolt: ShotLook = {
     fx.shake = Math.max(fx.shake, 0.12);
   },
 };
+export const silverbolt: ShotLook = { ...bolt };

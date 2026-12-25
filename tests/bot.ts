@@ -1,9 +1,9 @@
-import { SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type TowerKind } from '../src/sim/config';
+import { BRANCHES, SKILL, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
 import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 
 /** Carried out in order as soon as each step is affordable. */
-export type Step = { pad: number; build: TowerKind } | { pad: number; branch: Branch | null };
+export type Step = { pad: number; build: TowerKind } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
 export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; maxWaves?: number }
 export interface Report {
@@ -54,7 +54,7 @@ function castWell(g: Game): void {
   if (best >= 5) g.useSkill(at.x, at.z);
 }
 
-/** "ballista:b" = this tower, and the branch it ends up with. */
+/** "ballista:b" = this tower, on this path. */
 export type Member = `${TowerKind}:${Branch}`;
 const parse = (m: Member) => { const [kind, branch] = m.split(':') as [TowerKind, Branch]; return { kind, branch }; };
 
@@ -75,17 +75,16 @@ export function teamPlan(name: string, team: Member[], levelId: LevelId): Plan {
   const free = new Set(level.pads.keys());
   const place = team.slice(0, level.pads.length).map((m) => {
     const { kind, branch } = parse(m);
-    const s = TOWERS[kind].branches[branch];
+    const s = TOWERS[kind].paths[branch][1];
     const pad = [...free].sort((a, b) => coverage(level, b, s.range, s.minRange) - coverage(level, a, s.range, s.minRange) || a - b)[0];
     free.delete(pad);
     return { pad, kind, branch };
   });
   const steps: Step[] = [];
   const b = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, build: place[i].kind }); };
-  const u = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, branch: null }); };
-  const x = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, branch: place[i].branch }); };
-  b(0); b(1); b(2); u(0); b(3); u(1); u(2); x(0); u(3); b(4); x(2); u(4); x(1); x(3); x(4);
-  for (let i = 5; i < place.length; i++) { b(i); u(i); x(i); }
+  const u = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, branch: place[i].branch }); };
+  b(0); b(1); b(2); u(0); b(3); u(1); u(2); u(0); u(3); b(4); u(2); u(4); u(1); u(3); u(4);
+  for (let i = 5; i < place.length; i++) { b(i); u(i); u(i); }
   return { name, steps };
 }
 
@@ -115,7 +114,7 @@ export const TEAMS: Record<LevelId, Record<string, Member[]>> = {
 
 /** The same tower everywhere. */
 export const monoPlan = (kind: TowerKind, level: LevelId): Plan =>
-  teamPlan(`only ${kind}`, Array.from({ length: 12 }, (_, i) => `${kind}:${i % 2 ? 'a' : 'b'}` as Member), level);
+  teamPlan(`only ${kind}`, Array.from({ length: 12 }, (_, i) => `${kind}:${BRANCHES[(i + 1) % 3]}` as Member), level);
 
 const lottery = (seed: number) => { let s = (seed * 7919 + 17) >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; };
 
@@ -124,6 +123,7 @@ export function randomPlan(seed: number, upgradeChance: number, levelId: LevelId
   const r = lottery(seed);
   const all = [...LEVELS[levelId].pads.keys()];
   const level = new Map<number, number>();
+  const path = new Map<number, Branch>();
   const steps: Step[] = [];
   for (let i = 0; i < 40; i++) {
     const up = [...level].filter(([, l]) => l < 3);
@@ -131,7 +131,8 @@ export function randomPlan(seed: number, upgradeChance: number, levelId: LevelId
     if (up.length && (r() < upgradeChance || !free.length)) {
       const [pad, l] = up[Math.floor(r() * up.length)];
       level.set(pad, l + 1);
-      steps.push({ pad, branch: l === 1 ? null : r() < 0.5 ? 'a' : 'b' });
+      if (l === 1) path.set(pad, BRANCHES[Math.floor(r() * 3)]);
+      steps.push({ pad, branch: path.get(pad)! });
     } else if (free.length) {
       const pad = free[Math.floor(r() * free.length)];
       level.set(pad, 1);
@@ -144,5 +145,5 @@ export function randomPlan(seed: number, upgradeChance: number, levelId: LevelId
 /** A sensible player with a random taste: good places and upgrades, but any eight towers. */
 export function randomTeam(seed: number, size = 8): Member[] {
   const r = lottery(seed);
-  return Array.from({ length: size }, () => `${TOWER_KINDS[Math.floor(r() * TOWER_KINDS.length)]}:${r() < 0.5 ? 'a' : 'b'}` as Member);
+  return Array.from({ length: size }, () => `${TOWER_KINDS[Math.floor(r() * TOWER_KINDS.length)]}:${BRANCHES[Math.floor(r() * 3)]}` as Member);
 }

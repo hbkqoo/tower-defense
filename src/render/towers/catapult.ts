@@ -71,3 +71,4 @@ export const meteor: ShotLook = {
   fire: (show, _v, _p, m) => show.play('catapult', m.x),
   land(show, p, x, z) { show.fx.explosion(x, z, p.stats.splash!, true); show.play('meteor', x); },
 };
+export const rubble: ShotLook = { ...rock };

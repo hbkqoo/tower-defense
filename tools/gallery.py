@@ -1,6 +1,6 @@
 """Pictures of the models, to judge shapes and colours without playing.
 usage: python tools/gallery.py <base-url> enemies <out.png> [id ...]     studio light: above from the front, below from the angle of the game
-       python tools/gallery.py <base-url> towers <out.png> [kind ...]    one row per tower: level 1, 2, 3a, 3b; above idle, below while firing and from behind
+       python tools/gallery.py <base-url> towers <out.png> [kind ...]    one row per tower: level 1, then 2 and 3 of path a, b, c; above idle, below while firing and from behind
        python tools/gallery.py <base-url> field <out.png> [id ...]       enemies on the first map, as seen in play: 1600x900 at the usual distance, then a closer look
        python tools/gallery.py <base-url> faces [id ...]                 writes public/icons/<enemy id>.webp for the interface"""
 import asyncio
@@ -35,10 +35,10 @@ STUDIO = """() => { const { app, stage, THREE } = __td, r = stage.renderer; r.se
 ENEMIES = """([ids, right]) => { const { app } = __td, st = __studio; app.enemies.prewarm(new Map(ids.map((id) => [id, 1])));
   const things = ids.map((id) => { const list = app.enemies.pool.get(id), rig = list[list.length - 1], l = rig.recipe; st.pose(rig, l.walk, 0.3); rig.root.rotation.y = right ? -0.75 : 0.4; return { object: rig.root, zoom: id.startsWith('boss') ? 0.55 : 1 }; });
   st.grid(things, Math.min(5, ids.length), 5, 3.25, right ? 0.84 : 0.25, 1600, 900); }"""
-TOWER = """([kinds, right]) => { const { app } = __td, st = __studio, v = app.towers; __studio.made ??= kinds.flatMap((k) => [[1, null], [2, null], [3, 'a'], [3, 'b']].map(([l, b]) => v.create(k, l, b)));
+TOWER = """([kinds, right]) => { const { app } = __td, st = __studio, v = app.towers; __studio.made ??= kinds.flatMap((k) => [[1, null], [2, 'a'], [3, 'a'], [2, 'b'], [3, 'b'], [2, 'c'], [3, 'c']].map(([l, b]) => v.create(k, l, b)));
   const things = __studio.made.map((m) => { for (const c of m.crew) { app.enemies.factory.action(c.rig, c.seat.idle).stop(); app.enemies.factory.action(c.rig, right ? c.seat.fire : c.seat.idle).reset().play(); c.rig.mixer.setTime(right ? 0.45 : 0.3); }
     m.root.rotation.y = right ? 2.5 : 0; if (m.parts.turret) m.parts.turret.rotation.y = 0.5; return { object: m.root, zoom: 1 }; });
-  st.grid(things, kinds.length > 2 ? 8 : 4, 3.9, 6.4, right ? 0.84 : 0.4, 1600, 900); }"""
+  st.grid(things, 7, 3.9, 6.4, right ? 0.84 : 0.4, 1600, 900); }"""
 FACE = """([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; app.enemies.prewarm(new Map([[id, 1]])); const list = app.enemies.pool.get(id), rig = list[list.length - 1];
   st.scene.background.set(backdrop); st.pose(rig, rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
   const size = rig.recipe.scale, mid = rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, up * size, 0)), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);

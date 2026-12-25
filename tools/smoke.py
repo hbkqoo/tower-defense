@@ -22,9 +22,9 @@ CLEARED = json.dumps({"clears": {f"{i}/normal": {"stars": 2, "lives": 12, "time"
 TEAMS = json.loads(re.sub(r",(\s*[}\]])", r"\1", re.sub(r"(\w+): ([{\[])", r'"\1": \2', (ROOT / "tests/bot.ts").read_text(encoding="utf-8").split("TEAMS: Record<LevelId, Record<string, Member[]>> = ")[1].split(";\n")[0].replace("'", '"'))))
 PLAY = """([team, speed]) => { const a = __td.app, g = a.game, L = g.level, S = [], P = [], free = new Set(L.pads.keys());
   const seen = (i, s) => { let n = 0; for (let d = 0; d < L.path.length; d += 0.5) { const p = L.path.at(d), r = Math.hypot(p.x - L.pads[i].x, p.z - L.pads[i].z); if (r <= s.range && r >= (s.minRange ?? 0)) n++; } return n; };
-  for (const m of team) { const [kind, branch] = m.split(':'), s = __td.TOWERS[kind].branches[branch]; const pad = [...free].sort((x, y) => seen(y, s) - seen(x, s) || x - y)[0]; free.delete(pad); P.push({ pad, kind, branch }); }
-  const b = (i) => S.push(() => a.build(P[i].pad, P[i].kind)), u = (i) => S.push(() => a.upgrade(g.towerAt(P[i].pad), null)), x = (i) => S.push(() => a.upgrade(g.towerAt(P[i].pad), P[i].branch));
-  b(0); b(1); b(2); u(0); b(3); u(1); u(2); x(0); u(3); b(4); x(2); u(4); x(1); x(3); x(4); for (let i = 5; i < P.length; i++) { b(i); u(i); x(i); }
+  for (const m of team) { const [kind, branch] = m.split(':'), s = __td.TOWERS[kind].paths[branch][1]; const pad = [...free].sort((x, y) => seen(y, s) - seen(x, s) || x - y)[0]; free.delete(pad); P.push({ pad, kind, branch }); }
+  const b = (i) => S.push(() => a.build(P[i].pad, P[i].kind)), u = (i) => S.push(() => a.upgrade(g.towerAt(P[i].pad), P[i].branch));
+  b(0); b(1); b(2); u(0); b(3); u(1); u(2); u(0); u(3); b(4); u(2); u(4); u(1); u(3); u(4); for (let i = 5; i < P.length; i++) { b(i); u(i); u(i); }
   let i = 0; a.speed = speed; window.__most = 0;
   setInterval(() => { if (a.game !== g || g.phase === 'won' || g.phase === 'lost') return; __most = Math.max(__most, g.enemies.length);
     while (i < S.length) { const n = g.gold; S[i](); if (g.gold === n) break; i++; } if (g.phase === 'ready' && i) a.callWave();
@@ -132,19 +132,23 @@ async def basics(r: Run) -> None:
         r.check(f"clicking the tower at height {h} opens it", await r.until("__td.app.selected === 1 && !!document.querySelector('.panel.tower')", 2))
         await p.keyboard.press("Escape")
     await r.click_pad(1)
-    await p.click(".up")
-    await r.pause(150)
-    r.check("upgrade to level 2", await r.ev("__td.app.game.towerAt(1).level") == 2)
-    for mode in ("strong", "mage", "first"):
-        await p.click(f"[data-target={mode}]")
-        await r.pause(60)
-        r.check(f"targeting '{mode}' can be chosen", await r.ev(f"__td.app.game.towerAt(1).targeting === '{mode}' && document.querySelector('[data-target={mode}]').classList.contains('on')"))
+    r.check("level 1 offers three paths", await r.until("[...document.querySelectorAll('.up')].map((b) => b.dataset.up).join() === 'a,b,c'", 2))
+    await r.shot("paths_panel")
     await p.hover(".up[data-up=b]")
     await r.pause(150)
     await r.shot("tower_panel")
     await p.keyboard.press("2")
+    r.check("hotkey 2 takes the second path to level 2", await r.until("(() => { const t = __td.app.game.towerAt(1); return t.level === 2 && t.branch === 'b'; })()", 2))
+    r.check("level 2 offers only the end of that path", await r.until("[...document.querySelectorAll('.up')].map((b) => b.dataset.up).join() === 'b'", 2))
+    for mode in ("strong", "mage", "first"):
+        await p.click(f"[data-target={mode}]")
+        await r.pause(60)
+        r.check(f"targeting '{mode}' can be chosen", await r.ev(f"__td.app.game.towerAt(1).targeting === '{mode}' && document.querySelector('[data-target={mode}]').classList.contains('on')"))
+    await p.keyboard.press("2")
     await r.pause(150)
-    r.check("hotkey 2 picks branch b", await r.ev("__td.app.game.towerAt(1).branch") == "b")
+    r.check("hotkey 2 does nothing where there is one option", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    await p.click(".up")
+    r.check("the upgrade to level 3 stays on the path", await r.until("(() => { const t = __td.app.game.towerAt(1); return t.level === 3 && t.branch === 'b'; })()", 2))
     r.check("no more upgrades at the top level", await r.until("!document.querySelector('.up') && !!document.querySelector('.max')", 2))
     await p.keyboard.press("Escape")
     for i, kind in enumerate(TOWERS):  # all ten hotkeys, 1 to 0
@@ -225,7 +229,7 @@ async def details(r: Run) -> None:
     await r.pause(2500)
     await r.ev("(() => { const g = __td.app.game; g.gold = 100; g.build(1, 'ballista'); g.gold = 80; })()")
     await r.click_pad(1)
-    box = await p.locator(".up").bounding_box()
+    box = await p.locator(".up").first.bounding_box()
     await p.mouse.move(box["x"] + 60, box["y"] + 20)
     r.check("an upgrade that costs too much is marked", await r.ev("document.querySelector('.up').getAttribute('aria-disabled')") == "true")
     await r.ev("__td.app.game.gold = 2000")
@@ -238,7 +242,7 @@ async def details(r: Run) -> None:
     await r.pause(60)
     r.check("a kill during a click does not swallow the click", await r.ev("__td.app.game.towerAt(1).level") == 2)
     await p.mouse.click(box["x"] + 60, box["y"] + 20)
-    r.check("a double click does not buy a branch by accident", await r.ev("__td.app.game.towerAt(1).level") == 2)
+    r.check("a double click does not buy level 3 by accident", await r.ev("__td.app.game.towerAt(1).level") == 2)
     await p.keyboard.press("Escape")
 
     await r.click_pad(4)
@@ -282,7 +286,7 @@ async def details(r: Run) -> None:
         await r.pause(200)
         for tower in (False, True):
             if tower:
-                await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t); __td.app.flush(); })()")
+                await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; for (let i = 0; i < 14; i++) { if (!g.towerAt(i)) g.build(i, 'catapult'); } for (const t of g.towers) g.upgrade(t, 'a'); __td.app.flush(); })()")
             for i in range(14):
                 await r.ev(f"(() => {{ __td.app.select({i}); window.__f = __td.frames(); }})()")
                 await r.until("__td.frames() > __f + 1", 3)
@@ -559,7 +563,7 @@ async def endless(r: Run) -> None:
     await r.open("q=low", {"td.progress": CLEARED})
     await p.click("[data-mode=endless]")
     await r.start()
-    await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; g.level.pads.forEach((_, i) => { const k = ['storm','catapult','cannon','holy','poison'][i % 5]; __td.app.build(i, k); const t = g.towerAt(i); __td.app.upgrade(t, null); __td.app.upgrade(t, 'a'); }); g.wave = 8; __td.app.callWave(); __td.app.speed = 12; })()")
+    await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; g.level.pads.forEach((_, i) => { const k = ['storm','catapult','cannon','holy','poison'][i % 5]; __td.app.build(i, k); const t = g.towerAt(i); __td.app.upgrade(t, 'a'); __td.app.upgrade(t, 'a'); }); g.wave = 8; __td.app.callWave(); __td.app.speed = 12; })()")
     r.check("the waves go on after the tenth", await r.until("__td.app.game.wave >= 13", 90), await r.ev("__td.app.game.wave"))
     await r.shot("beyond")
     r.check("the wave box shows no end", await r.ev("document.querySelector('[data-k=wave]').textContent.includes('第')"))

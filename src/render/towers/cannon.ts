@@ -227,3 +227,4 @@ const make = (big: boolean): ShotLook => {
 };
 export const ball = make(false);
 export const siegeball = make(true);
+export const grape: ShotLook = { ...ball };

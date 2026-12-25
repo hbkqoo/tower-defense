@@ -2,7 +2,7 @@ import type { Channel } from '../audio';
 import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
@@ -11,7 +11,7 @@ import { ICON, TOWER_ICON, face } from './icons';
 
 export interface HudActions {
   choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode): void; resume(): void; title(): void; next(): void;
-  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch | null): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(): void;
+  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(): void;
   preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
 }
@@ -110,7 +110,7 @@ export class Hud {
     // after an upgrade other buttons lie under the pointer: a double click must not buy a branch or sell the tower as well
     const again = e.detail > 1 || performance.now() - this.panelAt < 350;
     const t = this.selected?.tower;
-    if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, (d.up || null) as Branch | null); return; }
+    if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, d.up as Branch); return; }
     if (d.sell !== undefined && t) { if (!again) this.act.sell(t); return; }
     if (d.target && t) { this.act.target(t, d.target as Targeting); return; }
     if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
@@ -139,7 +139,7 @@ export class Hud {
     this.act.preview(kind);
     this.describe(kind);
     const t = this.selected?.tower;
-    const option = t && b?.dataset.up !== undefined ? this.game?.upgradesOf(t).find((o) => (o.branch ?? '') === b.dataset.up) : null;
+    const option = t && b?.dataset.up !== undefined ? this.game?.upgradesOf(t).find((o) => o.branch === b.dataset.up) : null;
     this.act.previewUpgrade(option?.stats ?? null);
   }
 
@@ -164,6 +164,9 @@ export class Hud {
     if (!t) return;
     const k = el(this.panel, '.kills');
     if (k.textContent !== String(t.kills)) k.textContent = String(t.kills);
+    const h = el(this.panel, '.haste');
+    const haste = g.hasteOf(t) ? `　攻速 +${pct(g.hasteOf(t))}` : '';
+    if (h.textContent !== haste) h.textContent = haste;
     for (const b of this.panel.querySelectorAll<HTMLElement>('[data-target]')) { const on = b.dataset.target === t.targeting; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   }
 
@@ -171,7 +174,7 @@ export class Hud {
     if (!t) {
       this.panel.className = 'panel build';
       this.panel.innerHTML = `<div class="cards">${TOWER_KINDS.map((k, i) => {
-        const s = TOWERS[k].levels[0];
+        const s = TOWERS[k].base;
         return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${(i + 1) % 10}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
       }).join('')}</div><div class="about"></div>`;
       this.describe(null);
@@ -179,10 +182,10 @@ export class Hud {
       const s = t.stats;
       const options = g.upgradesOf(t);
       this.panel.className = `panel tower ${t.kind}`;
-      this.panel.innerHTML = `<header><span class="ico">${TOWER_ICON[t.kind]}</span><div><b>${s.name}</b><small>第 ${t.level} 級　擊殺 <span class="kills"></span></small></div><button class="x" data-a="close" title="關閉">×</button></header>
+      this.panel.innerHTML = `<header><span class="ico">${TOWER_ICON[t.kind]}</span><div><b>${s.name}</b><small>第 ${t.level} 級　擊殺 <span class="kills"></span><span class="haste"></span></small></div><button class="x" data-a="close" title="關閉">×</button></header>
         <dl>${statRows(s)}</dl>
         ${s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
-        ${options.map((o, i) => `<button class="up" data-up="${o.branch ?? ''}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}</b><small>${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
+        ${options.length > 1 ? '<p class="choose">選一條路線，之後不能更換</p>' : ''}${options.map((o, i) => `<button class="up" data-up="${o.branch}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}${options.length > 1 ? `<i>→ ${TOWERS[t.kind].paths[o.branch][1].name}</i>` : ''}</b><small>${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
         <button class="sell" data-sell><kbd>X</kbd><span class="wide">拆除，取回 ${g.sellValue(t)} 金幣</span><span class="tight">拆除 +${g.sellValue(t)}</span></button>`;
     }
     this.panel.hidden = false;
@@ -194,8 +197,8 @@ export class Hud {
     if (!box) return;
     for (const c of this.panel.querySelectorAll<HTMLElement>('.card')) c.classList.toggle('armed', c.dataset.build === this.armed);
     if (!kind) { box.innerHTML = '<span class="fine">把游標移到塔上看說明</span><span class="coarse">點一下看說明，再點一次建造</span>'; return; }
-    const { levels: [s], branches: { a, b }, summary } = TOWERS[kind];
-    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}第 3 級可選「${a.name}」或「${b.name}」。</small>`;
+    const { base: s, paths, summary } = TOWERS[kind];
+    box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>`;
   }
 
   /** x, y: a little above the place it belongs to; ground: where that place is */
@@ -494,6 +497,7 @@ function statRows(s: TowerStats): string {
   if (s.beams) rows.push(['光束', `${s.beams} 道`]);
   if (s.chain) rows.push(['連鎖', `${s.chain} 個敵人，每跳 −${Math.round((1 - s.chainFalloff!) * 100)}%`]);
   if (s.splash) rows.push([s.poisonDps ? '毒霧範圍' : '爆炸範圍', fmt(s.splash)]);
+  if (s.zoneTime) rows.push([s.poisonDps ? '毒潭' : '燃燒地面', `${fmt(s.zoneTime)} 秒`]);
   if (s.attack === 'line') rows.push(['貫穿', s.returns ? '整條線，去程與回程各一次' : '整條線上的敵人']);
   if (s.frenzy) rows.push(['越丟越快', `最多 ${fmt(1 + s.frenzy)} 倍`]);
   if (s.pierce) rows.push(['無視護甲', pct(s.pierce)]);
@@ -503,7 +507,10 @@ function statRows(s: TowerStats): string {
   if (s.poisonDps) rows.push(['中毒', `每層每秒 ${fmt(s.poisonDps)}，最多 ${s.poisonStacks} 層`]);
   if (s.plague) rows.push(['傳染範圍', fmt(s.plague)]);
   if (s.acid) rows.push(['降低護甲', pct(s.acid)]);
-  if (s.stun) rows.push(['擊暈', `${s.stun} 秒`]);
+  if (s.stun) rows.push([s.chain ? '麻痺' : '擊暈', `${s.stun} 秒`]);
+  if (s.brittle) rows.push(['目標受到的傷害', `+${pct(s.brittle)}，${fmt(s.brittleTime!)} 秒`]);
+  if (s.bounty) rows.push(['擊殺金幣', `+${pct(s.bounty)}`]);
+  if (s.haste) rows.push(['其他塔攻速', `+${pct(s.haste)}`]);
   if (s.freezeEvery) rows.push(['冰凍', `每 ${s.freezeEvery} 發 ${s.freezeTime} 秒`]);
   return rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
 }

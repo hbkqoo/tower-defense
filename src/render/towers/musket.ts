@@ -128,3 +128,4 @@ export const bullet: ShotLook = {
   delay: (p) => (p.stats.volley ? VOLLEY[p.slot] : 0), fire: fire(0.85, 'musket'),
 };
 export const marksman: ShotLook = { model: streak(5.5, 0.07), endY: 1, rate: 130, trail: haze, ribbon: { color: HUNT, width: 0.2, life: 0.42 }, land: landMarksman, fire: fire(1, 'marksman') };
+export const shock: ShotLook = { ...bullet };

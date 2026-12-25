@@ -4,7 +4,7 @@ import type { BossId, EnemyId } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import type { CharacterFactory, Rig } from './characters';
 import { fateOf, outburst, perish, wayOf, type Fate } from './deaths';
-import type { Fx } from './fx';
+import { COLORS, type Fx } from './fx';
 import { ENEMY_LOOKS } from './looks/enemies';
 import { BREAK, LORDS, presence, tread, type Lord, type Tread } from './lords';
 import type { Particles } from './particles';
@@ -224,6 +224,8 @@ export class EnemyViews {
       if (v.burn > 0.3 && Math.random() < dt * 14) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * look.height * 0.6, z: v.z + (Math.random() - 0.5) * 0.7, vy: 1.7, life: 0.45, size: 0.42, endSize: 0.05, color: EMBER, endColor: FIRE_END, alpha: 0.5 });
       if (v.ice > 0.2 && Math.random() < dt * 9) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.3 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vy: -0.4, life: 0.8, size: 0.1, endSize: 0.02, color: FROST });
       if (v.poison > 0.2 && Math.random() < dt * (3 + 9 * v.poison)) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.8, y: 0.5 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.8, vy: 0.7, life: 0.9, size: 0.13, endSize: 0.22, color: VENOM, alpha: 0.5, fadeIn: 0.1 });
+      if (e.brittleT > 0 && Math.random() < dt * 10) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.9, y: 0.6 + Math.random() * look.height * 0.7, z: v.z + (Math.random() - 0.5) * 0.9, vx: (Math.random() - 0.5) * 1.6, vy: 0.6, vz: (Math.random() - 0.5) * 1.6, life: 0.35, size: 0.22, endSize: 0.02, color: FROST }); // splinters of ice jump off
+      if (e.bountyT > 0 && Math.random() < dt * 7) glow.spawn({ x: v.x + (Math.random() - 0.5) * 0.7, y: look.height * 0.9, z: v.z + (Math.random() - 0.5) * 0.7, vy: 0.9, life: 0.7, size: 0.17, endSize: 0.03, color: COLORS.gold, fadeIn: 0.1 });
       if (look.aura && Math.random() < dt * look.aura.rate) {
         const { size } = look.aura;
         const color = AURA.get(e.def.id)!;

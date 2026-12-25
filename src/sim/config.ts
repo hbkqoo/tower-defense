@@ -1,13 +1,14 @@
 /** All balance numbers live here (waves and maps: levels.ts). Distances in world units, times in seconds. */
 export type DamageType = 'physical' | 'magic';
 export type TowerKind = 'ballista' | 'catapult' | 'frost' | 'storm' | 'musket' | 'cannon' | 'axe' | 'poison' | 'arcane' | 'holy';
-export type Branch = 'a' | 'b';
+/** The three paths of a tower: chosen with the upgrade to level 2 and kept from then on. */
+export type Branch = 'a' | 'b' | 'c';
 /**
  * shot: flies at one enemy; lob: arcs to a place; line: cuts through everything on its way; chain, smite: lightning;
  * aura: everything around the tower; beam: holds on to its target.
  */
 export type Attack = 'shot' | 'lob' | 'line' | 'chain' | 'smite' | 'aura' | 'beam';
-export type ShotKind = 'bolt' | 'heavybolt' | 'rock' | 'meteor' | 'ice' | 'bullet' | 'marksman' | 'ball' | 'siegeball' | 'axe' | 'flask' | 'orb';
+export type ShotKind = 'bolt' | 'heavybolt' | 'silverbolt' | 'rock' | 'meteor' | 'rubble' | 'ice' | 'bullet' | 'marksman' | 'shock' | 'ball' | 'siegeball' | 'grape' | 'axe' | 'flask' | 'orb';
 /** Whom a tower prefers: the one closest to the fire, the one with the most health left, or necromancers. */
 export type Targeting = 'first' | 'strong' | 'mage';
 export const TARGETINGS: readonly Targeting[] = ['first', 'strong', 'mage'];
@@ -20,11 +21,15 @@ export interface TowerStats {
   shot?: ShotKind; speed?: number;
   /** shots per attack, each at an enemy of its own as long as there are enough */
   volley?: number;
+  /** a volley only goes for enemies within this many degrees of the first target, to either side */
+  cone?: number;
+  /** a volley of lobs comes down along the road, this far apart */
+  spread?: number;
   minRange?: number; splash?: number;
   /** fraction of armour ignored */
   pierce?: number;
   burnDps?: number; burnTime?: number;
-  /** burning ground left behind: seconds */
+  /** ground left behind, burning or, with poisonDps, poisonous: seconds */
   zoneTime?: number;
   stun?: number; slow?: number; slowTime?: number;
   /** thrown back along the road: distance */
@@ -46,124 +51,207 @@ export interface TowerStats {
   acid?: number;
   /** a beam grows to rampMax times its damage within rampTime on the same target */
   rampTime?: number; rampMax?: number; beams?: number;
+  /** whom it fells stays down */
+  banish?: boolean;
+  /** the victim takes this much more damage from everything */
+  brittle?: number; brittleTime?: number;
+  /** the victim is worth this much more gold if it falls within bountyTime */
+  bounty?: number; bountyTime?: number;
+  /** other towers within range attack this much faster; only the strongest counts */
+  haste?: number;
   targeting?: Targeting;
 }
-export interface TowerDef { kind: TowerKind; name: string; summary: string; levels: [TowerStats, TowerStats]; branches: Record<Branch, TowerStats> }
+/** base: level 1. paths: what level 2 can be chosen from; level 3 is the same path at full strength. */
+export interface TowerDef { kind: TowerKind; name: string; summary: string; base: TowerStats; paths: Record<Branch, [TowerStats, TowerStats]> }
 
 export const TOWERS: Record<TowerKind, TowerDef> = {
   ballista: {
     kind: 'ballista', name: '弩箭塔', summary: '單體物理攻擊，射速快',
-    levels: [
-      { name: '弩箭塔', desc: '對單一敵人快速射擊。', cost: 100, range: 8.5, cooldown: 0.8, damage: 20, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
-      { name: '重型弩塔', desc: '傷害與射程提升。', cost: 90, range: 9.2, cooldown: 0.75, damage: 34, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
-    ],
-    branches: {
-      a: { name: '破甲巨弩', desc: '射速慢、傷害極高，無視 80% 護甲。', cost: 180, range: 11, cooldown: 1.9, damage: 205, type: 'physical', attack: 'shot', shot: 'heavybolt', speed: 32, pierce: 0.8, targeting: 'strong' },
-      b: { name: '連珠弩機', desc: '極高射速，適合清理成群的敵人。', cost: 170, range: 9, cooldown: 0.24, damage: 36, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+    base: { name: '弩箭塔', desc: '對單一敵人快速射擊。', cost: 100, range: 8.5, cooldown: 0.8, damage: 20, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+    paths: {
+      a: [
+        { name: '重型弩塔', desc: '射速較慢、傷害高，無視 40% 護甲。', cost: 90, range: 9.6, cooldown: 1.5, damage: 72, type: 'physical', attack: 'shot', shot: 'heavybolt', speed: 32, pierce: 0.4, targeting: 'strong' },
+        { name: '破甲巨弩', desc: '射速慢、傷害極高，無視 80% 護甲。', cost: 180, range: 11, cooldown: 1.9, damage: 205, type: 'physical', attack: 'shot', shot: 'heavybolt', speed: 32, pierce: 0.8, targeting: 'strong' },
+      ],
+      b: [
+        { name: '速射弩塔', desc: '射速加倍，適合清理成群的敵人。', cost: 90, range: 8.8, cooldown: 0.4, damage: 19, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+        { name: '連珠弩機', desc: '極高射速，適合清理成群的敵人。', cost: 170, range: 9, cooldown: 0.24, damage: 36, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
+      ],
+      c: [
+        { name: '銀矢弩塔', desc: '改射魔法銀箭，幽靈與重甲也擋不住。優先打死靈法師。', cost: 90, range: 9, cooldown: 0.8, damage: 32, type: 'magic', attack: 'shot', shot: 'silverbolt', speed: 32, targeting: 'mage' },
+        { name: '獵魔銀弩', desc: '魔法銀箭優先獵殺死靈法師，被它擊倒的敵人無法復活。', cost: 180, range: 10, cooldown: 0.75, damage: 92, type: 'magic', attack: 'shot', shot: 'silverbolt', speed: 34, targeting: 'mage', banish: true },
+      ],
     },
   },
-  // Reach is paid for with fire power: per gold the musket does less than the ballista at every level. It fires seldom, and what it hits, it hits hard.
+  // Reach is paid for with fire power: per gold the musket does less than the ballista on every path. It fires seldom, and what it hits, it hits hard.
   musket: {
     kind: 'musket', name: '火槍塔', summary: '射程最遠，單發傷害高，裝填慢',
-    levels: [
-      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，離路較遠的塔位也打得到。', cost: 130, range: 13.5, cooldown: 2.4, damage: 64, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62 },
-      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 2.4, damage: 110, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62 },
-    ],
-    branches: {
-      a: { name: '神射手', desc: '射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 3, damage: 340, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, pierce: 0.7, targeting: 'strong' },
-      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 2.5, damage: 110, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, volley: 3 },
+    base: { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，離路較遠的塔位也打得到。', cost: 130, range: 13.5, cooldown: 2.4, damage: 64, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62 },
+    paths: {
+      a: [
+        { name: '長槍射手', desc: '射程更遠，無視 35% 護甲。', cost: 120, range: 15.2, cooldown: 2.7, damage: 124, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, pierce: 0.35, targeting: 'strong' },
+        { name: '神射手', desc: '射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 3, damage: 340, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, pierce: 0.7, targeting: 'strong' },
+      ],
+      b: [
+        { name: '雙人槍隊', desc: '兩名火槍兵齊射，每人瞄準不同的敵人。', cost: 120, range: 13.8, cooldown: 2.5, damage: 57, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, volley: 2 },
+        { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 2.5, damage: 110, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, volley: 3 },
+      ],
+      c: [
+        { name: '震盪火槍', desc: '命中時擊暈敵人 0.4 秒。', cost: 120, range: 13.8, cooldown: 2.4, damage: 92, type: 'physical', attack: 'shot', shot: 'shock', speed: 62, stun: 0.4 },
+        { name: '震撼槍手', desc: '震撼彈在命中處炸開，擊暈周圍的敵人 0.8 秒。', cost: 200, range: 14.4, cooldown: 2.6, damage: 215, type: 'physical', attack: 'shot', shot: 'shock', speed: 62, stun: 0.8, splash: 1.5 },
+      ],
     },
   },
   cannon: {
     kind: 'cannon', name: '火砲塔', summary: '直射爆炸，轟退敵人',
-    levels: [
-      { name: '火砲塔', desc: '砲彈爆炸，把敵人往回推。', cost: 150, range: 9, cooldown: 2.2, damage: 46, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
-      { name: '重型火砲塔', desc: '傷害與擊退提升。', cost: 140, range: 9.6, cooldown: 2.1, damage: 78, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.7, knockback: 1.1 },
-    ],
-    branches: {
-      a: { name: '攻城巨砲', desc: '一砲轟開大片敵人，擊退很遠，無視 40% 護甲。', cost: 220, range: 10.4, cooldown: 3.2, damage: 195, type: 'physical', attack: 'shot', shot: 'siegeball', speed: 30, splash: 2.4, knockback: 2.4, pierce: 0.4 },
-      b: { name: '連環砲', desc: '三根砲管輪流開火，不斷推擠敵人。', cost: 210, range: 9.6, cooldown: 0.75, damage: 72, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
+    base: { name: '火砲塔', desc: '砲彈爆炸，把敵人往回推。', cost: 150, range: 9, cooldown: 2.2, damage: 46, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
+    paths: {
+      a: [
+        { name: '重型火砲塔', desc: '爆炸更大，擊退更遠，無視 20% 護甲。', cost: 140, range: 9.8, cooldown: 2.7, damage: 98, type: 'physical', attack: 'shot', shot: 'siegeball', speed: 28, splash: 2, knockback: 1.6, pierce: 0.2 },
+        { name: '攻城巨砲', desc: '一砲轟開大片敵人，擊退很遠，無視 40% 護甲。', cost: 220, range: 10.4, cooldown: 3.2, damage: 195, type: 'physical', attack: 'shot', shot: 'siegeball', speed: 30, splash: 2.4, knockback: 2.4, pierce: 0.4 },
+      ],
+      b: [
+        { name: '雙管砲', desc: '兩根砲管輪流開火，不斷推擠敵人。', cost: 140, range: 9.3, cooldown: 1.15, damage: 43, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.5, knockback: 0.7 },
+        { name: '連環砲', desc: '三根砲管輪流開火，不斷推擠敵人。', cost: 210, range: 9.6, cooldown: 0.75, damage: 72, type: 'physical', attack: 'shot', shot: 'ball', speed: 27, splash: 1.6, knockback: 0.9 },
+      ],
+      c: [
+        { name: '碎鐵砲', desc: '射程短，朝前方噴出 4 顆彈丸。只有一個目標時全部打在牠身上。', cost: 140, range: 6.8, cooldown: 1.9, damage: 31, type: 'physical', attack: 'shot', shot: 'grape', speed: 30, volley: 4, cone: 32, knockback: 0.5 },
+        { name: '霰彈砲', desc: '射程短，朝前方噴出 8 顆彈丸。目標越近越集中，威力驚人。', cost: 220, range: 7.4, cooldown: 1.8, damage: 48, type: 'physical', attack: 'shot', shot: 'grape', speed: 30, volley: 8, cone: 38, knockback: 0.8, pierce: 0.2 },
+      ],
     },
   },
   axe: {
     kind: 'axe', name: '飛斧塔', summary: '貫穿整排敵人',
-    levels: [
-      { name: '飛斧塔', desc: '擲出飛斧，貫穿路徑上的所有敵人。', cost: 120, range: 7.5, cooldown: 1.45, damage: 30, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.85 },
-      { name: '重斧塔', desc: '傷害與射程提升。', cost: 110, range: 8, cooldown: 1.35, damage: 51, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.9 },
-    ],
-    branches: {
-      a: { name: '迴旋斧', desc: '巨斧飛出後會轉回來，去程與回程各打一次。', cost: 200, range: 8.8, cooldown: 1.6, damage: 70, type: 'physical', attack: 'line', shot: 'axe', speed: 14, width: 1.15, returns: true, pierce: 0.25 },
-      b: { name: '狂戰士', desc: '連續戰鬥時越丟越快，攻速最多提高到 2.5 倍。', cost: 190, range: 8, cooldown: 1.2, damage: 68, type: 'physical', attack: 'line', shot: 'axe', speed: 17, width: 0.9, frenzy: 1.5 },
+    base: { name: '飛斧塔', desc: '擲出飛斧，貫穿路徑上的所有敵人。', cost: 120, range: 7.5, cooldown: 1.45, damage: 30, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.85 },
+    paths: {
+      a: [
+        { name: '雙刃斧塔', desc: '飛斧會轉回來，去程與回程各打一次。', cost: 110, range: 8.2, cooldown: 1.6, damage: 31, type: 'physical', attack: 'line', shot: 'axe', speed: 14, width: 0.95, returns: true },
+        { name: '迴旋斧', desc: '巨斧飛出後會轉回來，去程與回程各打一次。', cost: 200, range: 8.8, cooldown: 1.6, damage: 70, type: 'physical', attack: 'line', shot: 'axe', speed: 14, width: 1.15, returns: true, pierce: 0.25 },
+      ],
+      b: [
+        { name: '狂怒斧塔', desc: '連續戰鬥時越丟越快，攻速最多提高到 1.7 倍。', cost: 110, range: 7.8, cooldown: 1.35, damage: 42, type: 'physical', attack: 'line', shot: 'axe', speed: 16, width: 0.85, frenzy: 0.7 },
+        { name: '狂戰士', desc: '連續戰鬥時越丟越快，攻速最多提高到 2.5 倍。', cost: 190, range: 8, cooldown: 1.2, damage: 68, type: 'physical', attack: 'line', shot: 'axe', speed: 17, width: 0.9, frenzy: 1.5 },
+      ],
+      c: [
+        { name: '寒刃斧塔', desc: '被斧頭貫穿的敵人減速 30%。', cost: 110, range: 8, cooldown: 1.4, damage: 42, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 0.95, slow: 0.3, slowTime: 1.6 },
+        { name: '霜刃斧', desc: '冰霜巨斧貫穿整排敵人，全部減速 45%。', cost: 200, range: 8.6, cooldown: 1.3, damage: 88, type: 'physical', attack: 'line', shot: 'axe', speed: 15, width: 1.1, slow: 0.45, slowTime: 2 },
+      ],
     },
   },
   catapult: {
     kind: 'catapult', name: '投石塔', summary: '範圍爆炸，點燃敵人',
-    levels: [
-      { name: '投石塔', desc: '拋出火石，範圍傷害並燃燒 3 秒。無法攻擊過近的敵人。', cost: 140, range: 10.5, minRange: 2.5, cooldown: 2.5, damage: 30, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.3, burnDps: 6, burnTime: 3 },
-      { name: '熔岩投石塔', desc: '爆炸範圍與燃燒傷害提升。', cost: 130, range: 11.2, minRange: 2.5, cooldown: 2.4, damage: 52, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.6, burnDps: 11, burnTime: 3 },
-    ],
-    branches: {
-      a: { name: '煉獄火塔', desc: '落點留下燃燒地面 4 秒，持續灼傷經過的敵人。', cost: 210, range: 11.5, minRange: 2.5, cooldown: 2.5, damage: 60, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.8, burnDps: 20, burnTime: 3, zoneTime: 4 },
-      b: { name: '隕石重砲', desc: '巨大爆炸，擊暈敵人 0.9 秒。', cost: 220, range: 12, minRange: 3, cooldown: 3.1, damage: 135, type: 'physical', attack: 'lob', shot: 'meteor', splash: 3.3, burnDps: 11, burnTime: 3, stun: 0.9 },
+    base: { name: '投石塔', desc: '拋出火石，範圍傷害並燃燒 3 秒。無法攻擊過近的敵人。', cost: 140, range: 10.5, minRange: 2.5, cooldown: 2.5, damage: 30, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.3, burnDps: 6, burnTime: 3 },
+    paths: {
+      a: [
+        { name: '熔岩投石塔', desc: '落點留下燃燒地面 2 秒，灼傷經過的敵人。', cost: 130, range: 11, minRange: 2.5, cooldown: 2.5, damage: 42, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.5, burnDps: 11, burnTime: 3, zoneTime: 2 },
+        { name: '煉獄火塔', desc: '落點留下燃燒地面 4 秒，持續灼傷經過的敵人。', cost: 210, range: 11.5, minRange: 2.5, cooldown: 2.5, damage: 60, type: 'physical', attack: 'lob', shot: 'rock', splash: 2.8, burnDps: 20, burnTime: 3, zoneTime: 4 },
+      ],
+      b: [
+        { name: '巨石投石塔', desc: '爆炸範圍更大，擊暈敵人 0.4 秒。', cost: 130, range: 11.2, minRange: 2.8, cooldown: 2.9, damage: 66, type: 'physical', attack: 'lob', shot: 'meteor', splash: 2.8, burnDps: 7, burnTime: 3, stun: 0.4 },
+        { name: '隕石重砲', desc: '巨大爆炸，擊暈敵人 0.9 秒。', cost: 220, range: 12, minRange: 3, cooldown: 3.1, damage: 135, type: 'physical', attack: 'lob', shot: 'meteor', splash: 3.3, burnDps: 11, burnTime: 3, stun: 0.9 },
+      ],
+      c: [
+        { name: '雙石投石塔', desc: '一次拋出 2 顆火石，沿路散落。', cost: 130, range: 11, minRange: 2.5, cooldown: 2.5, damage: 36, type: 'physical', attack: 'lob', shot: 'rubble', splash: 1.9, burnDps: 7, burnTime: 3, volley: 2, spread: 2 },
+        { name: '碎石連投', desc: '一次拋出 3 顆火石，沿路轟炸一長段隊伍。', cost: 210, range: 11.6, minRange: 2.5, cooldown: 2.4, damage: 66, type: 'physical', attack: 'lob', shot: 'rubble', splash: 2.2, burnDps: 12, burnTime: 3, volley: 3, spread: 2.4 },
+      ],
     },
   },
   frost: {
     kind: 'frost', name: '冰霜塔', summary: '魔法傷害，減速敵人',
-    levels: [
-      { name: '冰霜塔', desc: '冰彈使敵人減速 35%。', cost: 110, range: 8, cooldown: 1, damage: 12, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.2, slow: 0.35, slowTime: 2 },
-      { name: '寒冰塔', desc: '減速 45%，傷害提升。', cost: 100, range: 8.6, cooldown: 0.95, damage: 22, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.4, slow: 0.45, slowTime: 2.2 },
-    ],
-    branches: {
-      a: { name: '暴風雪', desc: '範圍內所有敵人持續受傷並減速 50%。', cost: 190, range: 7.2, cooldown: 0.5, damage: 8, type: 'magic', attack: 'aura', slow: 0.5, slowTime: 0.8 },
-      b: { name: '永凍水晶', desc: '每第 5 發將目標周圍完全冰凍 1.2 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 30, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 5, freezeTime: 1.2 },
+    base: { name: '冰霜塔', desc: '冰彈使敵人減速 35%。', cost: 110, range: 8, cooldown: 1, damage: 12, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.2, slow: 0.35, slowTime: 2 },
+    paths: {
+      a: [
+        { name: '寒霧塔', desc: '範圍內所有敵人持續受傷並減速 40%。', cost: 100, range: 6.6, cooldown: 0.5, damage: 4.5, type: 'magic', attack: 'aura', slow: 0.4, slowTime: 0.8 },
+        { name: '暴風雪', desc: '範圍內所有敵人持續受傷並減速 50%。', cost: 190, range: 7.2, cooldown: 0.5, damage: 8, type: 'magic', attack: 'aura', slow: 0.5, slowTime: 0.8 },
+      ],
+      b: [
+        { name: '寒冰塔', desc: '每第 7 發將目標周圍完全冰凍 0.8 秒，平時減速 40%。', cost: 100, range: 8.6, cooldown: 0.9, damage: 19, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.4, slow: 0.4, slowTime: 2.2, freezeEvery: 7, freezeTime: 0.8 },
+        { name: '永凍水晶', desc: '每第 5 發將目標周圍完全冰凍 1.2 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 30, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 5, freezeTime: 1.2 },
+      ],
+      c: [
+        { name: '裂冰塔', desc: '被打中的敵人變脆，受到所有塔的傷害增加 12%。', cost: 100, range: 8.6, cooldown: 0.95, damage: 17, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.5, slow: 0.35, slowTime: 2, brittle: 0.12, brittleTime: 3 },
+        { name: '寒脆水晶', desc: '大片敵人變脆 4 秒，受到所有塔的傷害增加 25%。', cost: 190, range: 9.2, cooldown: 0.9, damage: 28, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 2, slow: 0.35, slowTime: 2, brittle: 0.25, brittleTime: 4 },
+      ],
     },
   },
   poison: {
     kind: 'poison', name: '毒霧塔', summary: '毒可疊加，無視護甲',
-    levels: [
-      { name: '毒霧塔', desc: '毒瓶使敵人中毒，最多疊 4 層。中毒倒下的敵人無法復活。', cost: 120, range: 8.5, cooldown: 1.7, damage: 8, type: 'magic', attack: 'lob', shot: 'flask', splash: 1.9, poisonDps: 6, poisonTime: 6, poisonStacks: 4 },
-      { name: '劇毒塔', desc: '毒性更強，最多疊 5 層。', cost: 110, range: 9, cooldown: 1.6, damage: 10, type: 'magic', attack: 'lob', shot: 'flask', splash: 2, poisonDps: 9.5, poisonTime: 6, poisonStacks: 5 },
-    ],
-    branches: {
-      a: { name: '瘟疫塔', desc: '中毒的敵人倒下時，把毒傳給附近的同伴。', cost: 200, range: 9.4, cooldown: 1.5, damage: 14, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 16, poisonTime: 7, poisonStacks: 5, plague: 3.2 },
-      b: { name: '強酸塔', desc: '中毒期間護甲降低 40%，盾牌受到兩倍傷害。', cost: 200, range: 9.4, cooldown: 1.5, damage: 20, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 17, poisonTime: 6, poisonStacks: 5, acid: 0.4 },
+    base: { name: '毒霧塔', desc: '毒瓶使敵人中毒，最多疊 4 層。中毒倒下的敵人無法復活。', cost: 120, range: 8.5, cooldown: 1.7, damage: 8, type: 'magic', attack: 'lob', shot: 'flask', splash: 1.9, poisonDps: 6, poisonTime: 6, poisonStacks: 4 },
+    paths: {
+      a: [
+        { name: '疫病塔', desc: '中毒的敵人倒下時，把毒傳給身旁的同伴。', cost: 110, range: 9, cooldown: 1.6, damage: 10, type: 'magic', attack: 'lob', shot: 'flask', splash: 2, poisonDps: 9, poisonTime: 6, poisonStacks: 4, plague: 2.2 },
+        { name: '瘟疫塔', desc: '中毒的敵人倒下時，把毒傳給附近的同伴。', cost: 200, range: 9.4, cooldown: 1.5, damage: 14, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 16, poisonTime: 7, poisonStacks: 5, plague: 3.2 },
+      ],
+      b: [
+        { name: '腐蝕塔', desc: '中毒期間護甲降低 20%，盾牌受到兩倍傷害。', cost: 110, range: 9, cooldown: 1.6, damage: 12, type: 'magic', attack: 'lob', shot: 'flask', splash: 2, poisonDps: 9, poisonTime: 6, poisonStacks: 4, acid: 0.2 },
+        { name: '強酸塔', desc: '中毒期間護甲降低 40%，盾牌受到兩倍傷害。', cost: 200, range: 9.4, cooldown: 1.5, damage: 20, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.2, poisonDps: 17, poisonTime: 6, poisonStacks: 5, acid: 0.4 },
+      ],
+      c: [
+        { name: '毒潭塔', desc: '落點留下毒潭 3 秒，經過的敵人會不斷中毒，最多疊 5 層。', cost: 110, range: 9, cooldown: 1.9, damage: 8, type: 'magic', attack: 'lob', shot: 'flask', splash: 2, poisonDps: 7, poisonTime: 5, poisonStacks: 5, zoneTime: 3 },
+        { name: '毒沼', desc: '落點化為毒沼 5 秒，經過的敵人會不斷中毒，最多疊 7 層。', cost: 200, range: 9.4, cooldown: 1.9, damage: 12, type: 'magic', attack: 'lob', shot: 'flask', splash: 2.5, poisonDps: 12, poisonTime: 6, poisonStacks: 7, zoneTime: 5 },
+      ],
     },
   },
   storm: {
     kind: 'storm', name: '雷電塔', summary: '閃電連鎖，無視護甲',
-    levels: [
-      { name: '雷電塔', desc: '閃電連鎖 3 個敵人。', cost: 160, range: 8, cooldown: 1.5, damage: 31, type: 'magic', attack: 'chain', chain: 3, chainFalloff: 0.75 },
-      { name: '風暴塔', desc: '閃電連鎖 4 個敵人，傷害提升。', cost: 150, range: 8.6, cooldown: 1.4, damage: 50, type: 'magic', attack: 'chain', chain: 4, chainFalloff: 0.78 },
-    ],
-    branches: {
-      a: { name: '雷暴之眼', desc: '閃電連鎖 7 個敵人，每跳只減弱 12%。', cost: 230, range: 9, cooldown: 1.35, damage: 64, type: 'magic', attack: 'chain', chain: 7, chainFalloff: 0.88 },
-      b: { name: '天罰', desc: '召喚落雷轟擊血量最高的敵人。', cost: 240, range: 11, cooldown: 2.6, damage: 300, type: 'magic', attack: 'smite', splash: 1.5, targeting: 'strong' },
+    base: { name: '雷電塔', desc: '閃電連鎖 3 個敵人。', cost: 160, range: 8, cooldown: 1.5, damage: 31, type: 'magic', attack: 'chain', chain: 3, chainFalloff: 0.75 },
+    paths: {
+      a: [
+        { name: '風暴塔', desc: '閃電連鎖 5 個敵人，每跳只減弱 18%。', cost: 150, range: 8.6, cooldown: 1.4, damage: 43, type: 'magic', attack: 'chain', chain: 5, chainFalloff: 0.82 },
+        { name: '雷暴之眼', desc: '閃電連鎖 7 個敵人，每跳只減弱 12%。', cost: 230, range: 9, cooldown: 1.35, damage: 64, type: 'magic', attack: 'chain', chain: 7, chainFalloff: 0.88 },
+      ],
+      b: [
+        { name: '落雷塔', desc: '召喚落雷，打擊血量最高的敵人。', cost: 150, range: 9.6, cooldown: 2.4, damage: 128, type: 'magic', attack: 'smite', splash: 1.2, targeting: 'strong' },
+        { name: '天罰', desc: '召喚落雷轟擊血量最高的敵人。', cost: 240, range: 11, cooldown: 2.6, damage: 300, type: 'magic', attack: 'smite', splash: 1.5, targeting: 'strong' },
+      ],
+      c: [
+        { name: '靜電塔', desc: '閃電連鎖 3 個敵人，使牠們麻痺 0.3 秒。', cost: 150, range: 8.4, cooldown: 1.5, damage: 45, type: 'magic', attack: 'chain', chain: 3, chainFalloff: 0.8, stun: 0.3 },
+        { name: '磁暴', desc: '閃電連鎖 5 個敵人，使牠們麻痺 0.6 秒。', cost: 230, range: 8.8, cooldown: 1.5, damage: 74, type: 'magic', attack: 'chain', chain: 5, chainFalloff: 0.85, stun: 0.6 },
+      ],
     },
   },
   arcane: {
     kind: 'arcane', name: '奧術塔', summary: '同時追蹤多個目標',
-    levels: [
-      { name: '奧術塔', desc: '射出 3 顆追蹤飛彈，各找一個目標。', cost: 140, range: 8.2, cooldown: 1.5, damage: 15, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3 },
-      { name: '祕法塔', desc: '傷害與射程提升。', cost: 130, range: 8.8, cooldown: 1.4, damage: 25, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3 },
-    ],
-    branches: {
-      a: { name: '飛彈風暴', desc: '一次射出 6 顆追蹤飛彈。', cost: 220, range: 9.2, cooldown: 1.4, damage: 32, type: 'magic', attack: 'shot', shot: 'orb', speed: 13, volley: 6 },
-      b: { name: '奧術爆破', desc: '3 顆飛彈命中時各自爆炸，波及周圍敵人。', cost: 220, range: 9.2, cooldown: 1.6, damage: 48, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3, splash: 1.7 },
+    base: { name: '奧術塔', desc: '射出 3 顆追蹤飛彈，各找一個目標。', cost: 140, range: 8.2, cooldown: 1.5, damage: 15, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3 },
+    paths: {
+      a: [
+        { name: '祕法塔', desc: '一次射出 4 顆追蹤飛彈。', cost: 130, range: 8.8, cooldown: 1.4, damage: 19, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 4 },
+        { name: '飛彈風暴', desc: '一次射出 6 顆追蹤飛彈。', cost: 220, range: 9.2, cooldown: 1.4, damage: 32, type: 'magic', attack: 'shot', shot: 'orb', speed: 13, volley: 6 },
+      ],
+      b: [
+        { name: '裂光塔', desc: '3 顆飛彈命中時各自爆開，波及身旁的敵人。', cost: 130, range: 8.8, cooldown: 1.6, damage: 24, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3, splash: 1.2 },
+        { name: '奧術爆破', desc: '3 顆飛彈命中時各自爆炸，波及周圍敵人。', cost: 220, range: 9.2, cooldown: 1.6, damage: 48, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3, splash: 1.7 },
+      ],
+      c: [
+        { name: '聚金塔', desc: '3 顆飛彈替敵人印上金印，4 秒內倒下時多得 15% 金幣。', cost: 130, range: 8.8, cooldown: 1.4, damage: 22, type: 'magic', attack: 'shot', shot: 'orb', speed: 12, volley: 3, bounty: 0.15, bountyTime: 4 },
+        { name: '鍊金祕法', desc: '4 顆飛彈替敵人印上金印，5 秒內倒下時多得 35% 金幣。', cost: 220, range: 9.2, cooldown: 1.4, damage: 38, type: 'magic', attack: 'shot', shot: 'orb', speed: 13, volley: 4, bounty: 0.35, bountyTime: 5 },
+      ],
     },
   },
   holy: {
     kind: 'holy', name: '聖光塔', summary: '光束越照越痛',
-    levels: [
-      { name: '聖光塔', desc: '光束鎖定一個敵人，4 秒內傷害升到 3 倍。', cost: 150, range: 7.8, cooldown: 0.2, damage: 17, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 3 },
-      { name: '聖焰塔', desc: '傷害與射程提升。', cost: 140, range: 8.3, cooldown: 0.2, damage: 30, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 3 },
-    ],
-    branches: {
-      a: { name: '審判', desc: '單一光束，5 秒內傷害升到 5 倍，專剋魔王。', cost: 230, range: 9, cooldown: 0.2, damage: 60, type: 'magic', attack: 'beam', rampTime: 5, rampMax: 5, targeting: 'strong' },
-      b: { name: '聖輝', desc: '光束分成 3 道，同時照射 3 個敵人。', cost: 230, range: 8.6, cooldown: 0.2, damage: 32, type: 'magic', attack: 'beam', rampTime: 3, rampMax: 2.5, beams: 3 },
+    base: { name: '聖光塔', desc: '光束鎖定一個敵人，4 秒內傷害升到 3 倍。', cost: 150, range: 7.8, cooldown: 0.2, damage: 17, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 3 },
+    paths: {
+      a: [
+        { name: '聖焰塔', desc: '單一光束，4.5 秒內傷害升到 4 倍。', cost: 140, range: 8.4, cooldown: 0.2, damage: 26, type: 'magic', attack: 'beam', rampTime: 4.5, rampMax: 4, targeting: 'strong' },
+        { name: '審判', desc: '單一光束，5 秒內傷害升到 5 倍，專剋魔王。', cost: 230, range: 9, cooldown: 0.2, damage: 60, type: 'magic', attack: 'beam', rampTime: 5, rampMax: 5, targeting: 'strong' },
+      ],
+      b: [
+        { name: '雙輝塔', desc: '光束分成 2 道，同時照射 2 個敵人。', cost: 140, range: 8.2, cooldown: 0.2, damage: 20, type: 'magic', attack: 'beam', rampTime: 3, rampMax: 2.5, beams: 2 },
+        { name: '聖輝', desc: '光束分成 3 道，同時照射 3 個敵人。', cost: 230, range: 8.6, cooldown: 0.2, damage: 32, type: 'magic', attack: 'beam', rampTime: 3, rampMax: 2.5, beams: 3 },
+      ],
+      c: [
+        { name: '祈福塔', desc: '射程內其他塔的攻擊速度提高 8%（多座不疊加）。光束較弱。', cost: 140, range: 8.2, cooldown: 0.2, damage: 21, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 2.5, haste: 0.08 },
+        { name: '祝聖', desc: '射程內其他塔的攻擊速度提高 20%（多座不疊加）。光束較弱。', cost: 230, range: 8.8, cooldown: 0.2, damage: 38, type: 'magic', attack: 'beam', rampTime: 4, rampMax: 2.5, haste: 0.2 },
+      ],
     },
   },
 };
 export const TOWER_KINDS = Object.keys(TOWERS) as TowerKind[];
+export const BRANCHES: readonly Branch[] = ['a', 'b', 'c'];
+/** Every form a tower can take: level 1, then the three paths. */
+export const FORMS: readonly [level: 1 | 2 | 3, branch: Branch | null][] = [[1, null], ...([2, 3] as const).flatMap((l) => BRANCHES.map((b): [2 | 3, Branch] => [l, b]))];
+export const statsOf = (kind: TowerKind, level: number, branch: Branch | null): TowerStats => (level === 1 ? TOWERS[kind].base : TOWERS[kind].paths[branch!][level - 2]);
 
 // ---- enemies ---------------------------------------------------------------
 export type EnemyKind = 'minion' | 'rogue' | 'warrior' | 'mage' | 'wraith' | 'boss';
@@ -260,6 +348,10 @@ export const RULES = {
   sellRefund: 0.7, prepTime: 22, earlyBonusPerSecond: 2,
   /** after being thrown back an enemy stands firm for a while, otherwise cannons could hold it forever */
   knockbackPause: 1.3, knockbackSpeed: 9,
+  /** the same after being stunned by a tower: seconds of immunity once the stun is over */
+  stunPause: 1.2,
+  /** poisonous ground gives another dose to everybody in it this often */
+  zoneDose: 0.8,
   /** attack speed from frenzy builds up over this many throws and is lost after this many idle seconds */
   frenzyShots: 10, frenzyIdle: 1.6,
 };

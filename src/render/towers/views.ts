@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, mix, normalView, positionViewDirection, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
-import { TOWER_KINDS, type Branch, type TowerKind } from '../../sim/config';
+import { FORMS, TOWER_KINDS, type Branch, type TowerKind } from '../../sim/config';
 import type { Tower } from '../../sim/game';
 import type { Vec2 } from '../../sim/path';
 import type { CharacterFactory, Rig } from '../characters';
@@ -93,7 +93,7 @@ export class TowerViews {
 
   /** One of every model, to be drawn once behind the title so that no shader is compiled during a fight. */
   samples(): THREE.Object3D[] {
-    return TOWER_KINDS.flatMap((k) => ([[1, null], [2, null], [3, 'a'], [3, 'b']] as [number, Branch | null][]).map(([l, b]) => this.create(k, l, b).root));
+    return TOWER_KINDS.flatMap((k) => FORMS.map(([l, b]) => this.create(k, l, b).root));
   }
 
   // ---- lifecycle ---------------------------------------------------------
@@ -212,6 +212,10 @@ export class TowerViews {
       const off = t.disabledT > 0;
       v.fx.x += ((off ? 0.04 : 1) - v.fx.x) * Math.min(1, dt * 8);
       if (off && Math.random() < dt * 26) fx.glow.spawn({ x: t.x + (Math.random() - 0.5) * 2, y: 1 + Math.random() * 3.4, z: t.z + (Math.random() - 0.5) * 2, vy: 0.8, life: 0.8, size: 0.36, endSize: 0.05, color: COLORS.hell, alpha: 0.45 });
+      if (!off && Math.random() < dt * 5 && this.blessed(t)) { // gold light climbs up a tower that is made faster by another
+        const a = Math.random() * 6.283;
+        fx.glow.spawn({ x: t.x + Math.cos(a) * 1.5, y: 0.5, z: t.z + Math.sin(a) * 1.5, vy: 2.2, life: 1.5, size: 0.2, endSize: 0.04, color: COLORS.holy, endColor: COLORS.holyEnd, alpha: 0.8, fadeIn: 0.15 });
+      }
       const { turret } = v.parts;
       if (turret) {
         const want = Math.atan2(t.aimX - t.x, t.aimZ - t.z);
@@ -232,6 +236,11 @@ export class TowerViews {
       if (!off) look.live?.(this.show, v, dt, now);
       v.recoil *= Math.exp(-(look.settle ?? 9) * dt);
     }
+  }
+
+  private blessed(t: Tower): boolean {
+    for (const { tower: o } of this.views.values()) if (o !== t && o.stats.haste && o.disabledT <= 0 && Math.hypot(o.x - t.x, o.z - t.z) <= o.stats.range) return true;
+    return false;
   }
 
   private act(c: TowerView['crew'][number], dt: number): void {
