@@ -91,7 +91,7 @@ export interface ShotLook {
   light?: { color: THREE.Color; peak: number; range: number };
   /** sound and flash when it leaves the muzzle; for a volley this is called for every shot */
   fire(show: Show, v: TowerView, p: Projectile, muzzle: THREE.Vector3): void;
-  /** it has arrived (p.miss: in the dirt) */
+  /** it has arrived */
   land?(show: Show, p: Projectile, x: number, z: number): void;
   /** line attacks only: it cuts through somebody and flies on */
   strike?(show: Show, p: Projectile, e: Enemy, at: THREE.Vector3): void;

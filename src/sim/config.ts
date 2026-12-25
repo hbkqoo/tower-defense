@@ -18,8 +18,6 @@ export interface TowerStats {
   damage: number;
   /** what flies, and how fast (lobs take their own time) */
   shot?: ShotKind; speed?: number;
-  /** chance that a shot hits; left out = always */
-  accuracy?: number;
   /** shots per attack, each at an enemy of its own as long as there are enough */
   volley?: number;
   minRange?: number; splash?: number;
@@ -64,15 +62,16 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
       b: { name: '連珠弩機', desc: '極高射速，適合清理成群的敵人。', cost: 170, range: 9, cooldown: 0.24, damage: 36, type: 'physical', attack: 'shot', shot: 'bolt', speed: 32 },
     },
   },
+  // Reach is paid for with fire power: per gold the musket does less than the ballista at every level. It fires seldom, and what it hits, it hits hard.
   musket: {
-    kind: 'musket', name: '火槍塔', summary: '射程最遠，幾乎不會射偏',
+    kind: 'musket', name: '火槍塔', summary: '射程最遠，單發傷害高，裝填慢',
     levels: [
-      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，命中率 99%。', cost: 130, range: 13.5, cooldown: 1.6, damage: 52, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99 },
-      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 1.5, damage: 84, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99 },
+      { name: '火槍塔', desc: '塔頂的火槍兵從極遠處開火，離路較遠的塔位也打得到。', cost: 130, range: 13.5, cooldown: 2.4, damage: 64, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62 },
+      { name: '精銳火槍塔', desc: '傷害與射程提升。', cost: 120, range: 14.2, cooldown: 2.4, damage: 110, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62 },
     ],
     branches: {
-      a: { name: '神射手', desc: '射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 2.4, damage: 300, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, accuracy: 0.99, pierce: 0.7, targeting: 'strong' },
-      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 1.7, damage: 100, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, accuracy: 0.99, volley: 3 },
+      a: { name: '神射手', desc: '射程全場最遠，無視 70% 護甲。', cost: 200, range: 17, cooldown: 3, damage: 340, type: 'physical', attack: 'shot', shot: 'marksman', speed: 80, pierce: 0.7, targeting: 'strong' },
+      b: { name: '排槍隊', desc: '三名火槍兵齊射，每人瞄準不同的敵人。', cost: 200, range: 14.2, cooldown: 2.5, damage: 110, type: 'physical', attack: 'shot', shot: 'bullet', speed: 62, volley: 3 },
     },
   },
   cannon: {

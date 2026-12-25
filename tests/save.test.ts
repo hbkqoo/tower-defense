@@ -79,7 +79,7 @@ describe('saving a game', () => {
     const broken = (change: (s: any) => void) => { const s = JSON.parse(good); change(s); return Game.restore(s); };
     expect(Game.restore(JSON.parse(good))).not.toBeNull();
     for (const change of [
-      (s: any) => { s.v = 2; }, (s: any) => { s.level = 9; }, (s: any) => { s.difficulty = 'x'; }, (s: any) => { s.mode = 'x'; }, (s: any) => { s.seed++; }, (s: any) => { s.steps += 60; }, (s: any) => { s.log.pop(); },
+      (s: any) => { s.v++; }, (s: any) => { s.level = 9; }, (s: any) => { s.difficulty = 'x'; }, (s: any) => { s.mode = 'x'; }, (s: any) => { s.seed++; }, (s: any) => { s.steps += 60; }, (s: any) => { s.log.pop(); },
       (s: any) => { s.log[0][3] = 'nonsense'; }, (s: any) => { s.log[0][2] = 77; }, (s: any) => { s.log = null; }, (s: any) => { s.log[1] = null; }, (s: any) => { s.log = []; }, (s: any) => { s.check = ''; }, (s: any) => { s.steps = Infinity; }, (s: any) => { s.log.push([s.steps + 5, 'wave']); },
     ]) expect(broken(change), String(change)).toBeNull();
   });

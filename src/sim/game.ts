@@ -27,8 +27,6 @@ export interface Tower {
 }
 export interface Projectile {
   id: number; kind: ShotKind; tower: Tower; stats: TowerStats; target: Enemy | null; freeze: boolean;
-  /** fired wide on purpose: hits nothing */
-  miss: boolean;
   /** which shot of a volley this is */
   slot: number;
   x0: number; z0: number; x: number; z: number; tx: number; tz: number; t: number; duration: number;
@@ -55,7 +53,7 @@ type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [ste
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -477,7 +475,7 @@ export class Game {
   }
 
   private launch(t: Tower, o: Partial<Projectile> & { tx: number; tz: number; duration: number }): void {
-    const projectile: Projectile = { id: this.nextId++, kind: t.stats.shot!, tower: t, stats: t.stats, target: null, freeze: false, miss: false, slot: 0, x0: t.x, z0: t.z, x: t.x, z: t.z, t: 0, struck: null, back: false, ...o };
+    const projectile: Projectile = { id: this.nextId++, kind: t.stats.shot!, tower: t, stats: t.stats, target: null, freeze: false, slot: 0, x0: t.x, z0: t.z, x: t.x, z: t.z, t: 0, struck: null, back: false, ...o };
     this.projectiles.push(projectile);
     this.emit({ type: 'shoot', tower: t, projectile });
   }
@@ -485,14 +483,7 @@ export class Game {
   private shoot(t: Tower, target: Enemy, slot: number): void {
     const s = t.stats;
     const d = Math.hypot(target.x - t.x, target.z - t.z);
-    const miss = s.accuracy !== undefined && this.random() >= s.accuracy;
-    let { x, z } = target;
-    if (miss) { // past the enemy, a little to one side
-      const side = (this.random() < 0.5 ? -1 : 1) * (0.9 + this.random() * 0.8);
-      x += ((target.x - t.x) * 1.2 - (target.z - t.z) * side) / (d || 1);
-      z += ((target.z - t.z) * 1.2 + (target.x - t.x) * side) / (d || 1);
-    }
-    this.launch(t, { target: miss ? null : target, miss, slot, freeze: !!s.freezeEvery && t.shots % s.freezeEvery === 0, tx: x, tz: z, duration: Math.max(0.05, d / s.speed!) });
+    this.launch(t, { target, slot, freeze: !!s.freezeEvery && t.shots % s.freezeEvery === 0, tx: target.x, tz: target.z, duration: Math.max(0.05, d / s.speed!) });
   }
 
   private lob(t: Tower, target: Enemy): void {
@@ -565,7 +556,6 @@ export class Game {
     p.z = p.z0 + (p.tz - p.z0) * k;
     if (k < 1) return;
     const s = p.stats;
-    if (p.miss) { this.emit({ type: 'impact', projectile: p, x: p.tx, z: p.tz }); return; }
     if (s.splash) {
       for (const e of this.enemies) {
         if (!this.hittable(e)) continue;

@@ -492,7 +492,6 @@ function statRows(s: TowerStats): string {
     ? [['每秒傷害', `${fmt(s.damage)} 升到 ${fmt(s.damage * s.rampMax!)} ${kind}`], ['升到最高', `${fmt(s.rampTime!)} 秒`], ['射程', fmt(s.range)]]
     : [['傷害', `${fmt(s.damage)}${s.volley ? ` × ${s.volley}` : ''} ${kind}`], ['間隔', `${fmt(s.cooldown)} 秒`], ['射程', fmt(s.range)]];
   if (s.beams) rows.push(['光束', `${s.beams} 道`]);
-  if (s.accuracy) rows.push(['命中率', pct(s.accuracy)]);
   if (s.chain) rows.push(['連鎖', `${s.chain} 個敵人，每跳 −${Math.round((1 - s.chainFalloff!) * 100)}%`]);
   if (s.splash) rows.push([s.poisonDps ? '毒霧範圍' : '爆炸範圍', fmt(s.splash)]);
   if (s.attack === 'line') rows.push(['貫穿', s.returns ? '整條線，去程與回程各一次' : '整條線上的敵人']);

@@ -78,12 +78,25 @@ describe('economy', () => {
 });
 
 describe('config', () => {
-  it('there are ten towers, the musket has the longest range and hits 99 times of 100', () => {
+  it('there are ten towers, the musket has the longest range', () => {
     expect(TOWER_KINDS).toHaveLength(10);
     for (const pick of [(k: TowerKind) => TOWERS[k].levels[0], (k: TowerKind) => TOWERS[k].levels[1], (k: TowerKind) => TOWERS[k].branches.a, (k: TowerKind) => TOWERS[k].branches.b]) {
       for (const k of TOWER_KINDS) if (k !== 'musket') expect(pick(k).range, k).toBeLessThan(pick('musket').range);
     }
-    for (const s of [...TOWERS.musket.levels, TOWERS.musket.branches.a, TOWERS.musket.branches.b]) expect(s.accuracy, s.name).toBe(0.99);
+  });
+  it('the musket pays for its reach: less damage per gold than the ballista at every level, but every shot does more', () => {
+    const stats = (kind: TowerKind, level: number, branch?: 'a' | 'b') => (branch ? TOWERS[kind].branches[branch] : TOWERS[kind].levels[level - 1]);
+    const rate = (kind: TowerKind, level: number, branch?: 'a' | 'b') => {
+      const { levels } = TOWERS[kind], s = stats(kind, level, branch);
+      return (s.damage * (s.volley ?? 1)) / s.cooldown / [...levels.slice(0, level), ...(branch ? [s] : [])].reduce((sum, x) => sum + x.cost, 0);
+    };
+    for (const [level, branch] of [[1], [2], [2, 'a'], [2, 'b']] as [number, ('a' | 'b')?][]) {
+      const label = `${level}${branch ?? ''}`, musket = stats('musket', level, branch), ballista = stats('ballista', level, branch);
+      expect(rate('musket', level, branch), label).toBeLessThan(rate('ballista', level, branch) * 0.92);
+      expect(musket.damage, label).toBeGreaterThan(ballista.damage * 1.5);
+      expect(musket.cooldown, label).toBeGreaterThan(ballista.cooldown * 1.5);
+    }
+    expect(TOWERS.musket.levels[0].damage).toBeGreaterThanOrEqual(ENEMIES.minion1.hp); // one shot is enough for the weakest enemy
   });
   it('there are 15 ordinary enemies and 5 bosses, each with its own name and description', () => {
     expect(ENEMY_IDS).toHaveLength(20);
@@ -93,7 +106,6 @@ describe('config', () => {
   it('descriptions quote the numbers the rules use', () => {
     const quoted = (text: string, n: number) => expect(text).toContain(String(Math.round(n * 1000) / 1000));
     for (const k of TOWER_KINDS) for (const s of [...TOWERS[k].levels, TOWERS[k].branches.a, TOWERS[k].branches.b]) {
-      if (s.accuracy && /命中率/.test(s.desc)) quoted(s.desc, s.accuracy * 100);
       if (s.pierce && /無視 \d/.test(s.desc)) quoted(s.desc, s.pierce * 100);
       if (s.slow && /減速/.test(s.desc)) quoted(s.desc, s.slow * 100);
       if (s.chain) quoted(s.desc, s.chain);
@@ -396,20 +408,16 @@ describe('towers', () => {
       expect(g.projectiles).toHaveLength(0);
     }
   });
-  it('a musket hits as often as it says and a miss hurts nobody', () => {
+  it('every shot of a musket hits', () => {
     for (const branch of [null, 'a', 'b'] as const) {
       const g = board();
       const t = branch ? final(g, 1, 'musket', branch) : g.build(1, 'musket')!;
-      const accuracy = t.stats.accuracy!;
       dummy(g, 'minion1', 10);
       dummy(g, 'minion1', 11);
       let shots = 0;
-      let misses = 0;
-      run(g, 900, (ev) => { if (ev.type === 'impact') { shots++; if (ev.projectile.miss) misses++; } });
-      expect(shots).toBeGreaterThan(300);
-      expect(misses).toBeGreaterThan(0);
-      expect(Math.abs(1 - misses / shots - accuracy)).toBeLessThan(0.015);
-      expect(t.dealt / t.stats.damage).toBeCloseTo(shots - misses);
+      run(g, 300, (ev) => { if (ev.type === 'impact') shots++; });
+      expect(shots).toBeGreaterThan(90);
+      expect(t.dealt / t.stats.damage).toBeCloseTo(shots);
     }
   });
   it('a volley spreads over the enemies in range, and doubles up when there are fewer', () => {
@@ -420,8 +428,7 @@ describe('towers', () => {
     const watch = (e: GameEvent) => { if (e.type === 'shoot') shots.push({ slot: e.projectile.slot, id: e.projectile.target?.id }); };
     run(g, 0.5, watch);
     expect(shots.map((s) => s.slot)).toEqual([0, 1, 2]);
-    // aimed at the first three on the road; a miss has no target
-    shots.forEach((s, i) => { if (s.id !== undefined) expect(s.id).toBe(es[3 - i].id); });
+    expect(shots.map((s) => s.id)).toEqual([es[3].id, es[2].id, es[1].id]); // the first three on the road
     const h = board();
     final(h, 1, 'arcane', 'a');
     dummy(h, 'minion1', 10);

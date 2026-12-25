@@ -3,7 +3,7 @@ import type { Shape } from '../characters';
 import { CREW, GOLD, ROYAL, STANCE, WHITE, muzzleOf, type CrewId } from '../looks/crew';
 import { BRASS, IRON, TIMBER, around, box, drape, flag, moved, rod } from '../shapes';
 import type { Seat, ShotLook, TowerLook } from './look';
-import { blast, dirt, keg } from './powder';
+import { blast, keg } from './powder';
 import type { Workshop } from './workshop';
 
 const PLANK = 0x8a5630;
@@ -43,7 +43,7 @@ export const musket: TowerLook = {
     root.add(turret);
     let floor = top + 0.5;
     const seat = (look: CrewId, x = 0, z = 0, delay = 0): Seat => ({
-      look, x, y: 0, z, yaw: STANCE, delay, idle: '2H_Ranged_Aiming@0.3-1.6', fire: '2H_Ranged_Shoot@0.27-0.66', fireTime: 0.34, then: [['2H_Ranged_Reload', look === 'marksman' ? 1.5 : 0.95]],
+      look, x, y: 0, z, yaw: STANCE, delay, idle: '2H_Ranged_Aiming@0.3-1.6', fire: '2H_Ranged_Shoot@0.27-0.66', fireTime: 0.34, then: [['2H_Ranged_Reload', look === 'marksman' ? 2 : 1.6]],
     });
     let crew: Seat[];
     if (branch === 'a') {
@@ -108,11 +108,6 @@ const fire = (size: number, sound: 'musket' | 'marksman'): ShotLook['fire'] => (
 const land: ShotLook['land'] = (show, p, x, z) => {
   const { fx } = show;
   const [dx, dz] = [p.tx - p.x0, p.tz - p.z0];
-  if (p.miss) {
-    dirt(show, x, z, 0.75, 8);
-    fx.mark('gouge', x, z, 0.9, LINE, { life: 0.4, last: 1.6, end: LINE_END, lines: 0.4, soot: 0.6, turn: Math.atan2(dz, dx), grow: 0.05 });
-    return;
-  }
   fx.spray(x, 1.15, z, dx, 1.2, dz, 14, 11, 0.4, LINE, { size: 0.14, life: 0.34, end: LINE_END, bounce: true });
   fx.glow.spawn({ x, y: 1.15, z, life: 0.09, size: 1.1, endSize: 0.3, color: LINE, endColor: LINE_END, alpha: 0.6 });
 };
