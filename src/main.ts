@@ -47,13 +47,12 @@ async function boot(): Promise<void> {
     frames++;
     for (const resolve of waiting.splice(0)) resolve();
   });
-  // The graphics driver was restarted: without a picture the game must not go on unseen. Leaving the page saves it.
+  // the graphics driver was restarted: without a picture the game must not go on unseen
   const lost = stage.renderer.onDeviceLost.bind(stage.renderer);
   stage.renderer.onDeviceLost = (info) => {
     lost(info);
     void stage.renderer.setAnimationLoop(null);
-    app.audio.suspend(true);
-    fatal('顯示卡中斷了畫面，遊戲已停住。請重新整理頁面，就能接著玩這一局。');
+    fatal(`顯示卡中斷了畫面，遊戲已停住。${app.stop()}`);
   };
   Object.assign(window, { __td: { app, stage, world, THREE, ENEMIES, TOWERS, COLORS, frames: () => frames, ready: () => usable, backend: stage.backendName } });
   const nextFrame = () => new Promise<void>((resolve) => { waiting.push(resolve); });
@@ -71,5 +70,5 @@ async function boot(): Promise<void> {
 
 boot().catch((e) => {
   console.error(e);
-  fatal(`無法啟動遊戲：${e instanceof Error ? e.message : String(e)}。請更新 Chrome，並確認已開啟「使用圖形加速功能」。`);
+  fatal(`無法啟動遊戲：${e instanceof Error ? e.message : String(e)}。請重新整理頁面；如果還是一樣，請更新 Chrome，並確認已開啟「使用圖形加速功能」。已存的進度不受影響。`);
 });

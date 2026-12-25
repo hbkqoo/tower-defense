@@ -474,9 +474,17 @@ async def trouble(r: Run) -> None:
     r.check("nothing was started, nothing is lost", not await r.ev("__td.app.started") and await r.ev("localStorage['td.save']") == save and await r.ev("__td.world.level.id") == 1 and await r.ev(title))
     await r.shot("not_loaded")
     broken = False
+    await p.click("[data-level='5']")
+    await r.until("__td.world.level.id === 5", 20)
+    broken = True
+    await p.click("[data-level='4']")
+    r.check("the same while the present one is still being drawn", await r.until(f"{note}?.includes('這張地圖載入失敗') && {title}", 30) and await r.ev("[__td.world.level.id, __td.app.game.level.id, document.querySelector('.level.on').dataset.level].join()") == "5,5,5")
+    await p.click("[data-difficulty=normal]")
+    r.check("and the saved game can still be chosen", await r.ev("document.querySelector('.continue').getAttribute('aria-disabled')") == "false")
+    broken = False
     await p.click(".continue")
     r.check("the second try succeeds", await r.until("__td.app.started && __td.world.level.id === 3", 30) and await r.ev(STATE) == before)
-    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "isTrusted" not in line and "Event" not in line]
+    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "下載失敗" not in line]
 
     # the map chosen last cannot be loaded any more
     await p.click('[data-a="title"]')
@@ -487,7 +495,7 @@ async def trouble(r: Run) -> None:
     r.check("the game opens with the first map", await r.ev("__td.world.level.id") == 1 and await r.ev(title) and await r.ev("!!document.querySelector('.continue')"))
     await p.unroute("**/textures/large_grey_tiles*")
     await p.route("**/textures/*", textures)
-    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "isTrusted" not in line and "Event" not in line]
+    r.logs = [line for line in r.logs if "ERR_FAILED" not in line and "下載失敗" not in line]
 
     # the results are gone, the save is not
     await p.evaluate("(s) => { __td.app.toTitle(); localStorage.clear(); localStorage.setItem('td.save', s); }", save)
@@ -509,6 +517,11 @@ async def trouble(r: Run) -> None:
     await p.evaluate("(s) => { const a = __td.app; a.build(0, 'ballista'); a.callWave(); localStorage.setItem('td.save', s); a.game.finish(false); }", save)
     await r.until("!!document.querySelector('.overlay.lost') && !document.querySelector('.overlay').hidden", 8)
     r.check("the end of a game leaves the save of another one alone", await r.ev("localStorage['td.save']") == save)
+
+    # the game has been updated meanwhile
+    await p.evaluate("(s) => localStorage.setItem('td.save', JSON.stringify({ ...JSON.parse(s), rules: 7 }))", save)
+    await reload()
+    r.check("says why the game that was left cannot be continued", "遊戲更新過" in await r.ev(note) and not await r.ev("!!document.querySelector('.continue')"))
 
     # a gap in the save must not keep the game from starting
     for key in ("difficulty", "mode"):
@@ -586,9 +599,9 @@ async def lose(r: Run) -> None:
     await r.pause(400)
     await r.shot("defeat")
     await r.page.keyboard.press(" ")
+    r.check("space on the defeat screen presses the button: a new game", await r.until("__td.app.game.phase === 'ready' && __td.app.game.lives === 20 && !__td.app.paused", 3))
     await r.page.keyboard.press("n")
-    await r.pause(300)
-    r.check("space on the defeat screen presses the button (new game) or does nothing", await r.ev("__td.app.game.phase") in ("ready", "lost") and not await r.ev("__td.app.paused"))
+    r.check("which begins with N", await r.until("__td.app.game.wave === 1", 2))
     r.check("the missing sound is reported in the console", any("horn" in line for line in r.logs))
     r.logs = [line for line in r.logs if "horn" not in line and "ERR_FAILED" not in line]
 
@@ -681,9 +694,22 @@ async def edges(r: Run) -> None:
       const { x, z } = v; a.enemies.die(v.enemy, true); const at = v.rig.model.parent.position; let far = 0; for (let i = 0; i < 12; i++) { a.enemies.update(0.02, 0, g, a.fx.glow, a.fx.smoke); far = Math.max(far, Math.hypot(at.x - x, at.z - z)); } return far; }""")
     r.check("who gets through to the fire does not jump back", isinstance(moved, (int, float)) and moved < 0.2, moved)
 
+    # the circle below a paralysed tower lasts as long as the paralysis, also when the speed changes meanwhile
+    circles = "__td.app.fx.marks.list.filter((m) => m.left).length"
+    await r.ev("(() => { const a = __td.app, t = a.game.towers[0]; t.disabledT = 5; a.speed = 3; a.handle({ type: 'roar', enemy: { def: __td.ENEMIES.boss1, x: 0, z: 0 }, towers: [t] }); })()")
+    await r.pause(400)
+    await r.ev("__td.app.speed = 1")
+    r.check("a circle lies below a paralysed tower", await r.until("__td.app.game.towers[0].disabledT < 0.6", 8) and await r.ev(circles) == 1 and await r.ev("__td.app.game.towers[0].disabledT") > 0)
+    r.check("and vanishes when it wakes up", await r.until("__td.app.game.towers[0].disabledT <= 0", 3) and await r.until(circles + " === 0", 0.5))
+
     # the name of a boss belongs to that game
     await r.ev("__td.app.hud.herald(__td.ENEMIES.boss1)")
     r.check("the boss is announced", await r.ev("!document.querySelector('.herald').hidden"))
+    await r.pause(900)
+    await p.keyboard.press(" ")
+    await r.pause(3500)
+    await p.keyboard.press(" ")
+    r.check("his name waits during a pause as well", await r.ev("+getComputedStyle(document.querySelector('.herald')).opacity") > 0.9)
     await p.keyboard.press("Escape")
     await p.click('[data-a="restart"]')
     if not await r.until("__td.app.game.wave === 0", 1):
@@ -801,6 +827,12 @@ async def touch(r: Run) -> None:
         small = await r.ev("[...document.querySelectorAll('.tools button, .call, .skill')].filter((b) => { const q = b.getBoundingClientRect(); return q.width < 44 || q.height < 44; }).length")
         r.check(f"{name}: the buttons are large enough for a finger", small == 0, small)
         await r.shot(f"{name}_next")
+        # the last wave: no box says who comes next, but there is the most to tell
+        await r.ev("(() => { const a = __td.app, g = a.game; window.__wave = g.wave; g.wave = 10; a.hud.toasts.length = 0; a.hud.toastTimer = 0; a.hud.toast('戰吼', '6 座塔被癱瘓 5 秒'); })()")
+        await r.pause(300)
+        over = "(() => { const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.skill').getBoundingClientRect(); return document.querySelector('.next').hidden && a.width > 0 && !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); })()"
+        r.check(f"{name}: messages and the skill button do not cover each other in the last wave", await r.ev(over))
+        await r.ev("__td.app.game.wave = __wave")
         cdp = await context.new_cdp_session(p)
 
         async def fingers(kind: str, *at: tuple[float, float]) -> None:

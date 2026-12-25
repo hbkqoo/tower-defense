@@ -12,10 +12,10 @@ interface Data { clears: Partial<Record<Key, Best>>; endless: Partial<Record<Key
 const PROGRESS = 'td.progress';
 const SAVE = 'td.save';
 
-/** Changes with every balance number: a game saved under other rules would play out differently. */
+/** Changes with every balance number, not with the texts: a game saved under other rules would play out differently. After a change in sim/game.ts, raise `v` there. */
 const RULES_ID = (() => {
   let h = 0;
-  for (const c of JSON.stringify([TOWERS, ENEMIES, RULES, SKILL, DIFFICULTIES, LEVELS])) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
+  for (const c of JSON.stringify([TOWERS, ENEMIES, RULES, SKILL, DIFFICULTIES, LEVELS], (key, value) => (['name', 'desc', 'story', 'hint'].includes(key) ? undefined : value))) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
   return h;
 })();
 
@@ -84,6 +84,10 @@ export const unfinished = {
   drop(g: Game | SavedGame): void {
     const s = this.peek();
     if (!s || (g instanceof Game ? s.seed === g.firstSeed && s.level === g.level.id : JSON.stringify(s) === JSON.stringify(g))) store.remove(SAVE);
+  },
+  /** Left by another version of the game, with other rules. */
+  outdated(): boolean {
+    try { const s = JSON.parse(store.get(SAVE) ?? 'null'); return !!s && num(s.rules) && s.rules !== RULES_ID; } catch { return false; }
   },
   /** For showing what can be continued, without playing it again. */
   peek(): SavedGame | null {

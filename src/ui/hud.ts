@@ -198,7 +198,8 @@ export class Hud {
     box.innerHTML = `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}第 3 級可選「${a.name}」或「${b.name}」。</small>`;
   }
 
-  placePanel(x: number, y: number): void {
+  /** x, y: a little above the place it belongs to; ground: where that place is */
+  placePanel(x: number, y: number, ground: number): void {
     if (this.panel.hidden) return;
     const w = this.panel.offsetWidth;
     const h = this.panel.offsetHeight;
@@ -207,7 +208,9 @@ export class Hud {
       const top = el(this.root, '.tools').getBoundingClientRect().bottom + 8;
       const upright = innerHeight > innerWidth;
       const left = upright ? (innerWidth - w) / 2 : x < innerWidth / 2 ? innerWidth - w - 8 : 8;
-      this.panel.style.transform = `translate(${Math.round(left)}px,${Math.round(upright && y < innerHeight - h - 30 ? innerHeight - h - 8 : top)}px)`;
+      const r = (ground - y) * 1.15; // about as far as the place reaches up and down on the screen
+      const below = innerHeight - h - 8 - (ground + r);
+      this.panel.style.transform = `translate(${Math.round(left)}px,${Math.round(upright && (below > 0 || below >= ground - r - (top + h)) ? innerHeight - h - 8 : top)}px)`;
       return;
     }
     let px = side ? x + 70 : x - w / 2;
@@ -322,7 +325,8 @@ export class Hud {
   toast(title: string, text: string, icon = ICON.life, tone = '', foe?: EnemyId): void {
     const old = this.toasts.filter((x) => !x.foe);
     if (old.length > 1) this.toasts.splice(this.toasts.indexOf(old[0]), 1); // old news goes first
-    this.toasts.push({ title, text, icon, tone, foe });
+    const news = { title, text, icon, tone, foe };
+    if (foe) this.toasts.unshift(news); else this.toasts.push(news); // a lord does not wait until everybody else has been introduced
   }
   /** Forgets everything about the previous game. */
   reset(): void {
@@ -398,7 +402,7 @@ export class Hud {
     if (!p.endlessUnlocked(level)) this.mode = 'campaign';
     const saved = unfinished.peek();
     const focus = document.activeElement instanceof HTMLElement && this.overlay.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
-    el(this.overlay, '.resume-box').innerHTML = saved ? `<button class="go continue" data-a="continue" aria-disabled="${!this.loaded}">繼續上次的戰鬥<small>${LEVELS[saved.level].name}・${saved.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[saved.difficulty].name}</small></button>` : '';
+    el(this.overlay, '.resume-box').innerHTML = saved ? `<button class="go continue" data-a="continue" aria-disabled="${!this.loaded}">繼續上次的戰鬥<small>${LEVELS[saved.level].name}・${saved.mode === 'endless' ? '無盡・' : ''}${DIFFICULTIES[saved.difficulty].name}</small></button>` : unfinished.outdated() ? '<p class="note">遊戲更新過，上次沒打完的那一局無法接續。成績都還在。</p>' : '';
     el(this.overlay, '.replace').hidden = !saved;
     el(this.overlay, '.levels').innerHTML = LEVEL_IDS.map((id) => {
       const open = p.unlocked(id);
@@ -435,7 +439,7 @@ export class Hud {
   lostSave(): void {
     this.renderTitle();
     this.ready();
-    el(this.overlay, '.resume-box').innerHTML = '<p class="note">上次的進度無法讀取，請重新開始。</p>';
+    el(this.overlay, '.resume-box').insertAdjacentHTML('beforeend', '<p class="note">上次的進度無法讀取。</p>'); // another tab may have left a good one meanwhile
   }
   /** A map could not be loaded. The saved game is not lost. */
   mayContinue(why: string): void {

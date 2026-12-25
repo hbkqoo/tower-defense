@@ -61,7 +61,7 @@ export class World {
     let s = this.surfaces.get(name);
     if (!s) {
       const load = async (file: string, srgb: boolean) => {
-        const t = await new THREE.TextureLoader().loadAsync(`./textures/${name}_${file}_1k.jpg`);
+        const t = await new THREE.TextureLoader().loadAsync(`./textures/${name}_${file}_1k.jpg`).catch(() => { throw new Error(`貼圖 ${name} 下載失敗`); }); // else it is an Event without a word
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
         t.anisotropy = 8;
         t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;

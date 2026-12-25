@@ -18,7 +18,7 @@ import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
 import { ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
-import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
+import { Game, type Enemy, type GameEvent, type SavedGame, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
 import { Hud } from './ui/hud';
@@ -115,6 +115,7 @@ export class App {
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('visibilitychange', () => {
+      if (this.dead) return;
       if (!document.hidden) { if (!this.paused) this.audio.suspend(false); return; }
       this.keep();
       if (this.started && !this.paused && this.endDelay < 0 && !this.hud.overlayOpen) this.togglePause();
@@ -127,10 +128,10 @@ export class App {
   /** First map, first drawing of everything. Afterwards the title can be used. */
   async boot(): Promise<void> {
     const saved = unfinished.peek();
-    this.again = store.get(RESUME) === '1' && !!saved;
+    this.again = store.get(RESUME) === '1' ? saved : null;
     store.remove(RESUME);
     const last = Number(store.get('td.level')) as LevelId;
-    const level = this.again ? saved!.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
+    const level = this.again ? this.again.level : LEVELS[last] && this.progress.unlocked(last) ? last : 1;
     this.hud.choose(level);
     const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()];
     try { await this.bring(level, more); } catch (e) {
@@ -140,10 +141,11 @@ export class App {
       await this.bring(1, more);
     }
   }
-  private again = false;
+  /** the game that goes on by itself after a change of quality */
+  private again: SavedGame | null = null;
   /** Everything is loaded: the title can be used, or, after a change of quality, the game goes on where it was. */
   async ready(): Promise<void> {
-    if (this.again) return this.resume();
+    if (this.again) return this.resume(this.again);
     this.hud.lock(false);
     this.hud.ready();
   }
@@ -183,12 +185,17 @@ export class App {
       if (!(await this.bring(id))) return;
       store.set('td.level', String(id));
       this.hud.ready();
-    } catch (e) { this.failed(e, '這張地圖載入失敗，請再試一次。'); }
+    } catch (e) { await this.failed(e, '這張地圖載入失敗，請再試一次。'); }
   }
   /** A map could not be loaded: the one on the stage can still be played. */
-  private failed(e: unknown, why: string): void {
+  private async failed(e: unknown, why: string): Promise<void> {
     console.error(e);
-    if (this.warmed) { this.hud.choose(this.warmed); this.hud.ready(); } else this.hud.loading('請選一張地圖');
+    const { id } = this.world.level;
+    this.hud.choose(id);
+    try {
+      if (!(await this.bring(id))) return; // it may have been half drawn when the other one was asked for
+      this.hud.ready();
+    } catch (again) { console.error(again); this.hud.loading('請選一張地圖'); }
     this.hud.mayContinue(why);
   }
 
@@ -241,9 +248,8 @@ export class App {
   }
 
   /** Goes on with the game that was left. Until then no other map can be chosen: it must come back on its own one. */
-  async resume(): Promise<void> {
+  async resume(saved = unfinished.peek()): Promise<void> {
     if (this.started || this.loading) return;
-    const saved = unfinished.peek();
     if (!saved) { this.hud.lock(false); this.hud.lostSave(); return; } // another tab may have finished it
     this.hud.lock(true);
     this.hud.choose(saved.level);
@@ -251,8 +257,7 @@ export class App {
       if (!(await this.bring(saved.level))) { this.hud.lock(false); return; }
     } catch (e) {
       this.hud.lock(false);
-      this.failed(e, '地圖載入失敗，上次的進度還在，請再試一次。');
-      return;
+      return this.failed(e, '地圖載入失敗，上次的進度還在，請再試一次。');
     }
     this.hud.loading('載入上次的進度…');
     await this.nextFrame();
@@ -319,6 +324,16 @@ export class App {
     if (how === 'refused' && !this.refused) this.hud.toast('進度存不進瀏覽器', '關閉或重新整理這個分頁，這一局就會消失。');
     this.refused = how === 'refused' || (this.refused && how === 'nothing');
     return how;
+  }
+
+  private dead = false;
+  /** There is no picture any more: nothing goes on until the page is loaded again. Says what will be left then. */
+  stop(): string {
+    this.dead = true;
+    this.audio.suspend(true);
+    document.getElementById('ui')!.inert = true;
+    const how = this.keep();
+    return how === 'kept' ? '請重新整理頁面，就能接著玩這一局。' : how === 'refused' ? '瀏覽器存不了進度，重新整理後這一局要從頭開始。' : '請重新整理頁面。';
   }
 
   private changeQuality(q: QualityName): void {
@@ -407,7 +422,7 @@ export class App {
     this.select(p === this.selected ? -1 : p);
   }
   private onKey(e: KeyboardEvent): void {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.dead || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyM' && !e.repeat) { this.hud.setMuted(this.audio.toggleMute()); return; } // also on the title, where the music goes on
     if (!this.started) return;
     // also for repeats: a held key must not press the button that has the focus. Below the result there is nothing to pause: a new press works as usual.
@@ -533,7 +548,7 @@ export class App {
         fx.ring(e.enemy.x, e.enemy.z, 1, e.enemy.def.boss!.roarRange, 0.9, hot, 0.8);
         fx.mark('cracks', e.enemy.x, e.enemy.z, 4, hot, { life: 2, last: 5, end, lines: 0.8, soot: 0.7, grow: 0.25 });
         for (const wait of [0, 0.14, 0.28]) fx.later(wait, () => fx.shock(e.enemy.x, 2.5, e.enemy.z, e.enemy.def.boss!.roarRange, 0.6, 0.8));
-        for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime * Math.min(this.speed, 2) / this.speed, end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
+        for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime, left: () => (game.towers.includes(t) ? t.disabledT / e.enemy.def.boss!.disableTime : 0), end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
         audio.play('roar', e.enemy.x);
         if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
@@ -658,7 +673,7 @@ export class App {
     if (this.started) {
       const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
       this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, this.aiming);
-      if (this.selected >= 0) { const p = this.project(pads[this.selected].x, 1.6, pads[this.selected].z); if (p) this.hud.placePanel(p.x, p.y); }
+      if (this.selected >= 0) { const { x, z } = pads[this.selected]; const p = this.project(x, 1.6, z); const ground = this.project(x, 0, z); if (p && ground) this.hud.placePanel(p.x, p.y, ground.y); }
     }
     this.stage.render();
   }

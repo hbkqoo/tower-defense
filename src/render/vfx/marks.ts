@@ -15,6 +15,8 @@ export interface MarkSpec {
   grow?: number; spin?: number; turn?: number;
   /** stays bright until its time is up instead of cooling down */
   steady?: boolean;
+  /** share of its life that is left (1..0), for something that lasts as long as the rules say */
+  left?: () => number;
   /** left out when there is already a lot on the ground */
   minor?: boolean;
 }
@@ -68,7 +70,7 @@ export class Marks {
     this.batch.begin();
     for (let i = 0; i < this.list.length; i++) {
       const m = this.list[i];
-      m.t += dt;
+      m.t = m.left ? m.life * (1 - m.left()) : m.t + dt;
       const last = m.last ?? m.life;
       if (m.t >= last) { this.list.splice(i--, 1); continue; }
       const k = Math.min(1, m.t / m.life);
