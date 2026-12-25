@@ -196,6 +196,7 @@ export class EnemyViews {
         const clip = look.walk;
         const natural = this.factory.stride.get(clip)! * look.scale * (look.wide ?? 1) * (0.2 + 0.8 * (look.legs ?? 1));
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
+        else if (game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at the guard who bars the way
         else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;

@@ -200,7 +200,8 @@ export class TowerViews {
   private readonly originals = new WeakMap<THREE.Mesh, { material: THREE.Material; shadow: boolean }>();
   private readonly ghostMaterials: Partial<Record<TowerKind, THREE.Material>> = {};
 
-  update(dt: number, now: number): void {
+  /** drums: they are beating, and every tower is faster */
+  update(dt: number, now: number, drums = false): void {
     const { fx } = this.show;
     for (const v of this.views.values()) {
       const t = v.tower;
@@ -215,6 +216,10 @@ export class TowerViews {
       if (!off && Math.random() < dt * 5 && this.blessed(t)) { // gold light climbs up a tower that is made faster by another
         const a = Math.random() * 6.283;
         fx.glow.spawn({ x: t.x + Math.cos(a) * 1.5, y: 0.5, z: t.z + Math.sin(a) * 1.5, vy: 2.2, life: 1.5, size: 0.2, endSize: 0.04, color: COLORS.holy, endColor: COLORS.holyEnd, alpha: 0.8, fadeIn: 0.15 });
+      }
+      if (!off && drums && Math.random() < dt * 11) { // sparks fly up from the foot of the tower
+        const a = Math.random() * 6.283;
+        fx.glow.spawn({ x: t.x + Math.cos(a) * 1.4, y: 0.5, z: t.z + Math.sin(a) * 1.4, vy: 3.4, life: 0.9, size: 0.2, endSize: 0.03, color: COLORS.fire, endColor: COLORS.ember, alpha: 0.85 });
       }
       const { turret } = v.parts;
       if (turret) {

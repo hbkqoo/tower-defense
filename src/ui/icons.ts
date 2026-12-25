@@ -1,4 +1,4 @@
-import type { EnemyId, TowerKind } from '../sim/config';
+import type { EnemyId, SkillId, TowerKind } from '../sim/config';
 
 const svg = (body: string) => `<svg viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
 export const TOWER_ICON: Record<TowerKind, string> = {
@@ -25,4 +25,10 @@ export const ICON = {
   menu: svg('<path d="M5 8h22M5 16h22M5 24h22" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>'),
   link: svg('<g fill="none" stroke="currentColor" stroke-width="3.200"><circle cx="11.500" cy="16" r="7.500"/><circle cx="20.500" cy="16" r="7.500"/></g>'),
   pillar: svg('<path d="M13 1h6l-1.500 15h-3z" fill="currentColor" opacity=".75"/><path d="M16 9c5 5 9 8 9 13a9 7.500 0 0 1-18 0c0-4 3-5 4-9 2 1 2.500 2.500 3 4 1.500-2 2-5 2-8z" fill="currentColor"/>'),
+};
+export const SKILL_ICON: Record<SkillId, string> = {
+  fire: ICON.pillar,
+  ice: TOWER_ICON.frost,
+  guard: svg('<path d="M16 2.500l11 3.500v9c0 7-4.500 12-11 14.500C9.500 27 5 22 5 15V6z" fill="currentColor"/><circle cx="16" cy="14" r="3.600" fill="#4a2c08"/><path d="M16 7v2.500M16 18.500V21M9 14h2.500M20.500 14H23M11 9l1.800 1.800M19.200 17.200L21 19M21 9l-1.800 1.800M12.800 17.200L11 19" stroke="#4a2c08" stroke-width="1.900" stroke-linecap="round"/>'),
+  drum: svg('<path d="M4 12v9c0 3 5.400 5.500 12 5.500S28 24 28 21v-9" fill="currentColor" opacity=".7"/><ellipse cx="16" cy="12" rx="12" ry="5" fill="currentColor"/><path d="M5 14l5 11M27 14l-5 11M11 17l5 9.500L21 17" fill="none" stroke="#2a0d08" stroke-width="1.500"/><path d="M13 11L4 3M19 11l9-8" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"/>'),
 };

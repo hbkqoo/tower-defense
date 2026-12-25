@@ -2,16 +2,16 @@ import type { Channel } from '../audio';
 import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, SKILL, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, SKILLS, SKILL_IDS, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, isSkillPair, FIRST_SKILLS, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
 import { store } from '../storage';
-import { ICON, TOWER_ICON, face } from './icons';
+import { ICON, SKILL_ICON, TOWER_ICON, face } from './icons';
 
 export interface HudActions {
-  choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode): void; resume(): void; title(): void; next(): void;
-  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(): void;
+  choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode, skills: SkillPair): void; resume(): void; title(): void; next(): void;
+  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(id: SkillId): void;
   preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
   /** the player has just been told about this combo */
@@ -53,6 +53,9 @@ export class Hud {
   private level: LevelId = 1;
   private difficulty: Difficulty = store.get('td.difficulty') === 'hard' ? 'hard' : 'normal';
   private mode: Mode = 'campaign';
+  private skills: SkillPair = readSkills();
+  /** which of the two makes room for the next choice: the one that was chosen longer ago */
+  private older: 0 | 1 = 0;
   private loaded = false;
 
   constructor(host: HTMLElement, private readonly act: HudActions, private readonly info: HudInfo, private readonly progress: Progress) {
@@ -69,8 +72,8 @@ export class Hud {
       <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
-      <div class="aim plate" hidden><span class="fine">點選要焚燒的地方<small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到要焚燒的地方再放開<small>再點一次技能鈕取消</small></span></div>
-      <button class="skill" data-a="skill"><span class="skill-ico">${ICON.pillar}</span><b class="skill-t"></b><kbd>G</kbd></button>
+      <div class="aim plate" hidden><span class="fine">點選<i class="aim-what"></i><small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到<i class="aim-what"></i>再放開<small>再點一次技能鈕取消</small></span></div>
+      <div class="skills"></div>
       <div class="next plate">
         <div class="next-list"></div>
         <button class="call" data-a="call"><span class="call-title"></span><span class="call-sub"></span></button>
@@ -84,7 +87,6 @@ export class Hud {
     this.panel = el(host, '.panel');
     this.bossBar = el(host, '.boss');
     this.overlay = el(host, '.overlay');
-    el(this.root, '.skill').title = `${SKILL.name}（G）：讓聖火落在你指定的地方，每 ${SKILL.cooldown} 秒一次`;
     host.addEventListener('click', (e) => this.onClick(e));
     this.panel.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') this.onHover(e); });
     this.panel.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch') { act.preview(null); act.previewUpgrade(null); this.describe(null); } });
@@ -102,7 +104,7 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe]');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick]');
     if (!b) return;
     const d = b.dataset;
     if (d.build && this.selected) {
@@ -121,16 +123,17 @@ export class Hud {
     if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
     if (d.q) { if (d.q !== this.info.quality) this.act.quality(d.q as QualityName); return; }
     if (d.foe) { this.toasts = this.toasts.filter((x) => x.foe !== d.foe); this.announceEnemy(d.foe as EnemyId, true); return; }
+    if (d.skill) { this.act.skill(d.skill as SkillId); return; }
+    if (d.pick) { this.pick(d.pick as SkillId); return; }
     if (d.level) { this.act.choose(Number(d.level) as LevelId); return; }
     if (d.difficulty) { this.difficulty = d.difficulty as Difficulty; store.set('td.difficulty', this.difficulty); this.renderTitle(); return; }
     if (d.mode) { this.mode = d.mode as Mode; this.renderTitle(); return; }
     switch (d.a) {
-      case 'start': this.act.start(this.difficulty, this.mode); break;
+      case 'start': this.act.start(this.difficulty, this.mode, this.skills); break;
       case 'continue': this.act.resume(); break;
       case 'title': this.act.title(); break;
       case 'next-level': this.act.next(); break;
       case 'call': this.act.callWave(); break;
-      case 'skill': this.act.skill(); break;
       case 'pause': case 'resume': case 'menu': this.act.pause(); break;
       case 'speed': this.act.speed(); break;
       case 'mute': this.act.mute(); break;
@@ -240,9 +243,9 @@ export class Hud {
     if (!side && py + h > innerHeight - 12) py = y - h - 80;
     px = Math.max(12, Math.min(innerWidth - w - 12, px));
     py = Math.max(76, Math.min(innerHeight - h - 12, py));
-    // keep the wave button and the skill free: above their boxes if there is room, else beside them
+    // keep the wave button and the skills free: above their boxes if there is room, else beside them
     const next = el(this.root, '.next').getBoundingClientRect();
-    const skill = el(this.root, '.skill').getBoundingClientRect();
+    const skill = el(this.root, '.skills').getBoundingClientRect();
     const box = next.width ? { left: Math.min(next.left, skill.left), top: Math.min(next.top, skill.top) } : skill;
     const hits = (l: number, t: number) => l + w > box.left - 8 && t + h > box.top - 8;
     if (hits(px, py)) {
@@ -262,7 +265,7 @@ export class Hud {
     el(this.bossBar, '.boss-track').querySelectorAll('em').forEach((m) => m.remove());
   }
 
-  update(g: Game, dt: number, speed: number, boss: Enemy | null, aiming: boolean): void {
+  update(g: Game, dt: number, speed: number, boss: Enemy | null, aiming: SkillId | null): void {
     this.game = g;
     this.set('lives', String(g.lives));
     this.set('gold', String(Math.floor(g.gold)));
@@ -270,7 +273,7 @@ export class Hud {
     this.set('wave', g.mode === 'endless' ? (g.wave ? `第 ${g.wave} 波` : '準備中') : `${g.wave} / ${g.totalWaves}`);
     this.set('speed', `${speed}×`);
     this.updateNext(g);
-    this.updateSkill(g, aiming);
+    this.updateSkills(g, aiming);
     this.bossBar.hidden = !boss;
     if (boss) {
       if (this.last.boss !== String(boss.id)) {
@@ -332,18 +335,36 @@ export class Hud {
     el(next, '.call').setAttribute('aria-disabled', off);
   }
 
-  private updateSkill(g: Game, aiming: boolean): void {
-    const wait = Math.ceil(g.skillT);
-    const state = `${wait}/${aiming}/${g.canUseSkill}`;
-    if (this.last.skill === state) return;
-    this.last.skill = state;
-    const b = el(this.root, '.skill');
-    b.style.setProperty('--left', String(wait / SKILL.cooldown));
-    b.setAttribute('aria-disabled', String(!g.canUseSkill));
-    b.setAttribute('aria-label', wait ? `${SKILL.name}，還要 ${wait} 秒` : SKILL.name);
-    b.classList.toggle('aiming', aiming);
-    el(b, '.skill-t').textContent = wait ? String(wait) : '';
-    el(this.root, '.aim').hidden = !aiming;
+  private updateSkills(g: Game, aiming: SkillId | null): void {
+    const box = el(this.root, '.skills');
+    this.on('skills', g.skills.join(), () => {
+      box.innerHTML = g.skills.map((id, i) => `<button class="skill ${id}" data-skill="${id}" title="${SKILLS[id].name}（${KEYS[i]}）：${SKILLS[id].desc}每 ${SKILLS[id].cooldown} 秒一次。"><span class="skill-ico">${SKILL_ICON[id]}</span><b class="skill-t"></b><kbd>${KEYS[i]}</kbd></button>`).join('');
+      for (const id of SKILL_IDS) delete this.last[id];
+    });
+    for (const id of g.skills) {
+      const wait = Math.ceil(g.waits[id]);
+      const works = (id === 'drum' && g.drumT > 0) || (id === 'guard' && g.guards.length > 0);
+      this.on(id, `${wait}/${aiming === id}/${g.canUse(id)}/${works}`, () => {
+        const b = el(box, `[data-skill="${id}"]`);
+        b.style.setProperty('--left', String(wait / SKILLS[id].cooldown));
+        b.setAttribute('aria-disabled', String(!g.canUse(id)));
+        b.setAttribute('aria-label', wait ? `${SKILLS[id].name}，還要 ${wait} 秒` : SKILLS[id].name);
+        b.classList.toggle('aiming', aiming === id);
+        b.classList.toggle('works', works);
+        el(b, '.skill-t').textContent = wait ? String(wait) : '';
+      });
+    }
+    this.on('aim', aiming ?? '', () => {
+      el(this.root, '.aim').hidden = !aiming;
+      const what = aiming === 'guard' ? '守衛要站的路段' : '要焚燒的地方';
+      for (const s of this.root.querySelectorAll('.aim-what')) s.textContent = what;
+    });
+  }
+  /** Changes something on the page only when it is different from the last time. */
+  private on(key: string, value: string, change: () => void): void {
+    if (this.last[key] === value) return;
+    this.last[key] = value;
+    change();
   }
 
   /** foe: news about this enemy that must not be pushed out by others */
@@ -358,7 +379,7 @@ export class Hud {
     this.toasts.length = 0;
     this.toastTimer = this.heraldTimer = 0;
     el(this.root, '.herald').hidden = true;
-    for (const k of ['nextWave', 'call', 'skill', 'boss']) delete this.last[k];
+    for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss']) delete this.last[k];
     el(this.root, '.toast').hidden = true;
     el(this.root, '.aim').hidden = true;
     el(this.root, '.floaters').replaceChildren();
@@ -407,10 +428,10 @@ export class Hud {
     this.overlay.hidden = false;
     this.overlay.className = 'overlay intro';
     this.overlay.innerHTML = `<div class="sheet"><h1>殘燭墓園</h1><p class="lead">亡者要撲滅最後的聖火。在道路兩旁築塔，守住它。</p>
-      <div class="resume-box"></div><div class="levels"></div><div class="options"></div>
+      <div class="resume-box"></div><div class="levels"></div><div class="options"></div><div class="kit"></div>
       <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
-      <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd>聖火爆發</li></ul>
+      <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd><kbd>H</kbd>技能</li></ul>
       <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div><button class="corner" data-a="mute" title="靜音（M）">${this.info.muted ? ICON.mute : ICON.sound}</button>`;
     this.renderTitle();
     if (!this.info.gpu.integrated) return;
@@ -419,6 +440,13 @@ export class Hud {
     note.hidden = false;
   }
   choose(level: LevelId): void { this.level = level; this.renderTitle(); }
+  private pick(id: SkillId): void {
+    if (this.skills.includes(id)) return;
+    this.skills = this.older === 0 ? [id, this.skills[1]] : [this.skills[0], id];
+    this.older = this.older === 0 ? 1 : 0;
+    store.set('td.skills', this.skills.join());
+    this.renderTitle();
+  }
   /** No map can be chosen: while the game starts, and while a saved game is brought back. */
   locked = true;
   lock(on: boolean): void {
@@ -443,8 +471,12 @@ export class Hud {
     const endless = p.endless(level, this.difficulty);
     el(this.overlay, '.options').innerHTML = `${seg('difficulty', DIFFICULTY_IDS.map((d) => [d, DIFFICULTIES[d].name]), this.difficulty)}${seg('mode', [['campaign', '十波'], ['endless', '無盡', !p.endlessUnlocked(level)]], this.mode)}
       <p class="note">${DIFFICULTIES[this.difficulty].desc}${this.mode === 'endless' ? `敵人會一直來，看你能守幾波。${endless ? `最佳紀錄：${endless.waves} 波。` : ''}` : p.endlessUnlocked(level) ? '' : '通過這一關後開啟無盡模式。'}</p>`;
+    el(this.overlay, '.kit').innerHTML = `<p class="note"><b>主動技能</b>　選兩個帶進戰場</p><div class="picks">${SKILL_IDS.map((id) => {
+      const at = this.skills.indexOf(id);
+      return `<button class="pick ${id}${at < 0 ? '' : ' on'}" data-pick="${id}" aria-pressed="${at >= 0}"><span class="skill-ico">${SKILL_ICON[id]}</span><span class="what"><b>${SKILLS[id].name}${at < 0 ? '' : `<kbd>${KEYS[at]}</kbd>`}</b><small>${SKILLS[id].desc}</small></span></button>`;
+    }).join('')}</div><ul class="mine">${mine(this.skills)}</ul>`;
     // the buttons are new ones: keep the keyboard where it was
-    for (const k of ['level', 'difficulty', 'mode']) if (focus?.[k]) this.overlay.querySelector<HTMLElement>(`[data-${k}="${focus[k]}"]`)?.focus();
+    for (const k of ['level', 'difficulty', 'mode', 'pick']) if (focus?.[k]) this.overlay.querySelector<HTMLElement>(`[data-${k}="${focus[k]}"]`)?.focus();
   }
 
   loading(text: string): void {
@@ -463,7 +495,7 @@ export class Hud {
     b.setAttribute('aria-disabled', 'false');
     const more = this.overlay.querySelector<HTMLElement>('.continue');
     more?.setAttribute('aria-disabled', 'false');
-    if (document.activeElement === document.body) (more ?? b).focus();
+    if (document.activeElement === document.body) (more ?? b).focus({ preventScroll: true }); // the page begins at its top
   }
   lostSave(): void {
     this.renderTitle();
@@ -484,6 +516,7 @@ export class Hud {
     this.overlay.className = 'overlay';
     this.overlay.innerHTML = `<div class="sheet small"><h2>${title}</h2><button class="go" data-a="resume">繼續</button>
       <div class="row"><span>畫質</span><div class="seg">${q('high', '高')}${q('medium', '中')}${q('low', '低')}</div></div><p class="note">${forgetful ? '瀏覽器不讓遊戲儲存進度：切換畫質、重新整理或關閉分頁，這一局就會結束。' : '切換畫質會重新載入，然後接著玩這一局。'}</p>
+      <ul class="mine">${this.game ? mine(this.game.skills) : ''}</ul>
       ${slider('music', '音樂')}${slider('sfx', '音效')}
       <button class="ghost" data-a="restart" data-sure="再按一次，這一局就重新開始">重新開始這一局</button><button class="ghost" data-a="title">回到選關（保留進度）</button><p class="note">顯示卡：<span class="gpu"></span>（${this.info.backend}）</p></div>`;
     for (const input of this.overlay.querySelectorAll('input')) {
@@ -512,6 +545,14 @@ export class Hud {
       ${next ? `<button class="go" data-a="next-level">前往第 ${g.level.id + 1} 關</button><button class="ghost" data-a="restart">再玩一次這一關</button>` : '<button class="go" data-a="restart">再來一局</button>'}<button class="ghost" data-a="title">選擇關卡</button></div>`;
     this.openOverlay();
   }
+}
+
+const mine = (skills: SkillPair): string => skills.map((id) => `<li class="${id}"><span class="skill-ico">${SKILL_ICON[id]}</span><span><b>${SKILLS[id].name}</b>${SKILLS[id].desc}</span></li>`).join('');
+/** the keys for the two skills */
+const KEYS = ['G', 'H'];
+function readSkills(): SkillPair {
+  const saved = store.get('td.skills')?.split(',');
+  return isSkillPair(saved) ? saved : FIRST_SKILLS;
 }
 
 function about(kind: TowerKind): string {

@@ -28,7 +28,8 @@ PLAY = """([team, speed]) => { const a = __td.app, g = a.game, L = g.level, S = 
   let i = 0; a.speed = speed; window.__most = 0;
   setInterval(() => { if (a.game !== g || g.phase === 'won' || g.phase === 'lost') return; __most = Math.max(__most, g.enemies.length);
     while (i < S.length) { const n = g.gold; S[i](); if (g.gold === n) break; i++; } if (g.phase === 'ready' && i) a.callWave();
-    if (g.canUseSkill) { let best = 4, at = null; for (const e of g.enemies) { const n = g.enemies.filter((q) => Math.hypot(q.x - e.x, q.z - e.z) < 3.6).length + (e.def.boss ? 4 : 0); if (n > best) { best = n; at = e; } } if (at) g.useSkill(at.x, at.z); } }, 15); }"""
+    if (g.canUse('ice') && g.enemies.filter((e) => e.dist > L.path.length * 0.6).length > 4) g.useSkill('ice');
+    if (g.canUse('fire')) { let best = 4, at = null; for (const e of g.enemies) { const n = g.enemies.filter((q) => Math.hypot(q.x - e.x, q.z - e.z) < 3.6).length + (e.def.boss ? 4 : 0); if (n > best) { best = n; at = e; } } if (at) g.useSkill('fire', at.x, at.z); } }, 15); }"""
 STATE = "(() => { const g = __td.app.game; return JSON.stringify([g.level.id, g.difficulty, g.mode, g.wave, g.lives, g.gold, g.kills, g.steps, g.towers.map((t) => [t.pad, t.kind, t.level, t.branch, t.kills]), g.enemies.map((e) => [e.def.id, e.hp, e.dist])]); })()"
 
 
@@ -174,7 +175,7 @@ async def basics(r: Run) -> None:
     await r.pause(150)
     await r.shot("aim")
     await p.mouse.click(*spot)
-    r.check("a click calls the fire down and starts the cooldown", await r.until("__td.app.game.skillT > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'", 5))
+    r.check("a click calls the fire down and starts the cooldown", await r.until("__td.app.game.waits.fire > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'", 5))
     for key, name in ((" ", "space"), ("Escape", "escape")):
         await p.keyboard.press("Escape") if key == "Escape" and await r.ev("__td.app.selected >= 0") else None
         await p.keyboard.press(key)
@@ -256,7 +257,7 @@ async def details(r: Run) -> None:
         await p.keyboard.press("Tab")
         reached |= await r.ev("!!document.activeElement.closest('.hud')")
     r.check("the controls behind the pause sheet cannot be reached", not reached)
-    await r.ev("(() => { const a = __td.app; a.build(4, 'frost'); a.upgrade(a.game.towerAt(1), 'a'); a.sell(a.game.towerAt(1)); a.game.skillT = 0; a.aim(true); })()")
+    await r.ev("(() => { const a = __td.app; a.build(4, 'frost'); a.upgrade(a.game.towerAt(1), 'a'); a.sell(a.game.towerAt(1)); a.game.waits.fire = 0; a.aim('fire'); })()")
     r.check("nothing can be bought, sold or aimed during a pause", await r.ev("__td.app.game.towers.length === 1 && __td.app.game.gold === 2000 - 90 && !__td.app.aiming"), await r.ev("__td.app.game.gold"))
     await r.ev("window.__marker = 1")
     await p.click('[data-q="medium"]')
@@ -646,7 +647,7 @@ async def webgl(r: Run) -> None:
     await r.pause(700)
     await r.page.mouse.click(700, 450)
     await r.page.keyboard.press("n")
-    r.check("and does not go on without a picture, whatever one presses", await r.ev("__td.app.game.steps") == steps and await r.ev("__td.app.game.skillT") == 0 and not await r.ev("__td.app.aiming"))
+    r.check("and does not go on without a picture, whatever one presses", await r.ev("__td.app.game.steps") == steps and await r.ev("__td.app.game.waits.fire") == 0 and not await r.ev("__td.app.aiming"))
     await r.shot("lost_card")
     r.logs = before  # the browser reports the loss as well
     await r.page.reload()
@@ -787,9 +788,9 @@ async def edges(r: Run) -> None:
     await fingers("touchEnd", (748, 420))
     await fingers("touchEnd")
     await r.pause(300)
-    r.check("two fingers while aiming only zoom", await r.ev("__td.app.aiming && __td.app.game.skillT === 0"))
+    r.check("two fingers while aiming only zoom", await r.ev("__td.app.aiming && __td.app.game.waits.fire === 0"))
     await p.touchscreen.tap(*await r.pad(4))
-    r.check("a tap then calls the fire down", await r.until("__td.app.game.skillT > 40", 2))
+    r.check("a tap then calls the fire down", await r.until("__td.app.game.waits.fire > 40", 2))
     await r.pause(400)
     r.check("and opens nothing", await r.ev("__td.app.selected") == -1)
     await r.ev("__td.app.hud.herald(__td.ENEMIES.boss1), __td.app.hud.float('+7', 400, 300, '')")
@@ -873,9 +874,9 @@ async def touch(r: Run) -> None:
         await p.tap(".skill")
         await fingers("touchStart", (cx, cy))
         await fingers("touchMove", (cx - 20, cy - 20))
-        r.check(f"{name}: nothing burns while the finger is down", await r.ev("__td.app.game.skillT") == 0 and await r.ev("__td.app.aiming"))
+        r.check(f"{name}: nothing burns while the finger is down", await r.ev("__td.app.game.waits.fire") == 0 and await r.ev("__td.app.aiming"))
         await fingers("touchEnd")
-        r.check(f"{name}: lifting the finger calls the fire down", await r.until("__td.app.game.skillT > 40", 2))
+        r.check(f"{name}: lifting the finger calls the fire down", await r.until("__td.app.game.waits.fire > 40", 2))
         await context.close()
 
 
@@ -911,6 +912,56 @@ async def combos(r: Run) -> None:
     r.check("the words go on, the explanations do not", await r.ev("Object.keys(__words).length >= 2 && __late.length === 0"), await r.ev("[__words, __late]"))
 
 
+async def skills(r: Run) -> None:
+    """Two of the four skills go into a game: the choice, both buttons, what each of them does, and what a saved game remembers."""
+    p = r.page
+    await r.open("q=low")
+    on = "[...document.querySelectorAll('.pick.on')].map((b) => b.dataset.pick).join()"
+    r.check("the fire and the ice are chosen at first", await r.ev(on) == "fire,ice", await r.ev(on))
+    await p.click(".pick.guard")
+    await p.click(".pick.guard")
+    r.check("a third one takes the place of one of the two, and a second click changes nothing", await r.ev(on) == "ice,guard" and await r.ev("localStorage['td.skills']") == "guard,ice", await r.ev("localStorage['td.skills']"))
+    await r.start()
+    names = "[...document.querySelectorAll('.skills .skill')].map((b) => b.dataset.skill).join()"
+    r.check("the buttons are those of the choice", await r.until(names + " === 'guard,ice'", 3), await r.ev(names))
+    await r.ev("(() => { const a = __td.app, g = a.game; g.callWave(); for (let i = 0; i < 4000 && !g.enemies.some((e) => e.dist > 14); i++) g.advance(1 / 60); a.flush(); window.__post = g.level.path.at(Math.max(...g.enemies.map((e) => e.dist)) + 4); })()")
+    await p.keyboard.press("g")
+    at = await r.ev("(() => { const v = new __td.THREE.Vector3(__post.x, 0, __post.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; })()")
+    await p.mouse.move(*at)
+    r.check("G asks where the guard is to stand", await r.until("__td.app.aiming === 'guard' && document.querySelector('.aim').textContent.includes('守衛')", 5))
+    await p.mouse.click(*at)
+    r.check("he stands on the road, and the button shows that he does", await r.until("__td.app.game.guards.length === 1 && __td.app.guards.views.size === 1 && document.querySelector('.skill.guard').classList.contains('works') && document.querySelector('.skill.guard').getAttribute('aria-disabled') === 'true'", 5))
+    r.check("he holds up those who come", await r.until("[...__td.app.game.guards[0]?.held.keys() ?? []].some((e) => e.dist >= __td.app.game.guards[0].held.get(e) - 0.02)", 8))
+    await r.pause(400)
+    await r.shot("guard")
+    await p.keyboard.press("h")
+    r.check("H freezes everybody at once, without asking for a place", await r.until("__td.app.game.waits.ice > 40 && __td.app.game.enemies.length > 0 && __td.app.game.enemies.filter((e) => e.emerge <= 0).every((e) => e.freezeT > 0) && !__td.app.aiming", 2))
+    await r.shot("ice")
+    # leaving in the middle of it: the guard and the choice are still there
+    await p.keyboard.press("Escape")
+    menu = "[...document.querySelectorAll('.sheet .mine li')].map((l) => l.className).join()"
+    r.check("the pause says what the two do", await r.ev(menu) == "guard,ice", await r.ev(menu))
+    before = await r.ev(STATE)
+    await p.click('[data-a="title"]')
+    await p.click(".pick.drum")
+    await p.click('.go[data-a="continue"]')
+    r.check("a saved game goes on with its own skills and its guard", await r.until("__td.app.started && __td.app.paused", 20) and await r.ev(names) == "guard,ice" and await r.ev("__td.app.game.guards.length") == 1 and await r.ev(STATE) == before, await r.ev(names))
+    await p.click('.go[data-a="resume"]')
+    r.check("he leaves when his time is up", await r.until("__td.app.game.guards.length === 0 && __td.app.guards.views.size === 0", 14))
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="restart"]')
+    await p.click('[data-a="restart"]')
+    r.check("a new start keeps them, ready to use", await r.until("__td.app.game.phase === 'ready' && __td.app.game.waits.guard === 0", 5) and await r.ev(names) == "guard,ice", await r.ev("[__td.app.game.steps, __td.app.game.phase, __td.app.paused, document.querySelector('.sheet')?.innerText.slice(0, 60)].join() + ' ' + " + names))
+    await r.ev("__td.app.toTitle()")
+    await r.start()
+    r.check("another choice for the next game", await r.until(names + ".includes('drum')", 3), await r.ev(names))
+    await r.ev("(() => { const a = __td.app; a.game.gold = 1000; a.build(1, 'ballista'); a.select(1); a.callWave(); })()")
+    await p.click(".skill.drum")
+    r.check("the drums make every tower faster for a while, and the panel says so", await r.until("__td.app.game.drumT > 6 && document.querySelector('.skill.drum').classList.contains('works') && document.querySelector('.haste').textContent.includes('40%')", 3), await r.ev("document.querySelector('.haste')?.textContent"))
+    await r.shot("drum")
+    r.check("and then no longer", await r.until("__td.app.game.drumT <= 0 && !document.querySelector('.skill.drum').classList.contains('works') && document.querySelector('.haste').textContent === ''", 12))
+
+
 async def panels(r: Run) -> None:
     """The descriptions of the towers differ in length: the building panel must not move away under the pointer."""
     p = r.page
@@ -929,7 +980,7 @@ async def panels(r: Run) -> None:
         r.check(f"{w}x{h}: the building panel stays where it is whatever tower the mouse is on", not moved, moved[:4])
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

@@ -4,6 +4,7 @@ import { Progress, unfinished } from './progress';
 import { CameraRig } from './render/camera';
 import type { CharacterFactory } from './render/characters';
 import { showCombo } from './render/combos';
+import { GuardViews, SKILL_SHOW } from './render/skills';
 import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
@@ -18,7 +19,7 @@ import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
-import { COMBOS, ENEMIES, SKILL, TOWERS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type Targeting, type TowerKind } from './sim/config';
+import { COMBOS, ENEMIES, FIRST_SKILLS, SKILLS, TOWERS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
 import { store } from './storage';
@@ -51,6 +52,7 @@ export class App {
   readonly shots: ShotViews;
   readonly towers: TowerViews;
   readonly enemies: EnemyViews;
+  readonly guards: GuardViews;
   readonly camera: CameraRig;
   readonly audio = new GameAudio();
   readonly hud: Hud;
@@ -65,8 +67,8 @@ export class App {
   private hover = -1;
   private wantKind: TowerKind | null = null;
   private upgradeRange: number | null = null;
-  /** choosing where the sacred fire comes down */
-  private aiming = false;
+  /** the skill for which the player is choosing a place */
+  private aiming: SkillId | null = null;
   private blood = 0;
   private bloodTarget = 0;
   private danger = 0;
@@ -94,12 +96,13 @@ export class App {
     this.shots = new ShotViews(workshop, quality.particles);
     this.towers = new TowerViews(workshop, factory, this.show);
     this.enemies = new EnemyViews(factory, this.fx);
-    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group);
+    this.guards = new GuardViews(factory);
+    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
-      choose: (level) => void this.open(level), start: (difficulty, mode) => this.start(difficulty, mode), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
-      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: () => this.aim(!this.aiming),
+      choose: (level) => void this.open(level), start: (difficulty, mode, skills) => this.start(difficulty, mode, skills), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
+      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id),
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
       quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
@@ -109,8 +112,8 @@ export class App {
     const at = (e: PointerEvent) => { this.pointer.set(e.clientX, e.clientY); this.touch = e.pointerType === 'touch'; };
     canvas.addEventListener('pointermove', at);
     canvas.addEventListener('pointerleave', () => { if (!this.touch) this.pointer.set(-1, -1); });
-    canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY }; if (e.button === 2 && this.aiming) this.aim(false); });
-    // aiming by touch: the finger drags the circle around and lets go where the fire is to come down
+    canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY }; if (e.button === 2) this.aim(null); });
+    // aiming by touch: the finger drags the circle around and lets go where it is to happen
     canvas.addEventListener('pointerup', (e) => { if (this.touch && this.aiming && e.isPrimary && !this.camera.gesture) { at(e); this.strike(); this.downAt.x = Infinity; } }); // the click of the same tap is not meant for the board
     canvas.addEventListener('click', (e) => {
       if (Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > (this.touch ? 14 : 6) || (this.touch && this.camera.gesture)) return;
@@ -135,7 +138,7 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? unfinished.peek()!.level : LEVELS[last] ? last : 1;
     this.hud.choose(level);
-    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples()];
+    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples()];
     try { await this.bring(level, more); } catch (e) {
       if (level === 1) throw e;
       console.error(e); // one map that cannot be loaded must not keep the others shut
@@ -226,11 +229,11 @@ export class App {
   }
 
   // ---- beginning and ending ----------------------------------------------
-  start(difficulty: Difficulty = 'normal', mode: Mode = 'campaign'): void {
+  start(difficulty: Difficulty = 'normal', mode: Mode = 'campaign', skills: SkillPair = FIRST_SKILLS): void {
     if (this.started || this.loading) return;
     const left = unfinished.peek();
     if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
-    this.begin(new Game({ level: this.world.level.id, difficulty, mode, seed: Date.now() >>> 0 }));
+    this.begin(new Game({ level: this.world.level.id, difficulty, mode, skills, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
   }
 
@@ -278,10 +281,10 @@ export class App {
   }
 
   restart(): void {
-    const { difficulty, mode, level } = this.game;
+    const { difficulty, mode, level, skills } = this.game;
     this.record(this.game);
     unfinished.drop(this.game);
-    this.begin(new Game({ level: level.id, difficulty, mode, seed: Date.now() >>> 0 }));
+    this.begin(new Game({ level: level.id, difficulty, mode, skills, seed: Date.now() >>> 0 }));
   }
 
   /** An endless game that is given up counts as far as it went. */
@@ -313,11 +316,12 @@ export class App {
     this.enemies.clear();
     this.shots.clear();
     this.towers.clear();
+    this.guards.clear();
     this.fx.clear();
     this.hud.reset();
     this.seen.clear();
     this.select(-1);
-    Object.assign(this, { paused: false, aiming: false, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1, saveIn: SAVE_EVERY });
+    Object.assign(this, { paused: false, aiming: null, endDelay: -1, bloodTarget: 0, danger: 0, speed: 1, saveIn: SAVE_EVERY });
     this.camera.reset();
   }
 
@@ -333,7 +337,7 @@ export class App {
   /** There is no picture any more: nothing goes on until the page is loaded again. Says what will be left then. */
   stop(): string {
     this.dead = true;
-    this.aim(false);
+    this.aim(null);
     this.audio.suspend(true);
     document.getElementById('ui')!.inert = true;
     this.stage.renderer.domElement.style.pointerEvents = 'none';
@@ -364,7 +368,7 @@ export class App {
   togglePause(): void {
     if (!this.started || this.over) return;
     this.paused = !this.paused;
-    this.aim(false);
+    this.aim(null);
     this.audio.suspend(this.paused);
     if (this.paused) { this.keep(); this.hud.showPause('暫停', this.refused); } else { void this.audio.start('horn'); this.hud.hideOverlay(); }
   }
@@ -375,22 +379,28 @@ export class App {
     this.wantKind = null;
     this.upgradeRange = null;
     this.hud.select(pad < 0 ? null : { pad, tower: this.game.towerAt(pad) ?? null });
-    if (pad >= 0) { this.aim(false); this.audio.play('click'); }
+    if (pad >= 0) { this.aim(null); this.audio.play('click'); }
   }
 
-  /** 聖火爆發: first the player says where. */
-  aim(on: boolean): void {
-    on &&= this.started && !this.paused && this.game.canUseSkill;
-    if (on === this.aiming) return;
-    this.aiming = on;
-    if (on) { this.select(-1); this.audio.play('click'); }
-    this.camera.locked = on; // the finger moves the circle now, not the camera
+  /** Some skills work everywhere at once. For the others the player first says where; the same button again calls that off. */
+  skill(id: SkillId): void {
+    if (SKILLS[id].aimed) { this.aim(this.aiming === id ? null : id); return; }
+    this.aim(null);
+    if (this.usable(id) && this.game.useSkill(id)) this.flush();
+  }
+  private usable(id: SkillId): boolean { return this.started && !this.paused && this.game.canUse(id); }
+  aim(id: SkillId | null): void {
+    if (id && !this.usable(id)) id = null;
+    if (id === this.aiming) return;
+    if (id) { this.select(-1); this.audio.play('click'); }
+    this.aiming = id;
+    this.camera.locked = !!id; // the finger moves the circle now, not the camera
   }
   private strike(): void {
     const p = this.ground();
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-    if (p && this.game.useSkill(c(p.x, BOUNDS.x), c(p.z, BOUNDS.z))) this.flush();
-    this.aim(false);
+    if (p && this.aiming && this.game.useSkill(this.aiming, c(p.x, BOUNDS.x), c(p.z, BOUNDS.z))) this.flush();
+    this.aim(null);
   }
 
   // ---- input -------------------------------------------------------------
@@ -435,12 +445,13 @@ export class App {
     if (e.code === 'Space' && (e.repeat || !this.over || !this.hud.overlayOpen)) e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'Space') { this.togglePause(); return; }
-    if (e.code === 'Escape') { if (this.aiming) this.aim(false); else if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
+    if (e.code === 'Escape') { if (this.aiming) this.aim(null); else if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
     if (this.paused || this.over) return;
     if (e.code === 'KeyF') this.cycleSpeed();
     if (e.code === 'KeyN') this.callWave();
     if (e.code === 'KeyR') this.camera.reset();
-    if (e.code === 'KeyG') this.aim(!this.aiming);
+    if (e.code === 'KeyG') this.skill(this.game.skills[0]);
+    if (e.code === 'KeyH') this.skill(this.game.skills[1]);
     const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
     if (e.code === 'KeyX' && tower) this.sell(tower);
     const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
@@ -605,11 +616,7 @@ export class App {
         break;
       }
       case 'skill':
-        fx.ring(e.x, e.z, e.r * 1.7, e.r * 0.3, e.delay, COLORS.holy, 0.6);
-        fx.mark('holy', e.x, e.z, e.r, COLORS.holy, { life: e.delay + 1.4, end: COLORS.flame, lines: 0.75, body: 0.05, spin: 0.9, grow: e.delay * 0.6, steady: true });
-        fx.embers(e.x, 0.2, e.z, 40, e.r, COLORS.holy, COLORS.holyEnd, { life: e.delay * 1.6, up: 4 });
-        fx.flash(e.x, 5, e.z, COLORS.flame, 90, e.delay, 18);
-        audio.play('skill', e.x);
+        SKILL_SHOW[e.id](show, e, { altar, towers: game.towers, enemies: game.enemies });
         break;
       case 'skillHit':
         fx.pillar(e.x, e.z, e.r * 0.62, 17, 1, COLORS.fire, COLORS.flameEnd, 0.6);
@@ -621,12 +628,15 @@ export class App {
         fx.shake = Math.max(fx.shake, 0.75);
         audio.play('skillhit', e.x);
         break;
+      case 'guard':
+        if (e.state === 'hold') this.guards.hold(e.guard, e.enemy!, show); else this.guards.leave(e.guard, e.state === 'broken', show);
+        break;
       case 'zone': fx.addZone(e.zone); break;
       case 'end':
         this.endDelay = e.won ? 4 : 2;
         fx.retire();
         this.select(-1);
-        this.aim(false);
+        this.aim(null);
         for (const t of game.towers) t.beams = [];
         game.projectiles = []; // the rules stand still from now on: they would hang in the air
         unfinished.drop(game);
@@ -658,7 +668,7 @@ export class App {
     if (running) { game.advance(sim); this.flush(); }
     if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0 && this.result) this.hud.showEnd(game, this.result, this.result.first); }
     if (running && (this.saveIn -= dt) <= 0) { this.saveIn = SAVE_EVERY; this.keep(); }
-    if (this.aiming && !game.canUseSkill) this.aim(false);
+    if (this.aiming && !game.canUse(this.aiming)) this.aim(null);
 
     const active = running && !this.over;
     this.hover = active && !this.aiming && !this.touch && !this.camera.dragging ? this.pick() : -1;
@@ -667,7 +677,9 @@ export class App {
     const tower = this.selected >= 0 ? game.towerAt(this.selected) : undefined;
     const kind = this.selected >= 0 && !tower ? this.wantKind : null;
     this.towers.preview(kind ? this.selected : null, kind);
-    if (this.aiming) this.towers.showRange(this.ground(), SKILL.radius, 0xff8a35);
+    const aim = this.aiming && this.ground();
+    if (this.aiming === 'guard') this.towers.showRange(aim && game.postOf(aim.x, aim.z), 1.9, 0xffd76a); // on the road, as near as possible
+    else if (this.aiming) this.towers.showRange(aim, SKILLS.fire.radius, 0xff8a35);
     else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
     else if (kind) this.towers.showRange(pads[this.selected], TOWERS[kind].base.range);
     else this.towers.showRange(null);
@@ -681,7 +693,8 @@ export class App {
     const fxDt = this.paused ? 0 : this.started ? dt * Math.min(this.speed, 2) : dt;
     this.world.update(fxDt, now, fx.glow, fx.smoke);
     this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
-    this.towers.update(fxDt, now);
+    this.towers.update(fxDt, now, game.drumT > 0 && !this.over);
+    this.guards.update(this.started ? sim : dt, game.guards, fx);
     this.shots.update(this.show, fxDt, game.projectiles);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);
     fx.update(fxDt, this.stage.camera);
