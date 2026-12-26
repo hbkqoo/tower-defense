@@ -405,21 +405,32 @@ export class Game {
     }
   }
 
-  /** How far an enemy gets that wants to go there: whom a guard stops waits in front of him, three in a row. */
+  /** Where this enemy has to wait in front of the guard, three in a row; null: he does not stop him. */
+  private waitAt(g: Guard, e: Enemy): number | null {
+    if (g.t <= 0 || e.dist >= g.dist || e.def.kind === 'wraith' || e.def.boss) return null;
+    return g.held.get(e) ?? (g.held.size < SKILLS.guard.holds ? g.dist - 1.1 - Math.floor(g.held.size / 3) * 0.9 : null);
+  }
+
+  /** How far along the road an enemy will be after this time, for shots that take a while to land. */
+  private ahead(e: Enemy, time: number): number {
+    const speed = this.speedOf(e);
+    let to = e.dist + speed * time;
+    for (const g of this.guards) {
+      const wait = this.waitAt(g, e);
+      if (wait !== null) to = Math.min(to, Math.max(e.dist, wait) + speed * Math.max(0, time - g.t));
+    }
+    return to;
+  }
+
+  /** How far an enemy gets that wants to go there. */
   private stopped(e: Enemy, to: number): number {
     for (const g of this.guards) {
-      if (g.t <= 0 || e.dist >= g.dist || e.def.kind === 'wraith') continue;
-      const at = g.held.get(e);
-      if (at !== undefined) { to = Math.min(to, Math.max(e.dist, at)); continue; }
-      if (e.def.boss) {
-        if (to >= g.dist - 1.6) { g.t = 0; this.emit({ type: 'guard', guard: g, state: 'broken', enemy: e }); }
-        continue;
-      }
-      const wait = g.dist - 1.1 - Math.floor(g.held.size / 3) * 0.9;
-      if (g.held.size >= SKILLS.guard.holds || to < wait) continue;
-      g.held.set(e, wait);
-      this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e });
-      to = Math.max(e.dist, Math.min(to, wait));
+      // a boss knocks him over in passing: one that is frozen or stunned does not
+      if (e.def.boss && g.t > 0 && to > e.dist && e.dist < g.dist && to >= g.dist - 1.6) { g.t = 0; this.emit({ type: 'guard', guard: g, state: 'broken', enemy: e }); }
+      const wait = this.waitAt(g, e);
+      if (wait === null || to < wait) continue;
+      if (!g.held.has(e)) { g.held.set(e, wait); this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e }); }
+      to = Math.max(e.dist, wait);
     }
     return to;
   }
@@ -574,7 +585,7 @@ export class Game {
   private lob(t: Tower, target: Enemy, slot: number): void {
     const { volley = 1, spread = 0 } = t.stats;
     const duration = 0.75 + Math.hypot(target.x - t.x, target.z - t.z) * 0.045;
-    const p = this.level.path.at(Math.max(0, target.dist + this.speedOf(target) * duration + (slot - (volley - 1) / 2) * spread));
+    const p = this.level.path.at(Math.max(0, this.ahead(target, duration) + (slot - (volley - 1) / 2) * spread));
     this.launch(t, { slot, tx: p.x - p.dz * target.offset, tz: p.z + p.dx * target.offset, duration });
   }
 

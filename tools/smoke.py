@@ -846,7 +846,8 @@ async def touch(r: Run) -> None:
         await r.shot(f"{name}_next")
         # the last wave: no box says who comes next, but there is the most to tell
         await r.ev("(() => { const a = __td.app, g = a.game; window.__wave = g.wave; g.wave = 10; a.hud.toasts.length = 0; a.hud.toastTimer = 0; a.hud.toast('戰吼', '6 座塔被癱瘓 5 秒'); })()")
-        over = "(() => { const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.skill').getBoundingClientRect(); return document.querySelector('.next').hidden && a.width > 0 && !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); })()"
+        await r.pause(500)  # the message moves down once the box is gone
+        over = "(() => { const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.skills').getBoundingClientRect(); return document.querySelector('.next').hidden && a.width > 0 && !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); })()"
         r.check(f"{name}: messages and the skill button do not cover each other in the last wave", await r.until(over, 5))
         await r.ev("__td.app.game.wave = __wave")
         cdp = await context.new_cdp_session(p)
@@ -884,21 +885,23 @@ async def combos(r: Run) -> None:
     """Towers that work together: every combo comes up in a real battle, with its word, its news and its line in the panel."""
     p = r.page
     ids = ["shatter", "burst", "conduct", "weakpoint", "scatter", "radiance"]
-    await r.open("q=medium")
+    # endless, or a battle in which one of them is late is over before it comes
+    await r.open("q=medium", storage={"td.progress": CLEARED})
+    await p.click("[data-mode=endless]")
     await r.start()
     await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; window.__words = {}; window.__most = 0;
       new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList.contains('combo')) __words[n.classList[1]] ??= n.textContent; __most = Math.max(__most, document.querySelectorAll('.floaters .combo').length); }).observe(document.querySelector('.floaters'), { childList: true });
       const mid = g.level.path.at(g.level.path.length * 0.45), near = [...g.level.pads.keys()].sort((i, j) => Math.hypot(g.level.pads[i].x - mid.x, g.level.pads[i].z - mid.z) - Math.hypot(g.level.pads[j].x - mid.x, g.level.pads[j].z - mid.z));
-      window.__near = near; for (const [i, [kind, branch]] of [['frost', 'b'], ['cannon'], ['poison'], ['catapult'], ['storm'], ['axe'], ['musket'], ['holy'], ['catapult', 'b']].entries()) { const t = g.build(near[i], kind); if (branch) { g.upgrade(t, branch); g.upgrade(t, branch); } }
+      window.__near = near; for (const [i, [kind, branch]] of [['frost', 'b'], ['cannon'], ['poison'], ['catapult'], ['storm'], ['axe'], ['musket'], ['holy'], ['catapult', 'b'], ['frost', 'b']].entries()) { const t = g.build(near[i], kind); if (branch) { g.upgrade(t, branch); g.upgrade(t, branch); } }
       a.flush(); a.callWave(); a.game.callWave(); })()""")
     await p.keyboard.press("f")
-    seen = await r.until("(() => { const g = __td.app.game; g.lives = 20; if (g.canCallWave) g.callWave(); return Object.keys(__words).length === 6; })()", 100)
+    seen = await r.until("(() => { const g = __td.app.game; g.lives = 999; if (g.canCallWave) g.callWave(); return Object.keys(__words).length === 6; })()", 100)
     r.check("all six combos come up in a battle", seen, await r.ev("__words"))
     await r.shot("battle")
     r.check("the first time, a message explains the combo", await r.until("document.querySelector('.toast').textContent.includes('連攜：')", 30))
     r.check("only a few words at a time", await r.ev("__most") <= 12, await r.ev("__most"))
     r.check("a combo counts as explained once its message has been on the screen, not before", await r.ev("(() => { const told = (localStorage['td.combos'] ?? '').split(',').filter(Boolean), waiting = __td.app.hud.toasts.flatMap((t) => t.combo ?? []); return told.length > 0 && !told.some((id) => waiting.includes(id)) && new Set([...told, ...waiting]).size === 6 && told.length + waiting.length === 6; })()"), await r.ev("[localStorage['td.combos'], __td.app.hud.toasts.map((t) => t.combo)]"))
-    await r.until("(() => { __td.app.game.lives = 20; return localStorage['td.combos'].split(',').length === 6; })()", 60)
+    await r.until("(() => { __td.app.game.lives = 999; return localStorage['td.combos'].split(',').length === 6; })()", 60)
     r.check("the browser remembers which ones have been explained", sorted((await r.ev("localStorage['td.combos']") or "").split(",")) == sorted(ids))
     lines = {}
     for i, kind in enumerate(["frost", "cannon", "poison", "catapult", "storm", "axe", "musket", "holy"]):
@@ -908,7 +911,7 @@ async def combos(r: Run) -> None:
     await r.shot("panel")
 
     await r.ev("(() => { const a = __td.app; a.hud.toasts.length = 0; window.__late = []; const old = a.hud.announceCombo.bind(a.hud); a.hud.announceCombo = (id) => { __late.push(id); old(id); }; window.__words = {}; })()")
-    await r.until("(() => { const g = __td.app.game; g.lives = 20; if (g.canCallWave) g.callWave(); return Object.keys(__words).length >= 2; })()", 40)
+    await r.until("(() => { const g = __td.app.game; g.lives = 999; if (g.canCallWave) g.callWave(); return Object.keys(__words).length >= 2; })()", 40)
     r.check("the words go on, the explanations do not", await r.ev("Object.keys(__words).length >= 2 && __late.length === 0"), await r.ev("[__words, __late]"))
 
 
