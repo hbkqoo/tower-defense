@@ -85,14 +85,15 @@ export const boss2: EnemyLook = {
 
 // ---- 南瓜領主 傑克: a burning jack-o'-lantern on a scarecrow, battered top hat, scythe
 const PUMPKIN = 0xff8a1c;
-export const boss3: EnemyLook = {
+/** flame: the fire in his head, and on his blade: green for those that are not him */
+const scarecrow = (flame: number, edge: number, rim: number, aura: EnemyLook['aura']): EnemyLook => ({
   base: 'Rogue',
   sources: [{ file: 'Rogue', include: /Arm|Leg|Body/, look: { dye: 0x6a4a2a, dyeFrom: 0.1, tint: 0xd8c8b0 } }],
-  look: { tint: 0xffffff, sat: 0.95, rim: 0xffa040, rimPower: 0.5 }, eyes: [1, 1, 1], scale: 2.4, head: 0.92, walk: 'Walking_D_Skeletons', height: 5.6, hold: [SHOULDERED],
+  look: { tint: 0xffffff, sat: 0.95, rim, rimPower: 0.5 }, eyes: [1, 1, 1], scale: 2.4, head: 0.92, walk: 'Walking_D_Skeletons', height: 5.6, hold: [SHOULDERED],
   attach: [
     { prop: 'Halloween/pumpkin_orange_jackolantern', bone: 'head', at: [0, -0.06, 0.14], turn: [-0.45, 0, 0], look: { metal: 0, tint: 0xffd0a0, sat: 1.25 } },
     { shape: () => [
-      ...of(0xffb030, lit(4), put(put(ball(0.56, 2), [0, 0.52, 0.09], [0, 0, 0], [1.02, 0.92, 1.05]), [0, -0.06, 0.14], [-0.45, 0, 0])),
+      ...of(flame, lit(4), put(put(ball(0.56, 2), [0, 0.52, 0.09], [0, 0, 0], [1.02, 0.92, 1.05]), [0, -0.06, 0.14], [-0.45, 0, 0])),
       ...[cyl(0.5, 0.5, 0.05, 12), put(cyl(0.34, 0.27, 0.56, 10), [0, 0.28, 0]), put(cyl(0.33, 0.35, 0.09, 10), [0.03, 0.58, 0.02], [0.12, 0, -0.2])].flatMap((g) => of(0x2a2036, CLOTH, put(g, [0.1, 0.94, -0.5], [-0.8, 0, -0.2]))),
       ...of(0xf0600c, { ...CLOTH, glow: 0.3 }, put(put(cyl(0.3, 0.285, 0.14, 10), [0, 0.1, 0]), [0.1, 0.94, -0.5], [-0.8, 0, -0.2])),
     ], bone: 'head' },
@@ -108,11 +109,14 @@ export const boss3: EnemyLook = {
     { shape: () => [
       ...of(0x5a3c1e, WOOD, horn([[0, -0.75, 0], [0.04, 0.2, 0], [-0.05, 1.1, 0], [0.03, 1.9, 0]], 0.055, { sides: 6, steps: 7, tip: 0.8 })),
       ...of(0xd4dae4, STEEL, put(plate(crescent(1.3, 0.34, 0.2, 1.8, 10), 0.07, 0.03), [-0.02, 0.58, 0])),
-      ...of(0xffa030, lit(0.8), put(plate(crescent(1.34, 0.06, 0.2, 1.8, 10), 0.045), [-0.02, 0.58, 0])),
+      ...of(edge, lit(0.8), put(plate(crescent(1.34, 0.06, 0.2, 1.8, 10), 0.045), [-0.02, 0.58, 0])),
     ], bone: 'handslotr', turn: [0, -1.5, 0] },
   ],
-  aura: { color: [3.4, 1.3, 0.1], rate: 46, size: 0.17 },
-};
+  aura,
+});
+export const boss3 = scarecrow(0xffb030, 0xffa030, 0xffa040, { color: [3.4, 1.3, 0.1], rate: 46, size: 0.17 });
+/** One of the two that only look like him. */
+export const jack = scarecrow(0x30ff90, 0x40ff9a, 0x50ffa0, { color: [0.3, 3, 1], rate: 40, size: 0.17 });
 
 // ---- 血斧蠻王 古倫: a mountain of a man under the skin of a bear, whose open jaws rest on his brow; bone shoulders, a red loincloth, a double axe
 const FUR = 0x4a3024;

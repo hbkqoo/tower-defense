@@ -1,8 +1,9 @@
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, combosOf, hpScale, isSkillPair,
-  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, combosOf, hpScale, isSkillPair,
+  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type FeatId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from './config';
 import { LOOT, LOOT_IDS, RARITY, SPOILS, lootDef, offersBefore, tune, type LootId } from './loot';
+import { Feats, type Feat } from './feats';
 import { Squads, type Post, type Soldier } from './soldiers';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
@@ -25,6 +26,10 @@ export interface Enemy {
   /** seconds until it strikes a soldier again */
   blow: number;
   castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
+  /** lords: the great blow that is under way, and seconds until the next one */
+  feat: Feat | null; featCd: number;
+  /** conjured up by this lord, for so many seconds */
+  lord: Enemy | null; life: number;
 }
 export interface Tower {
   id: number; pad: number; kind: TowerKind; x: number; z: number; level: number; branch: Branch | null; stats: TowerStats; spent: number;
@@ -59,6 +64,7 @@ export type GameEvent =
   | { type: 'wave'; index: number; boss: boolean } | { type: 'waveCleared'; index: number; bonus: number } | { type: 'spawn'; enemy: Enemy; revived: boolean }
   | { type: 'hit'; enemy: Enemy; amount: number; damage: DamageType; shield: boolean } | { type: 'shieldBreak'; enemy: Enemy } | { type: 'death'; enemy: Enemy; tower: Tower | null; reward: number }
   | { type: 'leak'; enemy: Enemy; lives: number } | { type: 'cast'; enemy: Enemy; time: number } | { type: 'roar'; enemy: Enemy; towers: Tower[] }
+  | { type: 'feat'; enemy: Enemy; id: FeatId; state: 'wind' | 'act' | 'end' | 'foiled'; /** what it was */ was?: Feat } | { type: 'drink'; enemy: Enemy; from: Enemy[]; heal: number } | { type: 'fade'; enemy: Enemy }
   | { type: 'build'; tower: Tower } | { type: 'upgrade'; tower: Tower } | { type: 'sell'; tower: Tower; refund: number }
   | { type: 'shoot'; tower: Tower; projectile: Projectile } | { type: 'impact'; projectile: Projectile; x: number; z: number } | { type: 'strike'; projectile: Projectile; enemy: Enemy }
   | { type: 'chain'; tower: Tower; points: { x: number; z: number; id: number }[] } | { type: 'smite'; tower: Tower; x: number; z: number; r: number }
@@ -74,7 +80,7 @@ type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [ste
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -110,6 +116,7 @@ export class Game {
   enemies: Enemy[] = [];
   towers: Tower[] = [];
   readonly squads = new Squads(this);
+  readonly feats = new Feats(this);
   projectiles: Projectile[] = [];
   zones: Zone[] = [];
   private strikes: { x: number; z: number; t: number; damage: number }[] = [];
@@ -343,6 +350,7 @@ export class Game {
     if (id === 'drum') this.drumT = this.timeOf('drum');
     if (id === 'ice') for (const e of this.enemies) {
       if (!this.hittable(e)) continue;
+      if (e.feat?.id === 'charge') this.feats.foil(e);
       if (e.def.boss) this.applyEffects(e, { slow: SKILLS.ice.slow, slowTime: SKILLS.ice.slowTime * this.blessing }, null); else e.freezeT = Math.max(e.freezeT, SKILLS.ice.freeze * this.blessing);
     }
     return true;
@@ -402,7 +410,7 @@ export class Game {
   private get over(): boolean { return this.phase === 'won' || this.phase === 'lost'; }
   newId(): number { return this.nextId++; }
   emit(e: GameEvent): void { this.events.push(e); }
-  private random(): number { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
+  random(): number { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
 
   private step(): void {
     if (this.phase !== 'playing' || this.offer) return;
@@ -457,14 +465,14 @@ export class Game {
     }
   }
 
-  private spawn(def: EnemyDef, wave: number, dist: number, offset: number, emerge: number, hpFraction = 1, revived = false): Enemy {
+  spawn(def: EnemyDef, wave: number, dist: number, offset: number, emerge: number, hpFraction = 1, revived = false): Enemy {
     if (def.boss) offset = 0;
     const d = DIFFICULTIES[this.difficulty];
     const scale = hpScale(wave, def.kind) * (1 + SPOILS.hp * offersBefore(wave, this.mode)) * d.hp * (def.boss ? 1 : this.level.hp);
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false, feat: null, featCd: def.boss ? FEATS[def.boss.feat].first : 0, lord: null, life: Infinity,
     };
     this.place(e);
     this.enemies.push(e);
@@ -472,7 +480,7 @@ export class Game {
     return e;
   }
 
-  private place(e: Enemy): void {
+  place(e: Enemy): void {
     const p = this.level.path.at(e.dist);
     e.dx = p.dx; e.dz = p.dz;
     e.x = p.x - p.dz * e.offset;
@@ -480,17 +488,19 @@ export class Game {
   }
 
   speedOf(e: Enemy): number {
-    if (e.emerge > 0 || e.freezeT > 0 || e.stunT > 0 || e.castT > 0 || e.push > 0) return 0;
+    if (e.emerge > 0 || e.freezeT > 0 || e.stunT > 0 || e.castT > 0 || e.push > 0 || this.feats.rooted(e)) return 0;
+    if (this.feats.charging(e)) return FEATS.charge.speed;
     return e.speed * (1 + this.has('wrath') * LOOT.wrath.speed - this.has('chains') * LOOT.chains.slow) * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0));
   }
 
   /** Is there anything that keeps it from striking? */
-  ableToFight(e: Enemy): boolean { return this.hittable(e) && e.freezeT <= 0 && e.stunT <= 0 && e.castT <= 0 && e.push <= 0; }
+  ableToFight(e: Enemy): boolean { return this.hittable(e) && e.freezeT <= 0 && e.stunT <= 0 && e.castT <= 0 && e.push <= 0 && !e.feat; }
 
   hittable(e: Enemy): boolean { return !e.dead && e.emerge <= 0; }
 
   private stepEnemy(e: Enemy, dt: number): void {
     if (e.emerge > 0) { e.emerge -= dt; return; }
+    if (e.lord && (e.life -= dt) <= 0) { this.feats.fade(e); return; }
     if (e.burnT > 0) { e.burnT -= dt; this.damage(e, e.burnDps * dt, 'magic', e.burnBy, 0, true); if (e.dead) return; }
     if (e.poison.length) {
       for (const p of e.poison) { p.t -= dt; this.damage(e, p.dps * dt, 'magic', p.by, 0, true); if (e.dead) return; }
@@ -507,6 +517,7 @@ export class Game {
       e.push -= d;
     } else e.dist = this.stopped(e, e.dist + this.speedOf(e) * dt);
     this.place(e);
+    if (this.feats.charging(e)) this.feats.charge(e);
     if (e.castT > 0 && e.freezeT <= 0 && e.stunT <= 0) { e.castT -= dt; if (e.castT <= 0) this.finishCast(e); }
     e.freezeT = Math.max(0, e.freezeT - dt);
     e.stunT = Math.max(0, e.stunT - dt);
@@ -515,7 +526,8 @@ export class Game {
       e.castCd -= dt;
       if (e.castCd <= 0 && this.raisable(e).length) { e.castT = MAGE.castTime; e.castCd = raise.interval; this.emit({ type: 'cast', enemy: e, time: MAGE.castTime }); }
     }
-    if (boss && e.castT <= 0 && e.phase < boss.phases.length && e.hp / e.maxHp <= boss.phases[e.phase]) {
+    if (boss) this.feats.step(e, dt);
+    if (boss && e.castT <= 0 && !e.feat && e.phase < boss.phases.length && e.hp / e.maxHp <= boss.phases[e.phase]) {
       e.phase++;
       e.castT = boss.castTime;
       this.emit({ type: 'cast', enemy: e, time: boss.castTime });
@@ -524,6 +536,7 @@ export class Game {
       e.dead = true;
       this.lives = Math.max(0, this.lives - e.def.leak);
       this.emit({ type: 'leak', enemy: e, lives: this.lives });
+      if (boss) this.feats.vanish(e);
       if (this.lives === 0 && !this.rekindle()) this.finish(false);
     }
   }
@@ -540,7 +553,7 @@ export class Game {
 
   /** Where this enemy has to wait in front of the guard, three in a row; null: he does not stop him. */
   private waitAt(g: Guard, e: Enemy): number | null {
-    if (g.t <= 0 || e.dist >= g.dist || e.def.kind === 'wraith' || e.def.boss) return null;
+    if (g.t <= 0 || e.dist >= g.dist || e.def.kind === 'wraith' || e.def.boss || !e.speed) return null;
     return g.held.get(e) ?? (g.held.size < SKILLS.guard.holds ? g.dist - 1.1 - Math.floor(g.held.size / 3) * 0.9 : null);
   }
 
@@ -559,7 +572,11 @@ export class Game {
   private stopped(e: Enemy, to: number): number {
     for (const g of this.guards) {
       // a boss knocks him over in passing: one that is frozen or stunned does not
-      if (e.def.boss && g.t > 0 && to > e.dist && e.dist < g.dist && to >= g.dist - 1.6) { g.t = 0; this.emit({ type: 'guard', guard: g, state: 'broken', enemy: e }); }
+      if (e.def.boss && g.t > 0 && to > e.dist && e.dist < g.dist && to >= g.dist - 1.6) {
+        g.t = 0;
+        this.emit({ type: 'guard', guard: g, state: 'broken', enemy: e });
+        if (this.feats.charging(e)) { this.feats.foil(e); return e.dist; } // but he runs his head against the shield
+      }
       const wait = this.waitAt(g, e);
       if (wait === null || to < wait) continue;
       if (!g.held.has(e)) { g.held.set(e, wait); this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e }); }
@@ -596,7 +613,7 @@ export class Game {
       this.spawn(ENEMIES[id], e.wave, Math.min(at, this.level.path.length - 8), (i % 3 - 1) * 0.9, 1.1);
     });
     const hit = this.towers.filter((t) => Math.hypot(t.x - e.x, t.z - e.z) <= boss.roarRange);
-    for (const t of hit) { t.disabledT = boss.disableTime; t.beams = []; }
+    for (const t of hit) { t.disabledT = Math.max(t.disabledT, boss.disableTime); t.beams = []; }
     this.emit({ type: 'roar', enemy: e, towers: hit });
   }
 
@@ -619,18 +636,19 @@ export class Game {
     const dealt = left * (1 - mitigation);
     if (tower) tower.dealt += soaked + Math.min(dealt, e.hp);
     e.hp -= dealt;
+    if (e.feat && e.hp > 0) this.feats.wound(e, dealt);
     if (!silent) this.emit({ type: 'hit', enemy: e, amount: onShield ? amount : dealt, damage: type, shield: onShield });
     if (e.hp > 0) return;
     e.dead = true;
-    const reward = e.revived ? 0 : Math.round(e.def.reward * (1 + (e.bountyT > 0 ? e.bounty : 0))) + this.has('gravedigger') * LOOT.gravedigger.gold;
+    const reward = e.lord ? 0 : e.revived ? 0 : Math.round(e.def.reward * (1 + (e.bountyT > 0 ? e.bounty : 0))) + this.has('gravedigger') * LOOT.gravedigger.gold;
     this.gold += reward;
-    this.kills++;
-    if (tower) tower.kills++;
+    if (!e.lord) { this.kills++; if (tower) tower.kills++; }
     // the revived stay down, and so do casters and the poisoned
     if (!e.revived && !e.poison.length && !tower?.stats.banish && ['minion', 'rogue', 'warrior'].includes(e.def.kind)) this.corpses.push({ def: e.def, dist: e.dist, offset: e.offset, x: e.x, z: e.z, t: MAGE.corpseTime, wave: e.wave });
     this.emit({ type: 'death', enemy: e, tower, reward });
+    if (e.def.boss) this.feats.vanish(e);
     this.spreadPlague(e);
-    if (this.has('rift')) for (const id of this.skills) this.waits[id] = Math.max(0, this.waits[id] - LOOT.rift.seconds);
+    if (this.has('rift') && !e.lord) for (const id of this.skills) this.waits[id] = Math.max(0, this.waits[id] - LOOT.rift.seconds);
     if (this.has('corpse')) this.blowUp(e, tower);
   }
 
@@ -677,6 +695,7 @@ export class Game {
 
   private stepTower(t: Tower, dt: number): void {
     if (t.disabledT > 0) { t.disabledT -= dt; return; }
+    dt *= this.feats.paceOf(t);
     const s = t.stats;
     t.cooldown -= dt;
     if (s.frenzy) { t.idle += dt; if (t.idle > RULES.frenzyIdle) t.rage = 0; }
@@ -897,7 +916,7 @@ export class Game {
     }
     if (s.brittle && (s.brittle >= e.brittle || e.brittleT <= 0)) { e.brittle = s.brittle; e.brittleT = s.brittleTime!; }
     this.mark(e, s);
-    if (s.knockback && e.firmT <= 0) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
+    if (s.knockback && e.firmT <= 0 && !this.feats.charging(e)) { e.push = s.knockback * e.def.push; e.firmT = RULES.knockbackPause; }
     if (s.poisonDps) this.addPoison(e, { dps: s.poisonDps, t: s.poisonTime!, by: tower, plague: s.plague ?? 0, acid: s.acid ?? 0 }, s.poisonStacks!);
     if (!e.dead && e.burnT > 0 && e.poison.length && (s.burnDps || s.poisonDps) && this.combo('burst', e)) this.damage(e, e.poison.reduce((a, p) => a + p.dps * p.t, 0) * COMBOS.burst.share * this.echo, 'magic', tower);
   }

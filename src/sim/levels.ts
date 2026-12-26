@@ -1,4 +1,4 @@
-import type { BossId, EnemyId, EnemyKind, Mode, Tier } from './config';
+import type { BossId, EnemyId, Mode, Mortal, Tier } from './config';
 import { Path, type Vec2 } from './path';
 
 export type LevelId = 1 | 2 | 3 | 4 | 5;
@@ -137,7 +137,7 @@ export const LEVEL_IDS: readonly LevelId[] = [1, 2, 3, 4, 5];
 
 const BOSSES: readonly BossId[] = ['boss1', 'boss2', 'boss3', 'boss4', 'boss5'];
 /** Endless waves come in a cycle of five themes: swarm, rush, armour, ghosts, boss. */
-const THEMES: ((e: (kind: Exclude<EnemyKind, 'boss'>, weaker?: number) => EnemyId, n: (base: number) => number, boss: BossId) => Group[])[] = [
+const THEMES: ((e: (kind: Mortal, weaker?: number) => EnemyId, n: (base: number) => number, boss: BossId) => Group[])[] = [
   (e, n) => [g(e('minion'), n(22), 0.45), g(e('mage'), n(3), 3, 4), g(e('warrior', 1), n(4), 2, 6)],
   (e, n) => [g(e('rogue'), n(20), 0.4), g(e('wraith', 1), n(8), 0.9, 5)],
   (e, n) => [g(e('warrior'), n(9), 1.6), g(e('mage'), n(3), 3, 5), g(e('minion', 1), n(10), 0.8, 7)],
@@ -151,7 +151,7 @@ export function waveOf(level: Level, index: number, mode: Mode): Wave | null {
   if (mode !== 'endless') return null;
   const n = index - level.waves.length;
   const tier = Math.min(3, 2 + Math.floor((n + level.id - 1) / 5));
-  const id = (kind: Exclude<EnemyKind, 'boss'>, weaker = 0) => `${kind}${Math.max(1, tier - weaker) as Tier}` as EnemyId;
+  const id = (kind: Mortal, weaker = 0) => `${kind}${Math.max(1, tier - weaker) as Tier}` as EnemyId;
   const boss = BOSSES[(level.id - 1 + Math.floor(n / 5) + 1) % BOSSES.length];
   // more and more of them, up to what a screen can hold
   return { groups: THEMES[n % 5](id, (base) => Math.round(base * Math.min(1.6, 1 + n * 0.03)), boss), bonus: 100 + n * 5 };

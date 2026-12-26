@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, float, mix, modelViewMatrix, positionGeometry, smoothstep, step, uv, vec3, vec4 } from 'three/tsl';
-import type { BossId, EnemyId } from '../sim/config';
+import { FEATS, type BossId, type EnemyId } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import type { CharacterFactory, Rig } from './characters';
 import { fateOf, outburst, perish, wayOf, type Fate } from './deaths';
@@ -10,7 +10,7 @@ import { BREAK, LORDS, presence, tread, type Lord, type Tread } from './lords';
 import type { Particles } from './particles';
 
 interface View {
-  enemy: Enemy; rig: Rig; x: number; z: number; yaw: number; clip: string; dying: number; casting: boolean; flash: number; ice: number; burn: number; poison: number; bob: number;
+  enemy: Enemy; rig: Rig; x: number; z: number; yaw: number; clip: string; dying: number; casting: boolean; /** seconds for which he goes on with what he is doing */ held: number; flash: number; ice: number; burn: number; poison: number; bob: number;
   /** how far a blow has thrown it off its feet (radians), sideways and backwards, and how fast it is swinging */
   reelX: number; reelZ: number; reelVX: number; reelVZ: number;
   fate: Fate; /** the way of the last blow */ dx: number; dz: number;
@@ -49,6 +49,7 @@ export class EnemyViews {
   samples(ids: Iterable<EnemyId>): THREE.Object3D[] { return [...ids].flatMap((id) => this.pool.get(id) ?? []).map((r) => r.root); }
 
   spawn(enemy: Enemy, revived: boolean): void {
+    if (enemy.def.id === 'totem') return; // see render/feats.ts
     const look = ENEMY_LOOKS[enemy.def.id];
     const rig = this.pool.get(enemy.def.id)?.pop() ?? this.factory.create(look);
     rig.fx.set(0, 0, 0, 0);
@@ -59,7 +60,7 @@ export class EnemyViews {
     rig.root.visible = true;
     rig.mixer.stopAllAction();
     if (rig.parts.shield) rig.parts.shield.visible = enemy.shield > 0;
-    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, flash: 0, ice: 0, burn: 0, poison: 0, bob: Math.random() * 6, reelX: 0, reelZ: 0, reelVX: 0, reelVZ: 0, fate: 'fall', dx: 0, dz: 0, lord, tread: lord && tread(rig) };
+    const v: View = { enemy, rig, x: enemy.x, z: enemy.z, yaw: Math.atan2(enemy.dx, enemy.dz), clip: '', dying: -1, casting: false, held: 0, flash: 0, ice: 0, burn: 0, poison: 0, bob: Math.random() * 6, reelX: 0, reelZ: 0, reelVX: 0, reelVZ: 0, fate: 'fall', dx: 0, dz: 0, lord, tread: lord && tread(rig) };
     this.views.set(enemy.id, v);
     this.group.add(rig.root);
     if (enemy.emerge <= 0) { this.place(v, 0); return; } // already on the road: a saved game goes on
@@ -101,6 +102,15 @@ export class EnemyViews {
     if (!v) return;
     v.casting = true;
     this.play(v, enemy.def.kind === 'boss' ? 'Taunt' : 'Spellcast_Summon', { once: true, fit: time });
+  }
+
+  /** A lord does something that belongs to his great blow. */
+  pose(enemy: Enemy, clip: string, time: number, o: { speed?: number; fit?: number } = {}): void {
+    const v = this.views.get(enemy.id);
+    if (!v) return;
+    v.held = time;
+    v.casting = false;
+    this.play(v, clip, { once: true, fade: 0.12, ...(o.speed ? { speed: o.speed } : { fit: o.fit ?? time }) });
   }
 
   /** by: the tower that did it, or null for the sacred fire; from: where the blow came from. */
@@ -192,15 +202,18 @@ export class EnemyViews {
       this.place(v, dt);
       const rising = e.emerge > 0 && !over;
       if (v.casting && (over || e.castT <= 0)) v.casting = false;
-      if (!rising && !v.casting) {
+      v.held = over ? 0 : Math.max(0, v.held - dt);
+      if (!rising && !v.casting && !v.held) {
         const clip = look.walk;
         const natural = this.factory.stride.get(clip)! * look.scale * (look.wide ?? 1) * (0.2 + 0.8 * (look.legs ?? 1));
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
+        else if (game.feats.charging(e)) this.play(v, 'Running_B', { speed: FEATS.charge.speed / (this.factory.stride.get('Running_B')! * look.scale), fade: 0.12 });
+        else if (e.feat?.id === 'throne') this.play(v, 'Spellcasting', { speed: 0.8, fade: 0.25 });
         else if (game.squads.stops(e) || game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at whoever bars the way
         else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
-      rig.mixer.update(halted ? 0 : dt);
+      rig.mixer.update(halted && !v.held ? 0 : dt); // whoever reels is stunned, but not stiff
       if (!halted) for (const s of look.spin ?? []) rig.parts[s.part].rotation[s.axis] += s.speed * dt;
       rig.head.scale.setScalar(rig.headScale);
       // a blow throws it back; it swings upright again

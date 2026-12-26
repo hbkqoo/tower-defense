@@ -280,11 +280,14 @@ export const FORMS: readonly [level: 1 | 2 | 3, branch: Branch | null][] = [[1, 
 export const statsOf = (kind: TowerKind, level: number, branch: Branch | null): TowerStats => (level === 1 ? TOWERS[kind].base : TOWERS[kind].paths[branch!][level - 2]);
 
 // ---- enemies ---------------------------------------------------------------
-export type EnemyKind = 'minion' | 'rogue' | 'warrior' | 'mage' | 'wraith' | 'boss';
+export type EnemyKind = 'minion' | 'rogue' | 'warrior' | 'mage' | 'wraith' | 'boss' | 'conjured';
 export type Tier = 1 | 2 | 3;
 export type BossId = 'boss1' | 'boss2' | 'boss3' | 'boss4' | 'boss5';
 /** Every id has a look of its own (render/recipes). */
-export type EnemyId = `${Exclude<EnemyKind, 'boss'>}${Tier}` | BossId;
+export type EnemyId = `${Mortal}${Tier}` | BossId | ConjuredId;
+/** What a lord conjures up in the middle of a fight. It never comes with a wave. */
+export type ConjuredId = 'totem' | 'jack';
+export type Mortal = Exclude<EnemyKind, 'boss' | 'conjured'>;
 
 export interface EnemyDef {
   id: EnemyId; kind: EnemyKind; tier: Tier; name: string; desc: string; hp: number; speed: number; reward: number; leak: number; radius: number;
@@ -296,11 +299,11 @@ export interface EnemyDef {
   /** 0 = cannot be thrown back, 1 = full distance */
   push: number;
   raise?: { interval: number; range: number; hp: number; count: number };
-  boss?: { phases: readonly number[]; summon: readonly EnemyId[]; roarRange: number; disableTime: number; castTime: number };
+  boss?: { phases: readonly number[]; summon: readonly EnemyId[]; roarRange: number; disableTime: number; castTime: number; feat: FeatId };
 }
 
 type Line = Omit<EnemyDef, 'id' | 'kind' | 'tier'>;
-const line = (kind: Exclude<EnemyKind, 'boss'>, common: Pick<EnemyDef, 'slowEffect' | 'push' | 'resist'>, tiers: [Partial<Line>, Partial<Line>, Partial<Line>]): EnemyDef[] =>
+const line = (kind: Mortal, common: Pick<EnemyDef, 'slowEffect' | 'push' | 'resist'>, tiers: [Partial<Line>, Partial<Line>, Partial<Line>]): EnemyDef[] =>
   tiers.map((t, i) => ({ ...common, armor: 0, ...t, id: `${kind}${(i + 1) as Tier}`, kind, tier: (i + 1) as Tier }) as EnemyDef);
 
 const ALL: EnemyDef[] = [
@@ -330,27 +333,33 @@ const ALL: EnemyDef[] = [
     { name: '噬魂厲鬼', desc: '抵擋 80% 物理傷害，連魔法也能抵擋一些。漏掉會扣 2 點生命。', hp: 300, speed: 2.75, reward: 28, leak: 2, radius: 0.74, armor: 0.8, resist: 0.2 },
   ]),
   {
-    id: 'boss1', kind: 'boss', tier: 3, name: '死靈騎士 莫德雷克', desc: '會召喚亡者，並以戰吼癱瘓附近的塔。減速、冰凍與擊暈的效果較弱。', hp: 8000, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, strike: 70, slowEffect: 0.4, push: 0.15,
-    boss: { phases: [0.7, 0.4], summon: ['minion1', 'minion1', 'minion1', 'minion1', 'minion1', 'minion1'], roarRange: 11, disableTime: 5, castTime: 2.2 },
+    id: 'boss1', kind: 'boss', tier: 3, name: '死靈騎士 莫德雷克', desc: '會召喚亡者，還會揮出亡魂斬讓附近的塔停擺。蓄力時集中火力可以打斷。', hp: 7600, speed: 0.95, reward: 300, leak: 20, radius: 1.5, armor: 0.35, resist: 0.2, strike: 70, slowEffect: 0.4, push: 0.15,
+    boss: { phases: [0.7, 0.4], summon: ['minion1', 'minion1', 'minion1', 'minion1', 'minion1', 'minion1'], roarRange: 11, disableTime: 3, castTime: 2.2, feat: 'slash' },
   },
   {
-    id: 'boss2', kind: 'boss', tier: 3, name: '沼澤巫王 薩爾戈', desc: '魔法抗性很高，會三度召喚幽靈。用物理傷害對付牠。', hp: 8900, speed: 1, reward: 300, leak: 20, radius: 1.4, armor: 0.1, resist: 0.45, strike: 60, slowEffect: 0.4, push: 0.2,
-    boss: { phases: [0.75, 0.5, 0.25], summon: ['wraith1', 'wraith1', 'wraith1', 'wraith1'], roarRange: 9, disableTime: 4, castTime: 2 },
+    id: 'boss2', kind: 'boss', tier: 3, name: '沼澤巫王 薩爾戈', desc: '魔法抗性很高，會召喚幽靈，還會插下圖騰放出毒霧。用物理傷害對付牠。', hp: 8350, speed: 1, reward: 300, leak: 20, radius: 1.4, armor: 0.1, resist: 0.45, strike: 60, slowEffect: 0.4, push: 0.2,
+    boss: { phases: [0.75, 0.5, 0.25], summon: ['wraith1', 'wraith1', 'wraith1', 'wraith1'], roarRange: 9, disableTime: 2.5, castTime: 2, feat: 'mire' },
   },
   {
-    id: 'boss3', kind: 'boss', tier: 3, name: '南瓜領主 傑克', desc: '走得比其他魔王快，會召喚一群刺客往前衝。', hp: 9600, speed: 1.3, reward: 300, leak: 20, radius: 1.4, armor: 0.25, resist: 0.25, strike: 60, slowEffect: 0.5, push: 0.2,
-    boss: { phases: [0.7, 0.4], summon: ['rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2'], roarRange: 10, disableTime: 4, castTime: 1.8 },
+    id: 'boss3', kind: 'boss', tier: 3, name: '南瓜領主 傑克', desc: '走得比其他魔王快，會召喚刺客，還會變出兩個分身。燃著橘火的才是真身。', hp: 10550, speed: 1.3, reward: 300, leak: 20, radius: 1.4, armor: 0.25, resist: 0.25, strike: 60, slowEffect: 0.5, push: 0.2,
+    boss: { phases: [0.7, 0.4], summon: ['rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2', 'rogue2'], roarRange: 10, disableTime: 2.5, castTime: 1.8, feat: 'split' },
   },
   {
-    id: 'boss4', kind: 'boss', tier: 3, name: '血斧蠻王 古倫', desc: '護甲極厚，戰吼範圍大，會帶出骷髏戰士。用魔法傷害對付牠。', hp: 7100, speed: 0.75, reward: 300, leak: 20, radius: 1.6, armor: 0.6, resist: 0.1, strike: 100, slowEffect: 0.4, push: 0.1,
-    boss: { phases: [0.7, 0.4], summon: ['warrior1', 'warrior1', 'warrior1', 'warrior1'], roarRange: 12.5, disableTime: 6, castTime: 2.2 },
+    id: 'boss4', kind: 'boss', tier: 3, name: '血斧蠻王 古倫', desc: '護甲極厚，會沿著道路衝鋒撞飛士兵。擊暈能擋下他，請用魔法傷害對付。', hp: 4600, speed: 0.75, reward: 300, leak: 20, radius: 1.6, armor: 0.6, resist: 0.1, strike: 100, slowEffect: 0.4, push: 0.1,
+    boss: { phases: [0.7, 0.4], summon: ['warrior1', 'warrior1', 'warrior1', 'warrior1'], roarRange: 12.5, disableTime: 6, castTime: 2.2, feat: 'charge' },
   },
   {
-    id: 'boss5', kind: 'boss', tier: 3, name: '亡者之王 維洛斯', desc: '統御所有亡者。會三度召喚禁軍與死靈祭司，並癱瘓大片的塔。', hp: 10600, speed: 0.9, reward: 300, leak: 20, radius: 1.7, armor: 0.42, resist: 0.42, strike: 90, slowEffect: 0.35, push: 0.1,
-    boss: { phases: [0.8, 0.55, 0.3], summon: ['minion3', 'minion3', 'mage2', 'minion3', 'minion3'], roarRange: 13, disableTime: 6, castTime: 2.4 },
+    id: 'boss5', kind: 'boss', tier: 3, name: '亡者之王 維洛斯', desc: '統御所有亡者。會張開護盾，吸取身邊亡者來回血。先清掉他的隨從。', hp: 12700, speed: 0.9, reward: 300, leak: 20, radius: 1.7, armor: 0.42, resist: 0.42, strike: 90, slowEffect: 0.35, push: 0.1,
+    boss: { phases: [0.8, 0.55, 0.3], summon: ['minion3', 'minion3', 'mage2', 'minion3', 'minion3'], roarRange: 13, disableTime: 4, castTime: 2.4, feat: 'throne' },
   },
 ];
-export const ENEMIES = Object.fromEntries(ALL.map((d) => [d.id, d])) as Record<EnemyId, EnemyDef>;
+/** Hit points and speed come from the lord. The totem stands still and cannot be moved. */
+const CONJURED: EnemyDef[] = [
+  { id: 'totem', kind: 'conjured', tier: 1, name: '沼澤圖騰', desc: '散出毒霧，霧裡的塔攻擊變慢。打掉它，霧就散了。', hp: 1, speed: 0, reward: 0, leak: 0, radius: 0.9, armor: 0, resist: 0, slowEffect: 0, push: 0 },
+  { id: 'jack', kind: 'conjured', tier: 3, name: '南瓜分身', desc: '傑克的幻影，臉上燃著綠火。真正的傑克燃著橘色的火。', hp: 1, speed: 1, reward: 0, leak: 1, radius: 1.2, armor: 0, resist: 0, strike: 14, slowEffect: 1, push: 0.6 },
+];
+export const ENEMIES = Object.fromEntries([...ALL, ...CONJURED].map((d) => [d.id, d])) as Record<EnemyId, EnemyDef>;
+/** All that come with the waves. */
 export const ENEMY_IDS = ALL.map((d) => d.id);
 
 /**
@@ -361,6 +370,23 @@ export const ENEMY_IDS = ALL.map((d) => d.id);
 export const SQUAD = { from: 5, before: 4, gap: 1.25, grasp: 1.6, speed: 3.6, every: 1, bossEvery: 1.4, bossReach: 2.4, calm: 3, rest: 0.1 };
 /** Later waves hit harder, but not by as much as they are harder to kill. */
 export const strikeScale = (wave: number): number => Math.sqrt(hpScale(wave, 'minion'));
+
+export type FeatId = 'slash' | 'mire' | 'split' | 'charge' | 'throne';
+/**
+ * The great blow of each lord. first, every: seconds after he has appeared, and between two of them; wind: how long everybody can see it coming;
+ * stagger: how long he reels when it has been foiled. desc: what happens; tip: what helps against it.
+ */
+export const FEATS = {
+  /** the nearest towers fall silent, unless he loses this share of his life before the sword comes down */
+  slash: { name: '亡魂斬', desc: '劍落下時，最近的幾座塔會停擺。', tip: '集中火力，在劍落下前打斷他！', first: 9, every: 17, wind: 3, towers: 3, range: 12, disable: 6, break: 0.045, stagger: 2 },
+  /** a totem on the road, whose fog slows the towers around it */
+  mire: { name: '腐沼毒霧', desc: '圖騰散出毒霧，霧裡的塔攻擊變慢。', tip: '打掉圖騰，毒霧就會散去。', first: 9, every: 19, wind: 2, reach: 9, radius: 7, slow: 0.5, hp: 0.06, life: 14 },
+  /** three of him, of whom two are not real */
+  split: { name: '南瓜分身', desc: '三個傑克只有一個是真的。', tip: '真身燃著橘火，血量也最高。', first: 8, every: 17, wind: 1.6, copies: 2, gap: 2.8, hp: 0.06, life: 20, room: 14 },
+  charge: { name: '狂暴衝鋒', desc: '沿著道路直衝，撞飛擋路的士兵。', tip: '擊暈他，或用聖殿守衛、寒冰擋下！', first: 9, every: 16, wind: 2.6, length: 8, speed: 8, room: 14, stagger: 1.6, brittle: 0.15, blow: 1.6 },
+  /** as long as his shield holds he drinks from the dead around him: this share of his life from each of them every second */
+  throne: { name: '靈魂王座', desc: '張開護盾，吸取周圍亡者來回血。', tip: '打破護盾，或先清掉他身邊的亡者。', first: 9, every: 20, wind: 1.4, time: 5, shield: 0.06, range: 9, heal: 0.003, least: 2, most: 5, stagger: 2.5 },
+} as const satisfies Record<FeatId, { name: string; desc: string; tip: string; first: number; every: number; wind: number } & Record<string, number | string>>;
 
 /** How long a fallen enemy can be raised, and how long raising takes. */
 export const MAGE = { corpseTime: 6, castTime: 1.1 };

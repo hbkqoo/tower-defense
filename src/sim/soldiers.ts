@@ -1,5 +1,5 @@
 import { LOOT } from './loot';
-import { SQUAD, strikeScale } from './config';
+import { FEATS, SQUAD, strikeScale } from './config';
 import type { Enemy, Game, Tower } from './game';
 import type { PathSample } from './path';
 
@@ -72,7 +72,7 @@ export class Squads {
 
   /** Who stops this enemy on its way to there, if anybody does. */
   private stopper(e: Enemy, to: number): Soldier | null {
-    if (e.def.boss || e.def.kind === 'wraith') return null;
+    if (e.def.boss || e.def.kind === 'wraith' || !e.speed) return null;
     const mine = this.all.find((s) => s.foes.includes(e));
     if (mine) return mine;
     let best: Soldier | null = null;
@@ -118,7 +118,7 @@ export class Squads {
       if (s.foes.length) { s.foes = s.foes.filter((e) => !e.dead && e.dist >= this.line(s, e) - SQUAD.grasp - 0.4); s.foe = s.foes[0] ?? null; }
       s.hp = Math.min(stats.hp!, s.hp + stats.hp! * dt * ((stats.mend ?? 0) + (s.calm > SQUAD.calm ? SQUAD.rest : 0)));
       this.walk(s, dt);
-      if (s.state === 'post' && s.tower.disabledT <= 0) this.fight(s, dt);
+      if (s.state === 'post' && s.tower.disabledT <= 0) this.fight(s, dt * this.g.feats.paceOf(s.tower));
     }
     for (const e of this.g.enemies) if (e.def.strike && this.g.ableToFight(e)) this.struck(e, dt);
   }
@@ -166,16 +166,26 @@ export class Squads {
     if (e.blow > 0) return;
     e.blow = e.def.boss ? SQUAD.bossEvery : SQUAD.every;
     this.g.emit({ type: 'struck', enemy: e, soldiers: near });
-    for (const s of near) {
-      s.calm = 0;
-      s.hp -= e.def.strike! * strikeScale(e.wave) * (1 - (s.tower.stats.guard ?? 0));
-      if (s.hp > 0) continue;
-      s.hp = 0;
-      s.state = 'down';
-      s.foes = [];
-      s.foe = null;
-      s.t = s.tower.stats.respawn!;
-      this.g.emit({ type: 'fallen', soldier: s, enemy: e });
-    }
+    for (const s of near) this.wound(s, e, 1);
+  }
+
+  private wound(s: Soldier, e: Enemy, times: number): void {
+    s.calm = 0;
+    s.hp -= e.def.strike! * times * strikeScale(e.wave) * (1 - (s.tower.stats.guard ?? 0));
+    if (s.hp > 0) return;
+    s.hp = 0;
+    s.state = 'down';
+    s.foes = [];
+    s.foe = null;
+    s.t = s.tower.stats.respawn!;
+    this.g.emit({ type: 'fallen', soldier: s, enemy: e });
+  }
+
+  /** A lord who charges throws aside whoever stands in his way, each of them once. */
+  fling(e: Enemy, flung: Set<number>): void {
+    const hit = this.all.filter((s) => s.state !== 'down' && !flung.has(s.id) && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach);
+    if (!hit.length) return;
+    this.g.emit({ type: 'struck', enemy: e, soldiers: hit });
+    for (const s of hit) { flung.add(s.id); this.wound(s, e, FEATS.charge.blow); }
   }
 }

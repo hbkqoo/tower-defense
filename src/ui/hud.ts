@@ -2,7 +2,7 @@ import type { Channel } from '../audio';
 import { starsOf, unfinished, type Progress } from '../progress';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, SKILLS, SKILL_IDS, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, isSkillPair, FIRST_SKILLS, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, SKILLS, SKILL_IDS, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, isSkillPair, FIRST_SKILLS, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
@@ -75,7 +75,7 @@ export class Hud {
         </div>
         <button class="boons" data-a="menu" title="這一局的戰利品" hidden></button>
       </div>
-      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
+      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i><s></s></div><div class="feat" hidden><b></b><span></span><div class="feat-track"><i></i></div></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
       <div class="aim plate" hidden><span class="fine">點選<i class="aim-what"></i><small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到<i class="aim-what"></i>再放開<small class="aim-off">再點一次技能鈕取消</small></span></div>
@@ -304,7 +304,9 @@ export class Hud {
         this.bossBar.querySelectorAll('em').forEach((m) => m.remove());
         for (const p of boss.def.boss!.phases) { const mark = document.createElement('em'); mark.style.left = `${p * 100}%`; el(this.bossBar, '.boss-track').append(mark); }
       }
-      el(this.bossBar, 'i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+      el(this.bossBar, '.boss-track i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+      el(this.bossBar, '.boss-track s').style.width = `${boss.maxShield ? (boss.shield / boss.maxShield) * 100 : 0}%`;
+      this.updateFeat(boss);
     }
     this.renderPanel(g);
     if (g.offer) { if (this.heraldTimer > 0) this.unseen = this.lord; }
@@ -326,6 +328,24 @@ export class Hud {
       } else toast.hidden = true;
     }
   }
+
+  /** What the lord is about to do, what helps against it, and how much time is left; for the slash, how close he is to being interrupted. */
+  private updateFeat({ feat, maxHp }: Enemy): void {
+    const box = el(this.bossBar, '.feat');
+    box.hidden = !feat;
+    if (!feat) { delete this.last.feat; return; }
+    if (this.last.feat !== feat.id) {
+      this.last.feat = feat.id;
+      el(box, 'b').textContent = FEATS[feat.id].name;
+      el(box, 'span').textContent = FEATS[feat.id].tip;
+      box.className = `feat ${feat.id}`;
+    }
+    const share = feat.id === 'slash' ? feat.hurt / (maxHp * FEATS.slash.break) : feat.t / feat.total;
+    el(box, 'i').style.width = `${Math.min(1, Math.max(0, share)) * 100}%`;
+  }
+
+  /** Where the bar of the lord ends: words over his head stay below it. */
+  brow(): number { return this.bossBar.hidden ? 0 : this.bossBar.getBoundingClientRect().bottom + 44; }
 
   /** The name of a lord, large, at the moment he appears. */
   herald(def: EnemyDef): void {
@@ -423,7 +443,7 @@ export class Hud {
     this.toastTimer = this.heraldTimer = 0;
     this.unseen = null;
     el(this.root, '.herald').hidden = true;
-    for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss', 'offer', 'boons']) delete this.last[k];
+    for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss', 'feat', 'offer', 'boons']) delete this.last[k];
     el(this.root, '.toast').hidden = true;
     el(this.root, '.aim').hidden = true;
     el(this.root, '.floaters').replaceChildren();

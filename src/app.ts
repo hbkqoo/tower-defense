@@ -11,6 +11,7 @@ import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
 import { ENEMY_LOOKS } from './render/looks/enemies';
+import { FeatViews, announce, drink, fade, foiled, unleash } from './render/feats';
 import { BREAK, LORDS, arrive, topple } from './render/lords';
 import type { Gpu, Quality, QualityName } from './render/quality';
 import { ShotViews } from './render/shots';
@@ -21,7 +22,7 @@ import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
-import { COMBOS, ENEMIES, FIRST_SKILLS, SKILLS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
+import { COMBOS, ENEMIES, FEATS, FIRST_SKILLS, SKILLS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId } from './sim/levels';
 import { LOOT, lootDef, type LootId } from './sim/loot';
@@ -42,6 +43,7 @@ function cast(level: Level, mode: Mode, waves: number): Map<EnemyId, number> {
     for (const g of w.groups) {
       add(g.enemy, Math.ceil(g.count * 0.7));
       for (const id of ENEMIES[g.enemy].boss?.summon ?? []) add(id, 6);
+      if (ENEMIES[g.enemy].boss?.feat === 'split') add('jack', FEATS.split.copies);
     }
   }
   return most;
@@ -56,6 +58,7 @@ export class App {
   readonly towers: TowerViews;
   readonly enemies: EnemyViews;
   readonly guards: GuardViews;
+  readonly feats = new FeatViews();
   readonly soldiers: SoldierViews;
   readonly camera: CameraRig;
   readonly audio = new GameAudio();
@@ -95,14 +98,14 @@ export class App {
 
   constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName, gpu: Gpu) {
     this.fx = new Fx(quality);
-    this.show = { fx: this.fx, play: (name, x, gain) => this.audio.play(name, x, gain), enemyAt: (id) => this.enemies.position(id) };
+    this.show = { fx: this.fx, play: (name, x, gain) => this.audio.play(name, x, gain), enemyAt: (id) => this.enemies.position(id) ?? this.feats.position(id) };
     const workshop = new Workshop(kit);
     this.shots = new ShotViews(workshop, quality.particles);
     this.towers = new TowerViews(workshop, factory, this.show);
     this.enemies = new EnemyViews(factory, this.fx);
     this.guards = new GuardViews(factory);
     this.soldiers = new SoldierViews(factory);
-    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group, this.soldiers.group);
+    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group, this.soldiers.group, this.feats.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
@@ -143,7 +146,7 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? unfinished.peek()!.level : LEVELS[last] ? last : 1;
     this.hud.choose(level);
-    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples(), ...this.soldiers.samples()];
+    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples(), ...this.feats.samples(), ...this.soldiers.samples()];
     try { await this.bring(level, more); } catch (e) {
       if (level === 1) throw e;
       console.error(e); // one map that cannot be loaded must not keep the others shut
@@ -322,6 +325,7 @@ export class App {
     this.shots.clear();
     this.towers.clear();
     this.guards.clear();
+    this.feats.clear();
     this.soldiers.clear();
     this.fx.clear();
     this.hud.reset();
@@ -483,7 +487,7 @@ export class App {
 
   private popup(text: string, x: number, y: number, z: number, cls: string): void {
     const p = this.project(x, y, z);
-    if (p) this.hud.float(text, p.x, p.y, cls);
+    if (p) this.hud.float(text, p.x, cls.startsWith('combo') ? Math.max(p.y, this.hud.brow()) : p.y, cls);
   }
   private project(x: number, y: number, z: number): { x: number; y: number } | null {
     const v = new THREE.Vector3(x, y, z).project(this.stage.camera);
@@ -521,10 +525,11 @@ export class App {
           audio.play('cast', enemy.x);
           fx.later(BREAK, () => { audio.play('roar', enemy.x); this.hud.herald(enemy.def); });
         }
-        if (!this.seen.has(enemy.def.id)) { this.seen.add(enemy.def.id); if (enemy.def.id !== 'minion1') this.hud.announceEnemy(enemy.def.id); }
+        if (!enemy.lord && enemy.def.kind !== 'conjured' && !this.seen.has(enemy.def.id)) { this.seen.add(enemy.def.id); if (enemy.def.id !== 'minion1') this.hud.announceEnemy(enemy.def.id); }
         break;
       }
       case 'hit': {
+        this.feats.hit(e.enemy);
         this.enemies.hit(e.enemy, e.enemy.def.kind === 'boss' ? 0.3 : 0.6, e.amount / e.enemy.maxHp);
         const y = ENEMY_LOOKS[e.enemy.def.id].height * 0.55;
         if (e.shield) fx.burst(e.enemy.x, y, e.enemy.z, 7, 5, COLORS.spark, { size: 0.12, life: 0.3 });
@@ -540,6 +545,7 @@ export class App {
         break;
       case 'death': {
         const { enemy } = e;
+        if (enemy.def.id === 'totem') { this.feats.fell(show, enemy); break; }
         this.enemies.die(enemy, false, e.tower);
         const boss = enemy.def.kind === 'boss';
         const ghost = enemy.def.kind === 'wraith';
@@ -576,6 +582,31 @@ export class App {
         audio.play('cast', e.enemy.x);
         break;
       }
+      case 'feat': {
+        const { enemy, id, state } = e;
+        const { wind } = FEATS[id];
+        if (state === 'wind') {
+          announce(show, enemy, game.level);
+          this.enemies.pose(enemy, id === 'charge' ? 'Taunt' : 'Taunt_Longer', wind);
+        } else if (state === 'act') {
+          unleash(show, enemy, enemy.feat ?? e.was!, game);
+          if (id === 'slash') this.enemies.pose(enemy, '2H_Melee_Attack_Chop', 0.8);
+          else if (id === 'mire') this.enemies.pose(enemy, 'Spellcast_Raise', 0.7);
+        } else if (state === 'foiled') {
+          foiled(show, enemy);
+          this.enemies.pose(enemy, 'Hit_B', FEATS[id as 'slash' | 'charge' | 'throne'].stagger, { speed: 0.7 });
+          this.popup(id === 'slash' ? '打斷！' : id === 'charge' ? '擋下！' : '護盾破碎！', enemy.x, ENEMY_LOOKS[enemy.def.id].height * 0.6, enemy.z, 'combo legend');
+        }
+        break;
+      }
+      case 'drink':
+        drink(show, e.enemy, e.from);
+        if (e.heal > 0) this.popup(`+${Math.round(e.heal)}`, e.enemy.x, ENEMY_LOOKS[e.enemy.def.id].height + 0.6, e.enemy.z, 'heal');
+        break;
+      case 'fade':
+        fade(show, e.enemy);
+        this.enemies.die(e.enemy, true);
+        break;
       case 'roar': {
         const { hot, end } = LORDS[e.enemy.def.id as BossId];
         fx.shake = 0.85;
@@ -750,6 +781,7 @@ export class App {
     this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
     this.towers.update(fxDt, now, game.drumT > 0 && !this.over);
     this.guards.update(this.started ? sim : dt, game.guards, fx);
+    this.feats.update(this.started ? sim : dt, now, game, fx);
     this.soldiers.update(this.started ? sim : dt, now, game, fx);
     this.shots.update(this.show, held ? 0 : fxDt, game.projectiles);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);

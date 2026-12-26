@@ -1085,6 +1085,56 @@ async def barracks(r: Run) -> None:
     r.page = p
 
 
+async def lords(r: Run) -> None:
+    """The great blow of each of the five lords: announced under his bar, seen on the road, and over when it is countered."""
+    p = r.page
+    await r.open("q=low", {"td.skills": "fire,ice"})
+    await r.start()
+    await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; [0, 1, 2, 3, 4, 5].forEach((i) => { const t = g.build(i, 'frost'); t.stats = { ...t.stats, range: 0 }; }); g.callWave(); g.queue = [{ t: 1e9, enemy: 'minion1', wave: 0 }];
+      window.__saw = []; const own = a.handle.bind(a); a.handle = (e) => { if (e.type === 'feat') __saw.push(e.state); own(e); };
+      window.__lord = (id, dist) => { for (const e of g.enemies) e.dead = true; a.enemies.clear?.(); __saw.length = 0; const b = g.spawn(__td.ENEMIES[id], 0, dist, 0, 0); b.hp = b.maxHp = 9000; b.phase = 9; b.featCd = 0.5; window.__b = b; a.camera.set({ x: b.x, z: b.z, dist: 30 }, true);
+        if (id === 'boss5') for (let i = 0; i < 4; i++) { const q = g.spawn(__td.ENEMIES.minion1, 0, dist + 1, i % 3 - 1, 0); q.hp = q.maxHp = 1e6; q.speed = 0; } }; })()""")
+    banner = "document.querySelector('.boss:not([hidden]) .feat:not([hidden])')?.innerText.replaceAll('\\n', ' ') ?? ''"
+    hidden = "!!document.querySelector('.feat').hidden || !!document.querySelector('.boss').hidden"
+    for boss, name in (("boss1", "亡魂斬"), ("boss2", "腐沼毒霧"), ("boss3", "南瓜分身"), ("boss4", "狂暴衝鋒"), ("boss5", "靈魂王座")):
+        await r.ev("(id) => __lord(id, 14)", boss)
+        r.check(f"{name} is announced under the bar of its lord", await r.until(f"({banner}).includes('{name}')", 6), await r.ev(banner))
+        box = await r.ev("(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), f = q('.feat'), t = q('.boss-track'); return [f.top - t.bottom, f.left, innerWidth - f.right, f.width]; })()")
+        r.check(f"{name}: the announcement stands clear below the bar", box[0] >= 0 and min(box[1:3]) >= 0 and box[3] > 150, box)
+        await r.shot(boss)
+        if boss == "boss1":
+            await p.keyboard.press("Escape")
+            t = await r.ev("__b.feat.t")
+            await r.pause(500)
+            r.check("the pause menu holds the blow", await r.ev("__b.feat.t") == t)
+            await p.keyboard.press("Escape")
+            r.check("the sword silences three towers", await r.until("__saw.includes('act') && __td.app.game.towers.filter((t) => t.disabledT > 0).length === 3", 8))
+            await r.ev("(() => { __b.featCd = 0; })()")
+            await r.until("!!__b.feat", 5)
+            await r.ev("__td.app.game.damage(__b, 2000, 'magic', null)")
+            r.check("enough damage interrupts him", await r.until("__saw.at(-1) === 'foiled' && [...document.querySelectorAll('.floaters *')].some((e) => e.textContent === '打斷！')", 3), await r.ev("__saw.join()"))
+        elif boss == "boss2":
+            r.check("the totem stands on the road and its fog slows towers", await r.until("(() => { const g = __td.app.game, e = g.enemies.find((q) => q.def.id === 'totem'); return !!e && e.emerge <= 0 && g.towers.some((t) => g.feats.paceOf(t) < 1); })()", 8))
+            await r.shot("totem")
+            await r.ev("(() => { const g = __td.app.game; g.damage(g.enemies.find((q) => q.def.id === 'totem'), 1e9, 'physical', null); })()")
+            r.check("without the totem the fog is gone", await r.until("(() => { const g = __td.app.game; return !g.enemies.some((q) => q.def.id === 'totem') && g.towers.every((t) => g.feats.paceOf(t) === 1); })()", 3))
+        elif boss == "boss3":
+            r.check("two doubles stand beside him", await r.until("__td.app.game.enemies.filter((q) => q.def.id === 'jack' && q.emerge <= 0).length === 2", 8))
+            await r.shot("jacks")
+            await r.ev("__td.app.game.damage(__b, 1e9, 'magic', null)")
+            r.check("they vanish with him, and so does his bar", await r.until("!__td.app.game.enemies.length && document.querySelector('.boss').hidden", 3))
+        elif boss == "boss4":
+            r.check("he storms along the road", await r.until("__td.app.game.feats.charging(__b)", 8))
+            await p.keyboard.press("h")
+            r.check("the ice stops him", await r.until("__saw.at(-1) === 'foiled' && __b.stunT > 0", 4), await r.ev("[__saw.join(), __td.app.game.waits.ice]"))
+        else:
+            r.check("he drinks from the dead behind his shield, which the bar shows", await r.until("__b.shield > 0 && __b.feat?.healed >= 0 && parseFloat(document.querySelector('.boss-track s').style.width) > 50", 8))
+            await r.shot("throne")
+            await r.ev("__td.app.game.damage(__b, __b.shield + 1, 'magic', null)")
+            r.check("he falls from the throne with his shield", await r.until("__saw.at(-1) === 'foiled' && __b.shield === 0", 3), await r.ev("__saw.join()"))
+        r.check(f"{name}: the announcement goes away", await r.until(hidden, 4))
+
+
 async def panels(r: Run) -> None:
     """The descriptions of the towers differ in length: the building panel must not move away under the pointer."""
     p = r.page
@@ -1203,7 +1253,7 @@ async def loot(r: Run) -> None:
     r.check("cards and row fit every size", not bad, bad)
 
 
-SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "lords": lords, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 
