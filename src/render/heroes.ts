@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { float, normalView, positionViewDirection, uniform } from 'three/tsl';
-import { HEROES, HERO_IDS, TRAITS, type HeroId } from '../sim/heroes';
+import { HERO_IDS, TRAITS, type HeroId } from '../sim/heroes';
 import type { Hero } from '../sim/hero';
 import type { Enemy, Game } from '../sim/game';
 import type { Vec2 } from '../sim/path';
@@ -323,7 +323,7 @@ export class HeroView {
       const e = to[0];
       if (!e) return;
       const p = middle(e), a = Math.random() * 6.283;
-      const from = this.away ?? this;
+      const from = this.away ?? { x: this.x, z: this.z };
       fx.spray(from.x, 1.3, from.z, e.x - from.x, 0.1, e.z - from.z, 16, Math.hypot(e.x - from.x, e.z - from.z) * 6 + 2, 0.08, tone, { size: 0.24, life: 0.2, end, stretch: 0.1, drag: 0 });
       this.away = { x: e.x + Math.cos(a) * 1.1, z: e.z + Math.sin(a) * 1.1, t: 0.24 };
       for (const tilt of [0.9, -0.7]) fx.slash(p.x, p.y + 0.2, p.z, Math.random() * 6.283, 3, 2.1, tone, { width: 0.45, life: 0.24, tilt });
@@ -364,7 +364,7 @@ export class HeroView {
   state(h: Hero, state: 'sent' | 'fallen' | 'risen' | 'grown' | 'spent', { fx, play }: Show): void {
     const [tone, end] = TONE[h.id], { x, z } = h;
     if (state === 'sent') {
-      const p = h.postNear(...((q) => [q.x, q.z] as const)(h.goalAt));
+      const p = h.goalAt;
       fx.ring(p.x, p.z, 0.4, 2.6, 0.5, tone, 0.7);
       play('march', x, 0.7);
     } else if (state === 'fallen') {

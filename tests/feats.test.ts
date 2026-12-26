@@ -288,6 +288,92 @@ describe('the rest of the rules', () => {
     expect(run(g, FEATS.slash.wind - 0.2).some((q) => q.type === 'cast')).toBe(false);
     expect(run(g, 1).some((q) => q.type === 'cast')).toBe(true);
   });
+  it('a phase that he reaches on his throne is not lost, however much he drinks', () => {
+    const g = board({ level: 5 });
+    const e = lord(g, 'boss5', 20, 10000);
+    e.phase = 0;
+    for (let i = 0; i < 5; i++) walker(g, 'minion1', 20.5).speed = 0;
+    until(g, () => !!e.feat);
+    const line = ENEMIES.boss5.boss!.phases[0];
+    e.hp = e.maxHp * (line - 0.005);
+    expect(until(g, () => e.hp / e.maxHp > line).some((q) => q.type === 'cast')).toBe(false);
+    expect(e.feat).not.toBeNull();
+    const rest = until(g, () => !e.feat);
+    expect([...rest, ...run(g, 1)].some((q) => q.type === 'cast')).toBe(true);
+  });
+  it('the king drinks neither from the doubles nor from the totem of another lord, and not while he is frozen', () => {
+    const g = board({ level: 5 });
+    const jack = lord(g, 'boss3', 20, 10000);
+    until(g, () => g.enemies.filter((q) => q.lord === jack).length === 2);
+    const king = walker(g, 'boss5', 20, 10000);
+    expect(g.feats.court(king)).toEqual([]);
+    const h = board({ level: 5 });
+    const e = lord(h, 'boss5', 20, 10000);
+    for (let i = 0; i < 5; i++) walker(h, 'minion1', 20.5).speed = 0;
+    until(h, () => e.feat?.stage === 'act');
+    e.hp = 5000;
+    e.freezeT = 1.5;
+    expect(run(h, 1.3).some((q) => q.type === 'drink')).toBe(false);
+    expect(run(h, 1.5).some((q) => q.type === 'drink')).toBe(true);
+  });
+  it('nobody appears behind a guard', () => {
+    for (let seed = 1; seed < 12; seed++) {
+      const g = board({ level: 3, seed, skills: ['fire', 'guard'] });
+      const e = lord(g, 'boss3', 20, 10000);
+      until(g, () => !!e.feat);
+      const p = g.level.path.at(e.dist + 2);
+      g.useSkill('guard', p.x, p.z);
+      const guard = g.guards[0];
+      until(g, () => g.enemies.length === 3);
+      for (const q of g.enemies) expect(q.dist).toBeLessThan(guard.dist);
+    }
+  });
+  it('what he has conjured up is worth nothing: no gold, and no shorter wait for the skills', () => {
+    const g = board({ level: 3 });
+    g.loot.set('gravedigger', 1).set('rift', 1);
+    const e = lord(g, 'boss3', 20, 10000);
+    until(g, () => g.enemies.length === 3);
+    run(g, 0.5);
+    g.waits.fire = 30;
+    const { gold } = g;
+    const [a] = g.enemies.filter((q) => q.lord === e);
+    g.damage(a, 1e9, 'magic', null);
+    expect(a.dead).toBe(true);
+    expect([g.gold, g.waits.fire]).toEqual([gold, 30]);
+    g.damage(walker(g, 'minion1', 10, 5), 1e9, 'magic', null);
+    expect(g.gold).toBeGreaterThan(gold);
+    expect(g.waits.fire).toBeLessThan(30);
+  });
+  it('nothing pushes him back on his charge, but the cold alone stops him', () => {
+    const g = board({ level: 4 });
+    const e = lord(g, 'boss4', 12, 10000);
+    until(g, () => e.feat?.stage === 'act');
+    g.applyEffects(e, { knockback: 3 }, null);
+    expect(e.push).toBe(0);
+    e.freezeT = 0.4;
+    expect(states(run(g, 0.05))).toEqual(['foiled']);
+  });
+  it('stunned or frozen he does not gather his strength', () => {
+    const g = board();
+    harmless(g, [0, 1, 2]);
+    const e = lord(g, 'boss1', beside(g, 1), 10000);
+    until(g, () => !!e.feat);
+    const { t } = e.feat!;
+    e.stunT = 1; run(g, 0.9);
+    expect(e.feat!.t).toBeCloseTo(t, 1);
+    e.freezeT = 1; run(g, 0.9);
+    expect(e.feat!.t).toBeCloseTo(t, 1);
+  });
+  it('the totem is held by nobody', () => {
+    const g = board({ level: 2, skills: ['fire', 'guard'] });
+    const totem = walker(g, 'totem', 20);
+    const p = g.level.path.at(21);
+    g.useSkill('guard', p.x, p.z);
+    run(g, 1);
+    expect(g.guards[0].held.has(totem)).toBe(false);
+    expect(g.squads.stops(totem)).toBe(false);
+    expect(g.guards[0].t).toBeGreaterThan(0);
+  });
   it('the game is won with the death of the lord, even if his doubles still stand', () => {
     const g = new Game({ level: 3 });
     g.wave = 9; g.callWave();

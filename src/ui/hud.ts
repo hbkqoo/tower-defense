@@ -75,7 +75,7 @@ export class Hud {
         </div>
         <button class="boons" data-a="menu" title="這一局的戰利品" hidden></button>
       </div>
-      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i><s></s></div><div class="feat" hidden><b></b><span></span><div class="feat-track"><i></i></div></div></div>
+      <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i><s></s></div><div class="feat" hidden><b></b><span></span><div class="feat-track"><i></i></div><div class="feat-track break"><s></s></div></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
       <div class="aim plate" hidden><span class="fine">點選<i class="aim-what"></i><small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到<i class="aim-what"></i>再放開<small class="aim-off">再點一次技能鈕取消</small></span></div>
@@ -306,8 +306,9 @@ export class Hud {
       }
       el(this.bossBar, '.boss-track i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
       el(this.bossBar, '.boss-track s').style.width = `${boss.maxShield ? (boss.shield / boss.maxShield) * 100 : 0}%`;
-      this.updateFeat(boss);
+      this.updateFeat(boss, g.enemies.find((e) => e.lord === boss && !e.dead));
     }
+    this.lower();
     this.renderPanel(g);
     if (g.offer) { if (this.heraldTimer > 0) this.unseen = this.lord; }
     else if (this.unseen) { this.herald(this.unseen); this.unseen = null; }
@@ -329,19 +330,27 @@ export class Hud {
     }
   }
 
-  /** What the lord is about to do, what helps against it, and how much time is left; for the slash, how close he is to being interrupted. */
-  private updateFeat({ feat, maxHp }: Enemy): void {
+  /** What the lord is about to do, what helps against it, and how much time is left; for the slash also how close he is to being interrupted. What he has conjured up counts as long as it stands. */
+  private updateFeat({ feat, maxHp }: Enemy, conjured?: Enemy): void {
     const box = el(this.bossBar, '.feat');
-    box.hidden = !feat;
-    if (!feat) { delete this.last.feat; return; }
-    if (this.last.feat !== feat.id) {
-      this.last.feat = feat.id;
-      el(box, 'b').textContent = FEATS[feat.id].name;
-      el(box, 'span').textContent = FEATS[feat.id].tip;
-      box.className = `feat ${feat.id}`;
+    const id = feat?.id ?? (conjured?.def.id === 'totem' ? 'mire' : conjured?.def.id === 'jack' ? 'split' : null);
+    box.hidden = !id;
+    if (!id) { delete this.last.feat; return; }
+    if (this.last.feat !== id) {
+      this.last.feat = id;
+      el(box, 'b').textContent = FEATS[id].name;
+      el(box, 'span').textContent = FEATS[id].tip;
+      box.className = `feat ${id}`;
     }
-    const share = feat.id === 'slash' ? feat.hurt / (maxHp * FEATS.slash.break) : feat.t / feat.total;
-    el(box, 'i').style.width = `${Math.min(1, Math.max(0, share)) * 100}%`;
+    const width = (part: string, share: number) => { el(box, part).style.width = `${Math.min(1, Math.max(0, share)) * 100}%`; };
+    width('i', feat ? feat.t / feat.total : conjured!.life / FEATS[id as 'mire' | 'split'].life);
+    width('s', feat?.id === 'slash' ? feat.hurt / (maxHp * FEATS.slash.break) : 0);
+  }
+
+  /** The words for aiming stand below whatever is said about a lord. */
+  private lower(): void {
+    const aim = el(this.root, '.aim');
+    if (!aim.hidden) aim.style.top = this.bossBar.hidden ? '' : `${this.bossBar.getBoundingClientRect().bottom + 8}px`;
   }
 
   /** Where the bar of the lord ends: words over his head stay below it. */

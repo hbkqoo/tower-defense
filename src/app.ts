@@ -281,7 +281,7 @@ export class App {
     if (!game) { unfinished.drop(saved); this.hud.lostSave(); return; }
     this.begin(game);
     for (const t of game.towers) this.towers.place(t, 'quiet');
-    for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); }
+    for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); announce(this.show, e, game.level); }
     for (const z of game.zones) this.fx.addZone(z);
     for (const p of game.projectiles) { const v = this.towers.view(p.tower); if (v) this.shots.resume(v, p); }
     this.paused = true;
@@ -789,7 +789,8 @@ export class App {
     this.stage.setShocks(fx.shocks);
 
     if (this.started) {
-      const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
+      const lords = game.enemies.filter((q) => q.def.kind === 'boss' && !q.dead);
+      const boss = lords.find((q) => q.feat) ?? lords[0] ?? null; // of two at once, the one against whom there is something to be done
       this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, squad ? 'rally' : (this.aiming as SkillId | null));
       if (this.selected >= 0) { const { x, z } = pads[this.selected]; const p = this.project(x, 1.6, z); const ground = this.project(x, 0, z); if (p && ground) this.hud.placePanel(p.x, p.y, ground.y); }
     }

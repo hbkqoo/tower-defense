@@ -39,6 +39,8 @@ export class Hero {
   get safe(): boolean { return this.act > 0 && (this.id === 'crusader' || this.id === 'assassin'); }
   /** What is still missing for the next level; null: there is none. */
   get next(): number | null { return HERO.steps[this.level - 1] ?? null; }
+  /** the place on the road where he is to stand */
+  get goalAt(): { x: number; z: number } { return this.g.level.path.at(this.goal); }
   get canUlt(): boolean { return this.g.phase === 'playing' && !this.g.offer && this.state !== 'down' && this.wait <= 0 && this.act <= 0; }
 
   // ---- orders ----------------------------------------------------------------
