@@ -919,6 +919,14 @@ async def skills(r: Run) -> None:
     """Two of the four skills go into a game: the choice, both buttons, what each of them does, and what a saved game remembers."""
     p = r.page
     await r.open("q=low")
+    low = []
+    for w, h in ((1600, 900), (1366, 650), (1280, 720), (390, 844), (844, 390)):
+        await p.set_viewport_size({"width": w, "height": h})
+        await r.pause(150)
+        if await r.ev("(() => { const b = document.querySelector('.go[data-a=start]').getBoundingClientRect(); return b.top < 0 || b.bottom > innerHeight; })()"):
+            low.append((w, h))
+    r.check("the button to start is in view without scrolling, on every screen", not low, low)
+    await p.set_viewport_size({"width": 1600, "height": 900})
     on = "[...document.querySelectorAll('.pick.on')].map((b) => b.dataset.pick).join()"
     r.check("the fire and the ice are chosen at first", await r.ev(on) == "fire,ice", await r.ev(on))
     await p.click(".pick.guard")
