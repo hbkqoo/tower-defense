@@ -897,7 +897,8 @@ async def combos(r: Run) -> None:
       window.__near = near; for (const [i, [kind, branch]] of [['frost', 'b'], ['cannon'], ['poison'], ['catapult'], ['storm'], ['axe'], ['musket'], ['holy'], ['catapult', 'b'], ['frost', 'b']].entries()) { const t = g.build(near[i], kind); if (branch) { g.upgrade(t, branch); g.upgrade(t, branch); } }
       a.flush(); a.callWave(); a.game.callWave(); })()""")
     await p.keyboard.press("f")
-    seen = await r.until("(() => { const g = __td.app.game; g.lives = 999; if (g.canCallWave) g.callWave(); return Object.keys(__words).length === 6; })()", 100)
+    # finds make the towers stronger with every wave: tougher enemies, or lightning never gets to jump through a whole crowd
+    seen = await r.until("(() => { const g = __td.app.game; g.lives = 999; for (const e of g.enemies) if (!e.tough) { e.tough = true; e.hp *= 2.5; e.maxHp *= 2.5; } if (g.canCallWave) g.callWave(); return Object.keys(__words).length === 6; })()", 100)
     r.check("all six combos come up in a battle", seen, await r.ev("__words"))
     await r.shot("battle")
     r.check("the first time, a message explains the combo", await r.until("document.querySelector('.toast').textContent.includes('連攜：')", 30))
