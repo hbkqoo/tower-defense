@@ -20,6 +20,8 @@ const LIVE = { rough: 0.7, glow: 0.14 };
 const EYES: [number, number, number] = [1, 1, 1];
 const RIGHT: Bone = 'handslotr';
 const LEFT: Bone = 'handslotl';
+/** The clothes take the dye, the face stays as it was painted. */
+const dressed: typeof body = (file, o = {}) => [...body(file, o).map((s) => ({ ...s, include: /_(Body|Arm.*|Leg.*)$/ })), { file, include: /_Head$/, look: { sat: 0.95 }, thick: o.thick }];
 const wave = (n: number) => ({ ...DYED, wave: n });
 
 /** Hair: a cap over the back of the head, and locks that fall down behind. `crown` leaves the forehead free. */
@@ -251,23 +253,23 @@ const SHOOTER = { ...ONE_HAND, ready: 'Idle_Combat', strike: ['2H_Ranged_Shoot']
 
 export const HERO_LOOKS: Record<HeroLookId, HeroLook> = {
   crusader: {
-    ...ONE_HAND, base: 'Knight', sources: body('Knight', { look: { tint: 0xe8e4e0, dye: 0xb0a8a0, sat: 0.35, metal: 0.45 }, thick: 1.2 }), look: look({ rim: 0xffd070, rimPower: 0.8 }), scale: 1.42, height: 3.35, spark: [4.4, 2.9, 0.9], hold: [GUARD],
+    ...ONE_HAND, base: 'Knight', sources: dressed('Knight', { look: { tint: 0xe8e4e0, dye: 0xb0a8a0, sat: 0.35, metal: 0.45 }, thick: 1.2 }), look: look({ rim: 0xffd070, rimPower: 0.8 }), scale: 1.42, height: 3.35, spark: [4.4, 2.9, 0.9], hold: [GUARD],
     attach: [mace, sunShield, wingedHelm(0xd8dce4, BRIGHT, 0xffffff, 0xffd070), pauldrons(0xd8dce4, BRIGHT, 1.3), tabard(0xb0242c, BRIGHT), cloak(0xb0242c, 1.1)],
   },
   barbarian: {
-    ...ONE_HAND, idle: 'Idle_Combat', base: 'Barbarian', sources: body('Barbarian', { look: { dye: 0x5a4a3c }, thick: 1.12 }), look: look({ rim: 0x9ad0ff, rimPower: 0.8 }), scale: 1.5, height: 3.4, walk: 'Running_B', strike: ['Dualwield_Melee_Attack_Chop', '2H_Melee_Attack_Spin'], lunge: 0.3, spark: [1.4, 2.8, 4.6], blow: 0.66,
+    ...ONE_HAND, idle: 'Idle_Combat', base: 'Barbarian', sources: dressed('Barbarian', { look: { dye: 0x5a4a3c }, thick: 1.12 }), look: look({ rim: 0x9ad0ff, rimPower: 0.8 }), scale: 1.5, height: 3.4, walk: 'Running_B', strike: ['Dualwield_Melee_Attack_Chop', '2H_Melee_Attack_Spin'], lunge: 0.3, spark: [1.4, 2.8, 4.6], blow: 0.66,
     attach: [{ shape: axe({ size: 1.2, double: true, iron: 0x5c6674, edge: 0xd8f0ff, glow: 0.7, rune: 0x4ab0ff }), bone: RIGHT }, { shape: axe({ size: 1.2, double: true, iron: 0x5c6674, edge: 0xd8f0ff, glow: 0.7, rune: 0x4ab0ff }), bone: LEFT }, topknot(0xd8641c), beard(0xd8641c), ...bare(0x2c9cff), wolfPelt, tabard(0x5a4030, 0x9aa2ac), ...bracers(0x5a3a26, 0xb8c0cc, WOOD)],
   },
   sorceress: {
-    ...CASTER, base: 'Mage', sources: body('Mage', { look: { dye: 0xc8301c } }), look: look({ rim: 0xff9040, rimPower: 0.8 }), scale: 1.32, height: 3.1, spark: [5, 1.6, 0.35], hold: [STAFF],
+    ...CASTER, base: 'Mage', sources: dressed('Mage', { look: { dye: 0xc8301c } }), look: look({ rim: 0xff9040, rimPower: 0.8 }), scale: 1.32, height: 3.1, spark: [5, 1.6, 0.35], hold: [STAFF],
     attach: [flameStaff, mane(0xe8481c, { long: 0.95, glow: 0.3 }), emberCrown, robe(0xa81c20, BRIGHT, { wide: 0.72 }), sash(0x5a1424, BRIGHT), { bone: 'chest', shape: () => [...of(0x5a1424, DYED, put(drape({ top: 0.3, bottom: 0.56, height: -0.34, from: 0.9, to: Math.PI * 2 - 0.9, cols: 10, rows: 2 }), [0, 0.12, 0])), ...of(BRIGHT, GOLD, put(gem(0.11, 1.4), [0, 0.02, 0.44])), ...of(0xff8a30, wave(0.08), ...both(put(streamer(0.24, 0.42, 0.95, { drop: 0.75 }), [0.32, 0.05, -0.26], [0.2, -0.25, 0])))] }],
   },
   amazon: {
-    ...ONE_HAND, base: 'Rogue', sources: body('Rogue', { look: { dye: 0x1f9a98 } }), look: look({ rim: 0xffe890, rimPower: 0.8 }), scale: 1.36, height: 3.3, strike: ['Throw'], arrives: 0.45, lunge: 0, hand: 0.62, blow: 0.62, spark: [4.6, 3.8, 1.2], hold: [GUARD],
+    ...ONE_HAND, base: 'Rogue', sources: dressed('Rogue', { look: { dye: 0x1f9a98 } }), look: look({ rim: 0xffe890, rimPower: 0.8 }), scale: 1.36, height: 3.3, strike: ['Throw'], arrives: 0.45, lunge: 0, hand: 0.62, blow: 0.62, spark: [4.6, 3.8, 1.2], hold: [GUARD],
     attach: [{ shape: () => javelin(1.4), bone: RIGHT, turn: [-0.25, 0, 0] }, buckler, quiver, mane(0xf4d060, { long: 1.05, wide: 0.24, locks: 3, glow: 0.3 }), wingedHelm(BRIGHT, 0xfff0c0, 0xf4fbff), pauldrons(BRIGHT, 0x1f9a98, 0.95), tabard(0x1f9a98, BRIGHT), ...bracers(BRIGHT, 0x1f9a98, GOLD)],
   },
   druid: {
-    ...CASTER, base: 'Mage', sources: body('Mage', { look: { dye: 0x7a5a34 } }), look: look({ rim: 0xa8ff70, rimPower: 0.75 }), scale: 1.4, height: 3.5, spark: [1.4, 4, 0.5], hold: [STAFF],
+    ...CASTER, base: 'Mage', sources: dressed('Mage', { look: { dye: 0x7a5a34 } }), look: look({ rim: 0xa8ff70, rimPower: 0.75 }), scale: 1.4, height: 3.5, spark: [1.4, 4, 0.5], hold: [STAFF],
     attach: [livingStaff, antlers, beard(0xb07a44), mane(0x8a5a30, { long: 0.7 }), mossCloak, robe(0x5a4428, LEAF, { wide: 0.6, long: 0.6 }), sash(0x4a3018, 0x9cff5a)],
   },
   bear: {
@@ -275,11 +277,11 @@ export const HERO_LOOKS: Record<HeroLookId, HeroLook> = {
     bend: { spine: [0.16, 0, 0], head: [-0.12, 0, 0] }, attach: bearParts,
   },
   necromancer: {
-    ...CASTER, base: 'Mage', sources: body('Mage', { look: { dye: 0x2c3444, tint: 0xd0dce0 } }), look: look({ rim: 0x70ffe0, rimPower: 0.8 }), scale: 1.36, height: 3.3, spark: [0.8, 4.2, 3.4], hold: [STAFF],
+    ...CASTER, base: 'Mage', sources: dressed('Mage', { look: { dye: 0x2c3444, tint: 0xd0dce0 } }), look: look({ rim: 0x70ffe0, rimPower: 0.8 }), scale: 1.36, height: 3.3, spark: [0.8, 4.2, 3.4], hold: [STAFF],
     attach: [scythe, soulLamp, mane(0xf0f4f4, { long: 1.0, glow: 0.3 }), boneArmour, robe(0x20283a, 0, { wide: 0.72, long: 0.8, rag: 0.3 }), sash(0x3a4a58, SOUL), cloak(0x1c5a58, 1.1)],
   },
   hunter: {
-    ...SHOOTER, base: 'Rogue', sources: body('Rogue', { look: { dye: 0x4a2a5c } }), look: look({ rim: 0xe0a0ff, rimPower: 0.8 }), scale: 1.36, height: 3.15, spark: [3.4, 3.8, 4.8],
+    ...SHOOTER, base: 'Rogue', sources: dressed('Rogue', { look: { dye: 0x4a2a5c } }), look: look({ rim: 0xe0a0ff, rimPower: 0.8 }), scale: 1.36, height: 3.15, spark: [3.4, 3.8, 4.8],
     attach: [greatBow, broadHat(0x3a2448, 0xc83a6a), mane(0x2a1c30, { long: 0.6 }), wrap(0xc83a6a, 1.5), robe(0x3a2448, SILVER, { wide: 0.7, long: 0.66, open: 0.55 }), pauldrons(0x5a5468, SILVER, 0.85), sash(0x5a3420, SILVER)],
   },
   assassin: {
@@ -287,11 +289,11 @@ export const HERO_LOOKS: Record<HeroLookId, HeroLook> = {
     attach: [talon(1), talon(-1), feathers(0x1c2434, VOID), { bone: 'head', shape: () => [...of(0x141c2c, DYED, put(belt(0.545, 1.75, 2.7, 12, 2), [0, 0.48, 0.02])), ...of(VOID, lit(3), ...both(put(box(0.17, 0.055, 0.05), [0.17, 0.42, 0.56], [0, 0.25, 0.25])))] }, wrap(0x1f6aa8, 1.8), sash(0x1f6aa8, SILVER), ...bracers(0x2c3a54, VOID)],
   },
   monk: {
-    ...ONE_HAND, base: 'Barbarian', sources: body('Barbarian', { look: { dye: 0xd8641c } }), look: look({ rim: 0xffc050, rimPower: 0.8 }), scale: 1.36, height: 2.95, idle: 'Unarmed_Idle', ready: 'Idle_Combat', strike: ['1H_Melee_Attack_Chop', 'Dualwield_Melee_Attack_Chop'], lunge: 0.4, spark: [4.8, 3, 0.7], blow: 0.4,
+    ...ONE_HAND, base: 'Barbarian', sources: dressed('Barbarian', { look: { dye: 0xd8641c } }), look: look({ rim: 0xffc050, rimPower: 0.8 }), scale: 1.36, height: 2.95, idle: 'Unarmed_Idle', ready: 'Idle_Combat', strike: ['1H_Melee_Attack_Chop', 'Dualwield_Melee_Attack_Chop'], lunge: 0.4, spark: [4.8, 3, 0.7], blow: 0.4,
     attach: [shaven, ...bare(0xf2c038).slice(0, -1), oneShoulder, beads, ...fists, robe(0xe8761c, 0xf2c038, { wide: 0.62, long: 0.58, open: 0.3 }), sash(0xa82c18, BRIGHT)],
   },
   artificer: {
-    ...SHOOTER, base: 'Rogue', sources: body('Rogue', { look: { dye: 0x9a6a3a }, thick: 1.15 }), look: look({ rim: 0xffb060, rimPower: 0.8 }), scale: 1.28, wide: 1.08, height: 2.9, spark: [5, 2.4, 0.6],
+    ...SHOOTER, base: 'Rogue', sources: dressed('Rogue', { look: { dye: 0x9a6a3a }, thick: 1.15 }), look: look({ rim: 0xffb060, rimPower: 0.8 }), scale: 1.28, wide: 1.08, height: 2.9, spark: [5, 2.4, 0.6],
     attach: [rivetGun, boiler, goggles, buns(0xe06a2c), apron, pauldrons(0x5a606c, COPPER, 0.95), ...bracers(0x6a4024, COPPER, WOOD)],
   },
 };

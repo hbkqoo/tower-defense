@@ -2,7 +2,8 @@
 usage: python tools/gallery.py <base-url> enemies <out.png> [id ...]     studio light: above from the front, below from the angle of the game
        python tools/gallery.py <base-url> towers <out.png> [kind ...]    one row per tower: level 1, then 2 and 3 of path a, b, c; above idle, below while firing and from behind
        python tools/gallery.py <base-url> field <out.png> [id ...]       enemies on the first map, as seen in play: 1600x900 at the usual distance, then a closer look
-       python tools/gallery.py <base-url> faces [id ...]                 writes public/icons/<enemy id>.webp for the interface"""
+       python tools/gallery.py <base-url> heroes <out.png> [id ...]      studio light: above from the front, below from the angle of the game in the middle of a blow
+       python tools/gallery.py <base-url> faces [id ...]                 writes public/icons/<enemy or hero id>.webp for the interface"""
 import asyncio
 import io
 import pathlib
@@ -15,6 +16,7 @@ from shot import ARGS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOWERS = ["ballista", "musket", "cannon", "axe", "catapult", "frost", "poison", "storm", "arcane", "holy", "barracks"]
+HEROES = ["crusader", "barbarian", "sorceress", "amazon", "druid", "necromancer", "hunter", "assassin", "monk", "artificer", "bear"]
 W, H = 1600, 900
 
 # a neutral studio; draw() uses the canvas of the game without its post-processing
@@ -35,12 +37,15 @@ STUDIO = """() => { const { app, stage, THREE } = __td, r = stage.renderer; r.se
 ENEMIES = """([ids, right]) => { const { app } = __td, st = __studio; app.enemies.prewarm(new Map(ids.map((id) => [id, 1])));
   const things = ids.map((id) => { const list = app.enemies.pool.get(id), rig = list[list.length - 1], l = rig.recipe; st.pose(rig, l.walk, 0.3); rig.root.rotation.y = right ? -0.75 : 0.4; return { object: rig.root, zoom: id.startsWith('boss') ? 0.55 : 1 }; });
   st.grid(things, Math.min(5, ids.length), 5, 3.25, right ? 0.84 : 0.25, 1600, 900); }"""
+HERO = """([ids, right]) => { const { app } = __td, st = __studio;
+  const things = ids.map((id) => { const rig = app.heroes.rigOf(id), l = rig.recipe; rig.mixer.stopAllAction(); rig.root.visible = true; st.pose(rig, right ? l.strike[0] : l.idle, right ? 0.45 : 0.3); rig.root.rotation.y = right ? -0.75 : 0.35; return { object: rig.root, zoom: 1 }; });
+  st.grid(things, Math.min(6, ids.length), 4.4, 4.6, right ? 0.84 : 0.2, 1600, 900); }"""
 TOWER = """([kinds, right]) => { const { app } = __td, st = __studio, v = app.towers; __studio.made ??= kinds.flatMap((k) => [[1, null], [2, 'a'], [3, 'a'], [2, 'b'], [3, 'b'], [2, 'c'], [3, 'c']].map(([l, b]) => v.create(k, l, b)));
   const things = __studio.made.map((m) => { for (const c of m.crew) { app.enemies.factory.action(c.rig, c.seat.idle).stop(); app.enemies.factory.action(c.rig, right ? c.seat.fire : c.seat.idle).reset().play(); c.rig.mixer.setTime(right ? 0.45 : 0.3); }
     m.root.rotation.y = right ? 2.5 : 0; if (m.parts.turret) m.parts.turret.rotation.y = 0.5; return { object: m.root, zoom: 1 }; });
   st.grid(things, 7, 3.9, 6.4, right ? 0.84 : 0.4, 1600, 900); }"""
-FACE = """([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; app.enemies.prewarm(new Map([[id, 1]])); const list = app.enemies.pool.get(id), rig = list[list.length - 1];
-  st.scene.background.set(backdrop); st.pose(rig, rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
+FACE = """([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; const hero = !__td.ENEMIES[id]; if (!hero) app.enemies.prewarm(new Map([[id, 1]])); const list = hero ? [app.heroes.rigOf(id)] : app.enemies.pool.get(id), rig = list[list.length - 1]; rig.mixer.stopAllAction(); rig.root.visible = true;
+  st.scene.background.set(backdrop); st.pose(rig, hero ? rig.recipe.idle : rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
   const size = rig.recipe.scale, mid = rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, up * size, 0)), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
   cam.position.copy(mid).add(new THREE.Vector3(0, rise * size, away * size)); cam.lookAt(mid); st.draw(cam, 256, 256); st.scene.remove(rig.root); }"""
 # portraits: height of the middle of the picture above the neck, distance, angle, height of the camera (lower looks under hats), a backdrop that contrasts with the figure
@@ -52,6 +57,16 @@ FACES = {
     "wraith1": (0.28, 4.3, 0.3, 0.4, 0x1e2a5a), "wraith2": (0.26, 4.7, 0.35, 0.4, 0x4a2058), "wraith3": (0.5, 5.8, 0.2, 0.4, 0x1c3a3a),
     "boss1": (0.5, 5.6, 0.3, 0.2, 0x8a8f98), "boss2": (0.6, 6.6, 0.3, 0.6, 0x6a1a3a), "boss3": (0.5, 5.2, 0.25, 0.4, 0x2a2a6a),
     "boss4": (0.4, 5.6, 0.25, 0.4, 0x5a88a0), "boss5": (0.7, 7.0, 0.25, 0.5, 0x6a1420),
+    "crusader": (0.42, 5.0, 0.3, 0.3, 0x4a2a34),
+    "barbarian": (0.42, 5.0, 0.3, 0.3, 0x5a3a24),
+    "sorceress": (0.42, 5.0, 0.3, 0.3, 0x1e3a5a),
+    "amazon": (0.42, 5.0, 0.3, 0.3, 0x2a4a3a),
+    "druid": (0.42, 5.0, 0.3, 0.3, 0x4a3020),
+    "necromancer": (0.42, 5.0, 0.3, 0.3, 0x3a2448),
+    "hunter": (0.42, 5.0, 0.3, 0.3, 0x6a5230),
+    "assassin": (0.42, 5.0, 0.3, 0.3, 0x5a5a68),
+    "monk": (0.42, 5.0, 0.3, 0.3, 0x24424a),
+    "artificer": (0.42, 5.0, 0.3, 0.3, 0x2c3a5c),
 }
 FIELD = """(ids) => { const { app, world } = __td; app.start(); app.hud.root.style.display = 'none';
   let n = 0; const put = (id, x, z) => { const def = __td.ENEMIES[id]; app.enemies.spawn({ id: 90000 + n++, def, hp: 1, maxHp: 1, shield: def.shield ? 1 : 0, maxShield: def.shield ? 1 : 0, speed: def.speed, x, z, dx: 0.35, dz: 0.94, emerge: 0, emergeTotal: 1,
@@ -90,11 +105,11 @@ async def main() -> None:
             await page.evaluate(STUDIO)
             if mode == "faces":
                 (ROOT / "public/icons").mkdir(exist_ok=True)
-                for i in rest or ids:
+                for i in rest or [*ids, *HEROES[:-1]]:
                     (await shoot(FACE, [i, *FACES[i]], (256, 256))).resize((96, 96), Image.LANCZOS).save(ROOT / f"public/icons/{i}.webp", quality=86)
                 await browser.close()
                 return
-            js, names = (ENEMIES, rest[1:] or ids) if mode == "enemies" else (TOWER, rest[1:] or TOWERS)
+            js, names = (ENEMIES, rest[1:] or ids) if mode == "enemies" else (HERO, rest[1:] or HEROES) if mode == "heroes" else (TOWER, rest[1:] or TOWERS)
             shots = [await shoot(js, [names, right]) for right in (False, True)]
         sheet = Image.new("RGB", (W, H * 2))
         for n, s in enumerate(shots):

@@ -1,4 +1,5 @@
 import type { EnemyId, SkillId, TowerKind } from '../sim/config';
+import type { HeroId } from '../sim/heroes';
 
 const svg = (body: string) => `<svg viewBox="0 0 32 32" aria-hidden="true">${body}</svg>`;
 export const TOWER_ICON: Record<TowerKind, string> = {
@@ -14,8 +15,8 @@ export const TOWER_ICON: Record<TowerKind, string> = {
   holy: svg('<circle cx="16" cy="16" r="6" fill="currentColor"/><g stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M16 2v5M16 25v5M2 16h5M25 16h5M6.100 6.100l3.500 3.500M22.400 22.400l3.500 3.500M6.100 25.900l3.500-3.500M22.400 9.600l3.500-3.500"/></g>'),
   barracks: svg('<path d="M4 29V14L16 5l12 9v15h-8v-6a4 4 0 0 0-8 0v6z" fill="currentColor"/><path d="M16 6V1.500h7l-2 2.200 2 2.300h-7" fill="currentColor"/><path d="M8 17h3M21 17h3" stroke="#1a1013" stroke-width="2" stroke-linecap="round"/>'),
 };
-/** Portrait of an enemy, rendered from its model by tools/portraits.py. */
-export const face = (id: EnemyId): string => `<img class="face" src="./icons/${id}.webp" alt="" width="40" height="40" draggable="false">`;
+/** Portrait of an enemy or a hero, rendered from the model by tools/gallery.py. */
+export const face = (id: EnemyId | HeroId): string => `<img class="face" src="./icons/${id}.webp" alt="" width="40" height="40" draggable="false">`;
 
 export const ICON = {
   life: svg('<path d="M16 2c6 6 9 10 9 16a9 9 0 0 1-18 0c0-5 4-6 4-11 2 1 3 3 4 5 1-3 1-6 1-10z" fill="currentColor"/>'),
@@ -25,6 +26,7 @@ export const ICON = {
   mute: svg('<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path d="M21 12l7 8M28 12l-7 8" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>'),
   menu: svg('<path d="M5 8h22M5 16h22M5 24h22" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>'),
   link: svg('<g fill="none" stroke="currentColor" stroke-width="3.200"><circle cx="11.500" cy="16" r="7.500"/><circle cx="20.500" cy="16" r="7.500"/></g>'),
+  ult: svg('<path d="M16 1.500l3.600 9.200L29 7l-3.700 9.400L31 20l-8.200 1.600L23 31l-7-6.400L9 31l.2-9.400L1 20l5.700-3.600L3 7l9.400 3.700z" fill="currentColor"/>'),
   rally: svg('<path d="M8 30V3" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/><path d="M9 4h18l-5 6 5 6H9z" fill="currentColor"/>'),
   pillar: svg('<path d="M13 1h6l-1.500 15h-3z" fill="currentColor" opacity=".75"/><path d="M16 9c5 5 9 8 9 13a9 7.500 0 0 1-18 0c0-4 3-5 4-9 2 1 2.500 2.500 3 4 1.500-2 2-5 2-8z" fill="currentColor"/>'),
 };
