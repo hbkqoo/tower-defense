@@ -409,7 +409,7 @@ export class Hud {
       him.hidden = ult.hidden = !h;
       if (!h) return;
       el(him, '.hero-face').innerHTML = face(h.id);
-      him.title = `${h.def.name}：${h.def.desc}按 C 或點他，再點路面派他過去；也可以直接用右鍵點路面。`;
+      him.title = `${h.def.name}：${h.def.desc}按 C 或點頭像，再點路面派英雄過去；也可以直接用右鍵點路面。`;
       ult.title = `${h.def.ult.name}（V）：${h.def.ult.desc}每 ${h.def.ult.cooldown} 秒一次。`;
       for (const b of [him, ult]) b.style.setProperty('--h', tint(h.id));
     });
@@ -424,7 +424,7 @@ export class Hud {
       him.classList.toggle('aiming', aiming);
       el(him, '.hero-t').textContent = down ? String(Math.ceil(h.t)) : '';
       el(him, '.hero-lv').textContent = `${h.level} 級`;
-      him.setAttribute('aria-label', `${h.def.name}，第 ${h.level} 級，${down ? `${Math.ceil(h.t)} 秒後復活` : `生命 ${life}%`}。派他去別的地方`);
+      him.setAttribute('aria-label', `${h.def.name}，第 ${h.level} 級，${down ? `${Math.ceil(h.t)} 秒後復活` : `生命 ${life}%`}。派往別的地方`);
     });
     const wait = Math.ceil(h.wait), works = h.act > 0;
     this.on('ult', `${wait}/${works}/${h.canUlt}`, () => {
@@ -547,12 +547,12 @@ export class Hud {
     this.root.hidden = true;
     this.overlay.hidden = false;
     this.overlay.className = 'overlay intro';
-    this.overlay.innerHTML = `<div class="sheet"><h1>殘燭墓園</h1><p class="lead">亡者要撲滅最後的聖火。在道路兩旁築塔，守住它。</p>
-      <div class="resume-box"></div><div class="levels"></div><div class="options"></div><div class="party"></div><div class="kit"></div>
+    this.overlay.innerHTML = `<div class="sheet"><div class="side"><h1>殘燭墓園</h1><p class="lead">亡者要撲滅最後的聖火。在道路兩旁築塔，守住它。</p>
+      <div class="resume-box"></div><div class="levels"></div><div class="options"></div></div><div class="side"><div class="party"></div><div class="kit"></div>
       <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
       <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵</kbd>派英雄</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd><kbd>H</kbd>技能</li><li><kbd>C</kbd><kbd>V</kbd>英雄、大招</li></ul>
-      <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div><button class="corner" data-a="mute" title="靜音（M）">${this.info.muted ? ICON.mute : ICON.sound}</button>`;
+      <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div></div><button class="corner" data-a="mute" title="靜音（M）">${this.info.muted ? ICON.mute : ICON.sound}</button>`;
     this.renderTitle();
     if (!this.info.gpu.integrated) return;
     const note = el(this.overlay, '.gpu-note');

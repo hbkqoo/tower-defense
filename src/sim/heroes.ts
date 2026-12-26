@@ -41,17 +41,17 @@ export const TRAITS = {
 export const HEROES: Record<HeroId, HeroDef> = {
   crusader: {
     name: '聖騎士 奧德溫', role: '堅守', desc: '一人擋住 4 個敵人，身邊的士兵會持續回血。',
-    hp: 600, damage: 36, type: 'physical', cooldown: 1, reach: 1.9, targets: 2, holds: 4, guard: 0.35, mend: 0.012,
+    hp: 640, damage: 42, type: 'physical', cooldown: 1, reach: 1.9, targets: 2, holds: 4, guard: 0.35, mend: 0.012,
     ult: { name: '不落聖盾', desc: '6 秒內不會受傷，能擋住 8 個敵人。身邊的敵人暈眩，所有士兵補滿血。', cooldown: 50, time: 6, every: 0, power: 3, reach: 4.5, targets: 99, effects: { stun: 1.2 } },
   },
   barbarian: {
     name: '狂戰士 布洛克', role: '近戰橫掃', desc: '一斧掃過 3 個敵人，傷得越重打得越快。',
-    hp: 480, damage: 37, type: 'physical', cooldown: 1.15, reach: 2.1, targets: 3, holds: 2, guard: 0.15, mend: 0.012,
+    hp: 520, damage: 42, type: 'physical', cooldown: 1.15, reach: 2.1, targets: 3, holds: 2, guard: 0.15, mend: 0.012,
     ult: { name: '旋風斬', desc: '揮著雙斧旋轉 5 秒，不斷砍傷身邊所有敵人。', cooldown: 42, time: 5, every: 0.4, power: 0.8, reach: 3.2, targets: 99 },
   },
   sorceress: {
     name: '焰術師 伊薇娜', role: '範圍火焰', desc: '火球在敵群中炸開並點燃敵人，能引爆毒。',
-    hp: 260, damage: 22, type: 'magic', cooldown: 1.5, reach: 8, targets: 1, holds: 1, guard: 0, mend: 0.012, splash: 1.7, effects: { burnDps: 7, burnTime: 3 },
+    hp: 260, damage: 20, type: 'magic', cooldown: 1.5, reach: 8, targets: 1, holds: 1, guard: 0, mend: 0.012, splash: 1.7, effects: { burnDps: 7, burnTime: 3 },
     ult: { name: '隕星火雨', desc: '召來 10 顆隕星，落在周圍的敵人頭上。', cooldown: 48, time: 3, every: 0.3, power: 2, reach: 12, targets: 1, effects: { burnDps: 14, burnTime: 3 } },
   },
   amazon: {

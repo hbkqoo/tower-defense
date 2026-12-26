@@ -250,7 +250,7 @@ export class App {
     if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
     this.begin(new Game({ level: this.world.level.id, difficulty, mode, skills, hero, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
-    this.hud.toast(this.game.hero!.def.name, this.touch ? '點一下英雄，再拖到要他守的路段。他打倒敵人就會升級。' : '右鍵點路面，派他去那裡守著。他打倒敵人就會升級。', this.hud.portrait(hero));
+    this.hud.toast(this.game.hero!.def.name, this.touch ? '點一下英雄，再拖到要守的路段。打倒敵人就會升級。' : '右鍵點路面，派英雄去那裡守著。打倒敵人就會升級。', this.hud.portrait(hero));
   }
 
   private begin(game: Game): void {

@@ -171,13 +171,13 @@ async def basics(r: Run) -> None:
     r.check("G aims the sacred fire", await r.until("__td.app.aiming && !document.querySelector('.aim').hidden", 5))
     await p.keyboard.press("Escape")
     r.check("Escape stops aiming without a pause", await r.ev("!__td.app.aiming && !__td.app.paused"))
-    await p.click(".skill")
+    await p.click(".skill.fire")
     spot = await r.ev("(() => { const v = __td.app.project(-10, 0, -9); return [v.x, v.y]; })()")
     await p.mouse.move(*spot)
     await r.pause(150)
     await r.shot("aim")
     await p.mouse.click(*spot)
-    r.check("a click calls the fire down and starts the cooldown", await r.until("__td.app.game.waits.fire > 45 && !__td.app.aiming && document.querySelector('.skill').getAttribute('aria-disabled') === 'true'", 5))
+    r.check("a click calls the fire down and starts the cooldown", await r.until("__td.app.game.waits.fire > 45 && !__td.app.aiming && document.querySelector('.skill.fire').getAttribute('aria-disabled') === 'true'", 5))
     for key, name in ((" ", "space"), ("Escape", "escape")):
         await p.keyboard.press("Escape") if key == "Escape" and await r.ev("__td.app.selected >= 0") else None
         await p.keyboard.press(key)
@@ -782,7 +782,7 @@ async def edges(r: Run) -> None:
     await r.click_pad(4)
     r.check("the mouse still selects afterwards", await r.ev("__td.app.selected") == 4)
     await r.ev("__td.app.select(-1), __td.app.callWave()")
-    await p.click(".skill")
+    await p.click(".skill.fire")
     await fingers("touchStart", (600, 420))
     await fingers("touchStart", (600, 420), (700, 420))
     for i in range(1, 7):
@@ -874,7 +874,7 @@ async def touch(r: Run) -> None:
         r.check(f"{name}: two fingers zoom", await r.ev("__td.stage.camera.position.y") < y - 1)
         r.check(f"{name}: turning and zooming select nothing", await r.ev("__td.app.selected") == -1)
         await r.ev("__td.app.callWave()")
-        await p.tap(".skill")
+        await p.tap(".skill.fire")
         await fingers("touchStart", (cx, cy))
         await fingers("touchMove", (cx - 20, cy - 20))
         r.check(f"{name}: nothing burns while the finger is down", await r.ev("__td.app.game.waits.fire") == 0 and await r.ev("__td.app.aiming"))
@@ -1085,6 +1085,146 @@ async def barracks(r: Run) -> None:
     r.page = p
 
 
+async def heroes(r: Run) -> None:
+    """The one who goes along: the choice of ten, where the player sends him, his great blow, his fall and return; also by touch and in a saved game."""
+    p = r.page
+    await r.open("q=low")
+    ten = "[...document.querySelectorAll('.who')].map((b) => b.dataset.hero)"
+    r.check("ten to choose from, each with a picture and a name", len(set(await r.ev(ten))) == 10 and await r.until("[...document.querySelectorAll('.who')].every((b) => b.querySelector('img').naturalWidth > 0 && b.querySelector('b').textContent.length > 1)", 5), await r.ev(ten))
+    on = "[...document.querySelectorAll('.who.on')].map((b) => b.dataset.hero).join()"
+    r.check("the crusader is chosen at first", await r.ev(on) == "crusader", await r.ev(on))
+    tall = set()
+    for i in await r.ev(ten):
+        await p.click(f".who[data-hero={i}]")
+        tall.add(await r.ev("document.querySelector('.hero-about').offsetHeight"))
+    r.check("the text about them is equally tall for all: nothing jumps", len(tall) == 1, tall)
+    await p.click(".who[data-hero=druid]")
+    r.check("a click chooses another, says what he does, and is remembered", await r.ev(on) == "druid" and await r.ev("localStorage['td.hero']") == "druid" and "巨熊" in await r.ev("document.querySelector('.hero-about').innerText"))
+    await r.start()
+    await r.ev("""(() => { const v = () => new __td.THREE.Vector3(); window.__hero = () => __td.app.game.hero;
+      window.__at = (x, z, y = 0) => { const q = v().set(x, y, z).project(__td.stage.camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; };
+      // a place on the road, this far away from him, that nothing of the interface covers
+      window.__road = (away) => { const g = __td.app.game, h = g.hero; for (let d = 8; d < g.level.path.length - 8; d += 0.5) { const q = g.level.path.at(d), [x, y] = __at(q.x, q.z); if (Math.abs(d - h.goal) < away || document.elementFromPoint(x, y)?.tagName !== 'CANVAS') continue; return { d, at: [x, y] }; } }; })()""")
+    r.check("he stands on the road, with his portrait and his great blow below", await r.until("__hero().id === 'druid' && __td.app.heroes.look === 'druid' && document.querySelector('.hero img').src.includes('druid') && !document.querySelector('.ult').hidden", 5))
+    a = await r.ev("__road(12)")
+    yaw = await r.ev("__td.app.camera.want.yaw")
+    await p.mouse.click(*a["at"], button="right")
+    r.check("the right button sends him there", await r.until(f"Math.abs(__hero().goal - {a['d']}) < 1.2", 3), [a["d"], await r.ev("__hero().goal")])
+    r.check("one sees him walk there", await r.until("Math.hypot(__td.app.heroes.x - __hero().x, __td.app.heroes.z - __hero().z) < 0.4", 12))
+    goal = await r.ev("__hero().goal")
+    await p.mouse.move(700, 420)
+    await p.mouse.down(button="right")
+    await p.mouse.move(800, 440, steps=5)
+    await p.mouse.up(button="right")
+    await r.pause(150)
+    r.check("dragged, it turns the camera and he stays", await r.ev("__hero().goal") == goal and abs(await r.ev("__td.app.camera.want.yaw") - yaw) > 0.1)
+    await p.keyboard.press("r")
+    await r.pause(900)
+    await p.keyboard.press("c")
+    b = await r.ev("__road(12)")
+    await p.mouse.move(*b["at"])
+    r.check("C asks for a place and shows how far he reaches", await r.until("__td.app.aiming === 'hero' && document.querySelector('.aim').textContent.includes('英雄') && document.querySelector('.hero').classList.contains('aiming')", 3))
+    await r.shot("aim")
+    await p.mouse.click(*b["at"], button="right")
+    await r.pause(100)
+    r.check("the right button calls that off and sends nobody", await r.ev("!__td.app.aiming && __hero().goal") == goal, [goal, await r.ev("__hero().goal")])
+    await p.mouse.click(*await r.ev("__at(__td.app.heroes.x, __td.app.heroes.z, 1.6)"))
+    r.check("a click on himself asks as well", await r.until("__td.app.aiming === 'hero'", 3))
+    await p.mouse.click(*b["at"])
+    r.check("and the next one sends him", await r.until(f"!__td.app.aiming && Math.abs(__hero().goal - {b['d']}) < 1.2", 3))
+    await r.until("Math.hypot(__td.app.heroes.x - __hero().x, __td.app.heroes.z - __hero().z) < 0.4", 12)
+    await r.every_pad()
+    # a fight
+    await r.ev("(() => { const a = __td.app, g = a.game, h = g.hero; a.game.wave = 2; g.callWave(); h.send(...Object.values(g.level.path.at(30)).slice(0, 2)); for (let i = 0; i < 4000 && !(h.foes.length >= 2); i++) { while (g.offer) g.take(g.offer[0]); g.advance(1 / 60); } a.flush(); })()")
+    r.check("he stops enemies and strikes them", await r.until("__hero().foes.length > 0 && __hero().dealt > 0", 8))
+    r.check("his great blow is not ready at once", await r.ev("__hero().wait > 0 ? document.querySelector('.ult').getAttribute('aria-disabled') === 'true' : true"))
+    await r.ev("__hero().wait = 0")
+    r.check("ready: the button shines", await r.until("document.querySelector('.ult').classList.contains('full')", 3))
+    await p.keyboard.press("v")
+    r.check("V: the druid becomes a bear, and the button counts down", await r.until("__hero().act > 0 && __td.app.heroes.look === 'bear' && document.querySelector('.ult').classList.contains('works') && document.querySelector('.ult .skill-t').textContent !== ''", 3))
+    await r.pause(700)
+    await r.shot("bear")
+    r.check("his kills make him stronger", await r.until("__hero().level > 1 && document.querySelector('.hero-lv').textContent === __hero().level + ' 級'", 25), await r.ev("[__hero().xp, __hero().kills, __hero().level].join()"))
+    await r.ev("__hero().act = Math.min(__hero().act, 0.05)")
+    r.check("and then he is himself again", await r.until("__hero().act === 0 && __td.app.heroes.look === 'druid'", 4))
+    # his fall
+    await r.ev("(() => { const h = __hero(), g = __td.app.game; h.hp = 0.01; h.wound({ def: { strike: 50 }, wave: 1 }); })()")
+    r.check("he falls: news, a countdown on the portrait, no great blow", await r.until("__hero().state === 'down' && document.querySelector('.hero').classList.contains('down') && +document.querySelector('.hero-t').textContent > 15 && document.querySelector('.ult').getAttribute('aria-disabled') === 'true'", 3))
+    r.check("the message comes", await r.until("document.querySelector('.toast').textContent.includes('倒下')", 20))
+    c0 = await r.ev("__road(10)")
+    await p.mouse.click(*c0["at"], button="right")
+    r.check("even then one can say where he is to rise", await r.until(f"Math.abs(__hero().goal - {c0['d']}) < 1.2", 3))
+    await r.shot("fallen")
+    await r.ev("__hero().t = 0.3")
+    r.check("there he rises, with all his life", await r.until(f"__hero().state === 'post' && Math.abs(__hero().dist - {c0['d']}) < 1.2 && !document.querySelector('.hero').classList.contains('down')", 5))
+    # leaving in the middle of it
+    await p.keyboard.press("Escape")
+    r.check("the pause says who he is", "德魯依" in await r.ev("document.querySelector('.sheet .mine').innerText"))
+    # what the test itself has changed by hand cannot be played again: a game of its own for that
+    await p.click('[data-a="restart"]')
+    await p.click('[data-a="restart"]')
+    r.check("a new start keeps him, at the first level", await r.until("__td.app.game.phase === 'ready' && __hero()?.id === 'druid' && __hero().level === 1", 5))
+    d = await r.ev("__road(12)")
+    await p.mouse.click(*d["at"], button="right")
+    await r.ev("(() => { const a = __td.app, g = a.game; g.callWave(); for (let i = 0; i < 60 * 30; i++) g.advance(1 / 60); g.useUlt(); for (let i = 0; i < 60; i++) g.advance(1 / 60); a.flush(); })()")
+    await p.keyboard.press("Escape")
+    state = "(() => { const h = __hero(); return JSON.stringify([h.id, h.level, h.xp, h.hp, h.dist, h.goal, h.wait, h.act, h.kills, h.state]); })()"
+    before = [await r.ev(STATE), await r.ev(state)]
+    await p.click('[data-a="title"]')
+    await p.click(".who[data-hero=monk]")
+    await p.click('.go[data-a="continue"]')
+    after = [await r.ev(STATE), await r.ev(state)] if await r.until("__td.app.started && __td.app.paused", 20) else None
+    r.check("a saved game goes on with its own hero, just as he was", before == after, [before[1], after and after[1]])
+    r.check("and one sees him", await r.until("['druid', 'bear'].includes(__td.app.heroes.look)", 3))
+    await r.ev("__td.app.toTitle()")
+    # every one of them, in a fight, with his great blow
+    wrong = []
+    for i in await r.ev(ten):
+        ok = await r.ev("""(id) => { const a = __td.app; if (a.started) a.toTitle(); a.start('normal', 'campaign', ['fire', 'ice'], id); const g = a.game, h = g.hero; g.gold = 5000; g.build(4, 'ballista'); g.wave = 3; g.callWave();
+          for (let i = 0; i < 4000 && g.enemies.filter((e) => Math.hypot(e.x - h.x, e.z - h.z) < 6).length < 4; i++) { while (g.offer) g.take(g.offer[0]); g.advance(1 / 60); } h.hp = h.maxHp; h.wait = 0; a.flush(); a.ult(); return h.id === id && h.wait > 30; }""", i)
+        await r.pause(900)
+        if not ok or await r.ev("__hero().dealt") <= 0 or await r.ev("__td.app.heroes.look") not in (i, "bear" if i == "druid" else i):
+            wrong.append(i)
+    r.check("all ten fight and have a great blow", not wrong, wrong)
+    # by touch, on a phone
+    c = await p.context.browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    q = await c.new_page()
+    r.watch(q)
+    r.page = q
+    await r.open("q=low")
+    await q.tap(".who[data-hero=hunter]")
+    await q.tap(START)
+    await r.until("__td.app.started", 5)
+    over = []
+    for w, h in ((390, 844), (360, 640), (844, 390), (667, 375), (1024, 768)):
+        await q.set_viewport_size({"width": w, "height": h})
+        await r.pause(350)
+        # nothing lies on anything else, everything is on the screen and can be hit
+        bad = await r.ev("""(() => { const box = (s) => [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.getBoundingClientRect().width).map((e) => [s, e.getBoundingClientRect()]);
+          const all = [...box('.hero'), ...box('.skill'), ...box('.next'), ...box('.toast'), ...box('.stats'), ...box('.tools'), ...box('.wave')], bad = [];
+          all.forEach(([s, a], i) => { if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) bad.push(s + ' outside'); if (/hero|skill/.test(s) && Math.min(a.width, a.height) < 44) bad.push(s + ' small');
+            for (const [t, b] of all.slice(i + 1)) if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.push(s + ' on ' + t); }); return bad; })()""")
+        if bad:
+            over.append((w, h, bad))
+        await r.shot(f"phone_{w}x{h}")
+    r.check("portrait, great blow and skills have room on every screen", not over, over)
+    await q.set_viewport_size({"width": 390, "height": 844})
+    await r.pause(400)
+    await r.ev("window.__at = (x, z, y = 0) => { const q = new __td.THREE.Vector3(x, y, z).project(__td.stage.camera); return [(q.x + 1) / 2 * innerWidth, (1 - q.y) / 2 * innerHeight]; }")
+    place = "(() => { const g = __td.app.game, h = g.hero; for (let d = 8; d < g.level.path.length - 8; d += 0.5) { const q = g.level.path.at(d), [x, y] = __at(q.x, q.z); if (Math.abs(d - h.goal) > 10 && x > 20 && x < innerWidth - 20 && document.elementFromPoint(x, y)?.tagName === 'CANVAS') return { d, at: [x, y] }; } })()"
+    e = await r.ev(place)
+    await q.tap(".hero")
+    r.check("a tap on the portrait asks for a place", await r.until("__td.app.aiming === 'hero'", 3))
+    await q.touchscreen.tap(*e["at"])
+    r.check("a tap on the road sends him there", await r.until(f"!__td.app.aiming && Math.abs(__td.app.game.hero.goal - {e['d']}) < 1.5", 3), [e["d"], await r.ev("__td.app.game.hero.goal")])
+    await r.ev("(() => { const a = __td.app; a.game.hero.wait = 0; a.callWave(); })()")
+    await r.until("document.querySelector('.ult').classList.contains('full')", 3)
+    await q.tap(".ult")
+    r.check("a tap on the other button is his great blow", await r.until("__td.app.game.hero.wait > 30", 3))
+    await c.close()
+    r.page = p
+
+
 async def lords(r: Run) -> None:
     """The great blow of each of the five lords: announced under his bar, seen on the road, and over when it is countered."""
     p = r.page
@@ -1262,7 +1402,7 @@ async def loot(r: Run) -> None:
     r.check("cards and row fit every size", not bad, bad)
 
 
-SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "lords": lords, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "heroes": heroes, "lords": lords, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

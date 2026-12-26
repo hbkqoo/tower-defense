@@ -188,15 +188,15 @@ export class HeroView {
     const spots = to.map(middle), lasting = () => (this.hero === h ? h.act / (ult.time || 1) : 0);
     this.shining = 1;
     this.striking = 0;
-    fx.flash(x, 4, z, tone, 200, 0.8, 22);
+    fx.flash(x, 4, z, tone, 80, 0.8, 20);
     fx.shake = Math.max(fx.shake, 0.4);
     const pose = (clip: string, time: number) => { this.play(clip, { once: true, fit: time }); this.striking = time; };
     switch (h.id) {
       case 'crusader':
         pose('Cheer', 0.9);
-        fx.pillar(x, z, 1.6, 17, 1, holy, holyEnd, 0.7);
+        fx.pillar(x, z, 1.4, 15, 1, holy, holyEnd, 0.28);
         fx.mark('holy', x, z, ult.reach, holy, { life: ult.time, left: lasting, end: holyEnd, lines: 0.8, body: 0.05, spin: 0.5, steady: true, grow: 0.3 });
-        for (const [wait, r] of [[0, ult.reach + 1], [0.14, ult.reach]]) fx.later(wait, () => fx.nova(x, z, 0.5, r, 2.4, 0.6, holy, holyEnd, 0.6));
+        for (const [wait, r] of [[0, ult.reach + 1], [0.14, ult.reach]]) fx.later(wait, () => fx.nova(x, z, 0.5, r, 2.2, 0.6, holy, holyEnd, 0.35));
         for (const p of spots) fx.burst(p.x, p.y, p.z, 8, 6, holy, { size: 0.18, life: 0.5, end: holyEnd });
         for (const s of game.squads.all) if (s.state !== 'down') { fx.pillar(s.x, s.z, 0.4, 4, 0.6, holy, holyEnd, 0.4); fx.embers(s.x, 0.4, s.z, 8, 0.5, gold, holyEnd, { life: 1.2, up: 3.5 }); }
         fx.shock(x, 1, z, 11, 0.6, 1.2);
@@ -223,9 +223,9 @@ export class HeroView {
           fx.later(0.2 + Math.max(0, i - 1) * 0.05, () => {
             for (let k = 0; k < (i ? 1 : 3); k++) fx.lightning(a, p, i ? 0.13 : 0.24, i ? 0.4 : 0.6, 0.12, k === 1 ? storm : tone);
             fx.burst(p.x, p.y, p.z, i ? 12 : 46, i ? 6 : 13, tone, { size: i ? 0.17 : 0.26, life: 0.5, end, gravity: 11, bounce: true });
-            fx.flash(p.x, 2.6, p.z, tone, i ? 50 : 240, 0.4, i ? 8 : 18);
+            fx.flash(p.x, 2.6, p.z, tone, i ? 30 : 95, 0.4, i ? 8 : 18);
             if (i) return;
-            fx.pillar(p.x, p.z, 1.2, 15, 0.6, tone, end, 0.8);
+            fx.pillar(p.x, p.z, 0.9, 15, 0.6, tone, end, 0.4);
             fx.nova(p.x, p.z, 0.4, 4.5, 1.8, 0.45, tone, end, 0.6);
             fx.mark('cracks', p.x, p.z, 2.8, tone, { life: 1.6, last: 4, end, lines: 0.9, soot: 0.8, grow: 0.1 });
             fx.shock(p.x, 1.5, p.z, 9, 0.5, 1.3);
@@ -275,8 +275,8 @@ export class HeroView {
         pose('2H_Melee_Attack_Chop', 0.42);
         fx.later(0.16, () => {
           fx.mark('cracks', x, z, ult.reach * 0.85, tone, { life: 2.2, last: 6, end, lines: 1, soot: 0.7, grow: 0.12 });
-          for (const [wait, r] of [[0, ult.reach + 1.5], [0.1, ult.reach], [0.22, ult.reach * 0.7]]) fx.later(wait, () => { fx.nova(x, z, 0.5, r, 2.6, 0.6, tone, end, 0.6); fx.shock(x, 1.2, z, r * 2, 0.55, 1.2); });
-          fx.pillar(x, z, 1.5, 12, 0.7, tone, end, 0.7);
+          for (const [wait, r] of [[0, ult.reach + 1.5], [0.1, ult.reach], [0.22, ult.reach * 0.7]]) fx.later(wait, () => { fx.nova(x, z, 0.5, r, 2.2, 0.6, tone, end, 0.3); fx.shock(x, 1.2, z, r * 2, 0.55, 1.2); });
+          fx.pillar(x, z, 1.2, 12, 0.7, tone, end, 0.3);
           fx.rubble(x, 0.3, z, 20, 11, 0.45, tone, 0.35);
           fx.puff(x, 0.3, z, 14, ult.reach * 1.4, 1.5);
           for (const p of spots) fx.burst(p.x, p.y, p.z, 8, 7, tone, { size: 0.17, life: 0.4, end });
