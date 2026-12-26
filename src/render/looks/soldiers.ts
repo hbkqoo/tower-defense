@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Branch } from '../../sim/config';
-import type { Attachment, Look, Recipe, Shape } from '../characters';
+import type { Attachment, BodyFile, Look, Recipe, Shape } from '../characters';
 import { axe } from './crew';
 import { CLOTH, GOLD, STEEL, WOOD, ball, both, box, cone, cyl, dome, drape, even, gem, horn, lit, of, plate, put, ring, streamer } from './shapes';
 
@@ -34,11 +34,11 @@ const SKIN = 0xd9a07a;
 const LIVE = { rough: 0.7, glow: 0.12 };
 const DYED = { ...CLOTH, glow: 0.14 };
 
-const look = (o: Partial<Look>): Look => ({ tint: 0xffffff, sat: 0.9, rim: 0xffc870, rimPower: 0.55, ...o });
-const body = (file: 'Knight' | 'Barbarian', o: { look?: Partial<Look>; more?: string; thick?: number } = {}) => [{ file, include: new RegExp(`_(Body|Head|Arm.*|Leg.*${o.more ?? ''})$`), look: o.look, thick: o.thick }];
+export const look = (o: Partial<Look>): Look => ({ tint: 0xffffff, sat: 0.9, rim: 0xffc870, rimPower: 0.55, ...o });
+export const body = (file: BodyFile, o: { look?: Partial<Look>; more?: string; thick?: number } = {}) => [{ file, include: new RegExp(`_(Body|Head|Arm.*|Leg.*${o.more ?? ''})$`), look: o.look, thick: o.thick }];
 
 // ---- weapons ---------------------------------------------------------------
-const sword = (long: number, blade: number, hilt: number, glow = 0.3): Attachment => ({
+export const sword = (long: number, blade: number, hilt: number, glow = 0.3): Attachment => ({
   bone: 'handslotr', shape: () => [
     ...of(hilt, GOLD, put(box(0.46, 0.09, 0.12), [0, 0.2, 0]), put(ball(0.1), [0, -0.24, 0])),
     ...of(0x3a2418, WOOD, cyl(0.05, 0.05, 0.42, 6)),
@@ -69,7 +69,7 @@ const roundShield: Attachment = { bone: 'handslotl', at: [0.05, 0, 0.2], shape: 
   ...of(ROYAL, DYED, put(box(0.2, 0.92, 0.04), [0, 0, 0.06]), put(box(0.92, 0.2, 0.04), [0, 0, 0.06])),
   ...of(IRON, STEEL, ring(0.5, 0.05, 16, 4), put(dome(0.16, 8, 3), [0, 0, 0.05], [Math.PI / 2, 0, 0])),
 ] };
-const kite = (size: number, field: number, cross: number, lamp = false): Attachment => ({ bone: 'handslotl', at: [0.05, 0, 0.22], scale: size, shape: () => {
+export const kite = (size: number, field: number, cross: number, lamp = false): Attachment => ({ bone: 'handslotl', at: [0.05, 0, 0.22], scale: size, shape: () => {
   const rim = even([[0, -1.05], [0.36, -0.5], [0.52, 0.2], [0.5, 0.62], [0, 0.74]]);
   return [
     ...of(BRIGHT, GOLD, plate(rim, 0.08, 0.03)),
@@ -80,12 +80,12 @@ const kite = (size: number, field: number, cross: number, lamp = false): Attachm
 } });
 
 // ---- clothes ---------------------------------------------------------------
-const tabard = (color: number, hem: number): Attachment => ({ bone: 'hips', shape: () => [
+export const tabard = (color: number, hem: number): Attachment => ({ bone: 'hips', shape: () => [
   ...of(color, DYED, put(drape({ top: 0.4, bottom: 0.52, height: 0.42, cols: 12, rows: 2, fold: 0.02 }), [0, 0.22, 0])),
   ...of(hem, DYED, put(drape({ top: 0.525, bottom: 0.55, height: 0.09, cols: 12, rows: 1, fold: 0.02 }), [0, -0.19, 0])),
 ] });
-const cloak = (color: number, length: number): Attachment => ({ bone: 'chest', shape: () => of(color, { ...DYED, wave: 0.07 }, put(drape({ top: 0.34, bottom: 0.7, height: length, from: Math.PI - 1.2, to: Math.PI + 1.2, cols: 9, rows: 4 }), [0, 0.12, 0])) });
-const pauldrons = (color: number, trim: number, size: number): Attachment => ({ bone: 'chest', shape: () => [
+export const cloak = (color: number, length: number): Attachment => ({ bone: 'chest', shape: () => of(color, { ...DYED, wave: 0.07 }, put(drape({ top: 0.34, bottom: 0.7, height: length, from: Math.PI - 1.2, to: Math.PI + 1.2, cols: 9, rows: 4 }), [0, 0.12, 0])) });
+export const pauldrons = (color: number, trim: number, size: number): Attachment => ({ bone: 'chest', shape: () => [
   ...of(color, STEEL, ...both(put(dome(0.3, 8, 3), [0.46, 0.1, 0], [0, 0, -0.35], [1.1 * size, 0.9 * size, 1.1 * size]))),
   ...of(trim, GOLD, ...both(put(ring(0.31, 0.045, 10, 4), [0.48, 0.09, 0], [Math.PI / 2, -0.35, 0], size))),
 ] });
@@ -112,13 +112,13 @@ const hornedHelm = (iron: number, trim: number, horns: number, big: boolean): At
   ...of(trim, GOLD, put(cyl(0.62, 0.62, 0.13, 10), [0, 0.52, 0]), put(box(0.11, 0.34, 0.1), [0, 0.42, 0.58])),
   ...of(horns, { rough: 0.5, glow: 0.22 }, ...both(horn(big ? [[0.5, 0.66, 0], [0.98, 0.76, 0.04], [1.18, 1.16, 0.1], [1.02, 1.6, 0.16]] : [[0.5, 0.66, 0], [0.82, 0.74, 0.04], [0.94, 1.1, 0.08]], big ? 0.19 : 0.15))),
 ] });
-const beard = (color: number): Attachment => ({ bone: 'head', shape: () => of(color, { ...DYED, glow: 0.2 }, ...[-0.22, 0, 0.22].map((x) => put(cone(0.17, 0.62, 5), [x, -0.02 + Math.abs(x) * 0.5, 0.45], [Math.PI, 0, -x * 0.8]))) });
-const fur = (color: number, tip: number): Attachment => ({ bone: 'chest', shape: () => Array.from({ length: 11 }, (_, i): Shape => {
+export const beard = (color: number): Attachment => ({ bone: 'head', shape: () => of(color, { ...DYED, glow: 0.2 }, ...[-0.22, 0, 0.22].map((x) => put(cone(0.17, 0.62, 5), [x, -0.02 + Math.abs(x) * 0.5, 0.45], [Math.PI, 0, -x * 0.8]))) });
+export const fur = (color: number, tip: number): Attachment => ({ bone: 'chest', shape: () => Array.from({ length: 11 }, (_, i): Shape => {
   const a = (i / 11) * Math.PI * 2;
   return { geometry: put(new THREE.IcosahedronGeometry(0.2, 0), [Math.sin(a) * 0.44, 0.13 + (i % 2) * 0.05, Math.cos(a) * 0.33], [a, i, 0], [1, 0.75, 1]), color: i % 2 ? color : tip, ...DYED };
 }) });
 /** Bare arms with war paint, and a strap across the bare chest. */
-const bare = (paint: number): Attachment[] => [
+export const bare = (paint: number): Attachment[] => [
   ...(['r', 'l'] as const).flatMap((s): Attachment[] => [
     { bone: `upperarm${s}`, shape: () => [...of(SKIN, LIVE, ball(0.21, 0), put(cyl(0.15, 0.17, 0.28, 7), [0, 0.13, 0])), ...of(paint, { ...DYED, glow: 0.35 }, put(cyl(0.172, 0.18, 0.08, 7), [0, 0.14, 0]))] },
     { bone: `lowerarm${s}`, shape: () => [...of(SKIN, LIVE, put(cyl(0.13, 0.15, 0.28, 7), [0, 0.11, 0])), ...of(0x5a2f1c, WOOD, put(cyl(0.155, 0.165, 0.16, 7), [0, 0.17, 0]))] },

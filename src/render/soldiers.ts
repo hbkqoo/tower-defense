@@ -204,13 +204,13 @@ export class SoldierViews {
 }
 
 /** A banner in the ground: the place where they gather. */
-function marker(): THREE.Group {
+export function marker(field = 0x2f5fd8, light = 0x7fb0ff): THREE.Group {
   const root = new THREE.Group();
-  const shapes = [rod([0, 0, 0], [0, 3, 0], 0.07, 0.055, 0x6e3f1e, TIMBER), { geometry: new THREE.OctahedronGeometry(0.16).translate(0, 3.12, 0), color: 0xe0a840, ...BRASS }, ...moved(flag(1.35, 0.85, 0x2f5fd8, 0xf2f0ea), [0.05, 2.5, 0])];
+  const shapes = [rod([0, 0, 0], [0, 3, 0], 0.07, 0.055, 0x6e3f1e, TIMBER), { geometry: new THREE.OctahedronGeometry(0.16).translate(0, 3.12, 0), color: 0xe0a840, ...BRASS }, ...moved(flag(1.35, 0.85, field, 0xf2f0ea), [0.05, 2.5, 0])];
   const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7 });
   m.emissive = new THREE.Color(0x1c2238);
   for (const s of shapes) { const mesh = new THREE.Mesh(painted(s), m); mesh.castShadow = true; root.add(mesh); }
-  const ring = new THREE.Mesh(new THREE.RingGeometry(1.45, 1.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: 0x7fb0ff, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false, fog: false }));
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.45, 1.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicNodeMaterial({ color: light, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false, fog: false }));
   ring.position.y = 0.1;
   ring.renderOrder = 7;
   root.add(ring);
