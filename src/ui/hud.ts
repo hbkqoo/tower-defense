@@ -42,6 +42,9 @@ export class Hud {
   private panelAt = 0;
   private toastTimer = 0;
   private heraldTimer = 0;
+  /** The lord whose name was up when the finds covered it: it is shown again after the choice. */
+  private unseen: EnemyDef | null = null;
+  private lord: EnemyDef | null = null;
   /** foe, combo: something that is told only once and does not make room for later news */
   private toasts: { title: string; text: string; icon: string; tone: string; foe?: string; combo?: ComboId }[] = [];
   private last: Record<string, string> = {};
@@ -304,7 +307,9 @@ export class Hud {
       el(this.bossBar, 'i').style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     }
     this.renderPanel(g);
-    if (this.heraldTimer > 0 && (this.heraldTimer -= dt) <= 0) el(this.root, '.herald').hidden = true;
+    if (g.offer) { if (this.heraldTimer > 0) this.unseen = this.lord; }
+    else if (this.unseen) { this.herald(this.unseen); this.unseen = null; }
+    else if (this.heraldTimer > 0 && (this.heraldTimer -= dt) <= 0) el(this.root, '.herald').hidden = true;
     this.toastTimer -= dt;
     const toast = el(this.root, '.toast');
     // phones hide the messages while a panel is open: what cannot be seen waits
@@ -332,6 +337,7 @@ export class Hud {
     void box.offsetWidth; // starts the animation again
     box.hidden = false;
     this.heraldTimer = 3.4;
+    this.lord = def;
   }
 
   private updateNext(g: Game): void {
@@ -415,6 +421,7 @@ export class Hud {
   reset(): void {
     this.toasts.length = 0;
     this.toastTimer = this.heraldTimer = 0;
+    this.unseen = null;
     el(this.root, '.herald').hidden = true;
     for (const k of ['nextWave', 'call', 'skills', 'aim', 'boss', 'offer', 'boons']) delete this.last[k];
     el(this.root, '.toast').hidden = true;

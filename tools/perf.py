@@ -17,7 +17,7 @@ SETUP = """async (map) => { const a = __td.app; if (map > 1) await a.open(map);
   __late.length = 0; a.start(); const g = a.game; g.gold = 1e6; const kinds = Object.keys(__td.TOWERS);
   g.level.pads.forEach((_, p) => { a.build(p, kinds[p % kinds.length]); const t = g.towerAt(p); const b = 'abc'[(p + Math.floor(p / kinds.length)) % 3]; a.upgrade(t, b); a.upgrade(t, b); });
   a.select(-1); g.wave = 9; a.callWave(); a.speed = 2;
-  setInterval(() => { g.lives = 20; for (const e of g.enemies) { if (!e.tough) { e.tough = true; e.hp *= 20; e.maxHp *= 20; } if (!e.dead && e.hp < e.maxHp * 0.5) e.hp = e.maxHp; } }, 100); }"""
+  setInterval(() => { g.lives = 20; if (g.offer) g.take(g.offer[0]); for (const e of g.enemies) { if (!e.tough) { e.tough = true; e.hp *= 20; e.maxHp *= 20; } if (!e.dead && e.hp < e.maxHp * 0.5) e.hp = e.maxHp; } }, 100); }"""
 MEASURE = """(ms) => new Promise((done) => { const t = []; let last = performance.now(), most = 0, long = 0; const end = last + ms;
   const tick = () => { const n = performance.now(); t.push(n - last); if (n - last > 50) long++; last = n; most = Math.max(most, __td.app.game.enemies.length); if (n < end) requestAnimationFrame(tick); else { t.sort((a, b) => a - b);
     done({ fps: Math.round(t.length / ms * 1000), median: +t[t.length >> 1].toFixed(1), p99: +t[Math.floor(t.length * 0.99)].toFixed(1), worst: +t[t.length - 1].toFixed(1), long, enemies: most }); } }; requestAnimationFrame(tick); })"""
