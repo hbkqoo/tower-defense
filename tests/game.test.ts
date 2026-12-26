@@ -3,8 +3,9 @@ import { BRANCHES, DIFFICULTIES, ENEMIES, ENEMY_IDS, FORMS, RULES, SKILLS, TOWER
 import { Game, type Enemy, type GameEvent, type GameOptions, type Tower } from '../src/sim/game';
 import { LEVELS } from '../src/sim/levels';
 
+/** Lets time pass. Whatever there is to choose on the way is left lying there: see loot.test.ts. */
 const run = (g: Game, seconds: number, each?: (e: GameEvent) => void) => {
-  for (let i = 0; i < seconds * 60; i++) { g.advance(1 / 60 + 1e-9); for (const e of g.takeEvents()) each?.(e); }
+  for (let i = 0; i < seconds * 60; i++) { (g as any).owed = 0; g.offer = null; g.advance(1 / 60 + 1e-9); for (const e of g.takeEvents()) each?.(e); }
 };
 const rich = (o: Partial<GameOptions> = {}) => { const g = new Game(o); g.gold = 1e6; return g; };
 /** Puts a single enemy on the board without going through a wave. */

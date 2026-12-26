@@ -21,7 +21,7 @@ const tab = new Map<string, string>();
 beforeEach(() => { tab.clear(); memory.clear(); blocked = false; for (const k of ['td.save', 'td.progress']) store.remove(k); });
 
 /** Everything that matters for how the game goes on. */
-const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.waits, g.drumT, g.guards.map((q) => [q.t, q.dist, q.held.size]), g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
+const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.waits, g.drumT, [...g.loot], g.offer, g.guards.map((q) => [q.t, q.dist, q.held.size]), g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
   g.enemies.map((e) => [e.id, e.def.id, e.hp, e.shield, e.dist, e.poison.length, e.burnT, e.slowT]), g.projectiles.map((p) => [p.id, p.t, p.x, p.z]), g.zones.map((z) => z.t)]);
 
 /** Plays with every kind of action, at an uneven frame rate, for so many seconds. */
@@ -31,6 +31,7 @@ function play(level: LevelId, seconds: number, mode: 'campaign' | 'endless' = 'c
   let i = 0;
   let t = 0;
   for (let f = 0; t < seconds; f++) {
+    if (g.offer) g.take(g.offer[f % g.offer.length]);
     for (; i < steps.length; i++) { const s = steps[i]; const at = g.towerAt(s.pad); if ('build' in s ? !g.build(s.pad, s.build) : at && !g.upgrade(at, s.branch)) break; }
     if (f % 700 === 0 || g.phase === 'ready' && f > 3) g.callWave();
     if (f % 131 === 0 && g.enemies.length) g.useSkill(g.skills[f % 2], g.enemies[0].x, g.enemies[0].z);
@@ -57,7 +58,7 @@ describe('saving a game', () => {
       expect(state(h)).toBe(state(g));
       // both go on, with the same further orders
       const twin = reload(h)!;
-      for (const q of [h, twin]) { q.callWave(); q.build(q.level.pads.length - 1, 'arcane'); for (let k = 0; k < 900; k++) q.advance(1 / 60 + 1e-9); }
+      for (const q of [h, twin]) { if (q.offer) q.take(q.offer[0]); q.callWave(); q.build(q.level.pads.length - 1, 'arcane'); for (let k = 0; k < 900; k++) q.advance(1 / 60 + 1e-9); }
       expect(state(h)).toBe(state(twin));
       expect(h.takeEvents().length).toBeGreaterThan(0);
     });
@@ -69,7 +70,7 @@ describe('saving a game', () => {
     g.build(0, 'ballista');
     expect(state(reload(g)!)).toBe(state(g));
     g.callWave();
-    for (let i = 0; i < 200 * 60; i++) g.advance(1 / 60 + 1e-9);
+    for (let i = 0; i < 200 * 60; i++) { if (g.offer) g.take(g.offer[0]); g.advance(1 / 60 + 1e-9); }
     expect(g.phase).toBe('lost');
     expect(g.save()).toBeNull();
   });

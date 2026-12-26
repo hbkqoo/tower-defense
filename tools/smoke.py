@@ -30,7 +30,9 @@ PLAY = """([team, speed]) => { const a = __td.app, g = a.game, L = g.level, S = 
     while (i < S.length) { const n = g.gold; S[i](); if (g.gold === n) break; i++; } if (g.phase === 'ready' && i) a.callWave();
     if (g.canUse('ice') && g.enemies.filter((e) => e.dist > L.path.length * 0.6).length > 4) g.useSkill('ice');
     if (g.canUse('fire')) { let best = 4, at = null; for (const e of g.enemies) { const n = g.enemies.filter((q) => Math.hypot(q.x - e.x, q.z - e.z) < 3.6).length + (e.def.boss ? 4 : 0); if (n > best) { best = n; at = e; } } if (at) g.useSkill('fire', at.x, at.z); } }, 15); }"""
-STATE = "(() => { const g = __td.app.game; return JSON.stringify([g.level.id, g.difficulty, g.mode, g.wave, g.lives, g.gold, g.kills, g.steps, g.towers.map((t) => [t.pad, t.kind, t.level, t.branch, t.kills]), g.enemies.map((e) => [e.def.id, e.hp, e.dist])]); })()"
+# takes the rarest find as soon as there is something to choose, unless the scenario wants to do that itself
+CHOOSE = "setInterval(() => { const a = window.__td?.app; if (window.__mine || !a?.started || a.paused || !a.game.offer) return; const rank = (id) => ['common', 'rare', 'legend'].findIndex((r) => document.querySelector(`.find.${r}[data-loot=${id}]`)); a.loot([...a.game.offer].sort((x, y) => rank(y) - rank(x))[0]); }, 60);"
+STATE = "(() => { const g = __td.app.game; return JSON.stringify([g.level.id, g.difficulty, g.mode, g.wave, g.lives, g.gold, g.kills, g.steps, [...g.loot], g.towers.map((t) => [t.pad, t.kind, t.level, t.branch, t.kills]), g.enemies.map((e) => [e.def.id, e.hp, e.dist])]); })()"
 
 
 class Run:
@@ -988,7 +990,99 @@ async def panels(r: Run) -> None:
     r.check("390x844: and is shown when the panel is closed", await r.until(told + " && document.querySelector('.toast').innerText.includes('毒爆') && getComputedStyle(document.querySelector('.toast')).visibility === 'visible'", 5))
 
 
-SCENARIOS = {"boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+async def loot(r: Run) -> None:
+    """After the second wave one of three finds is chosen: with the mouse, the keyboard and a finger, and it stays."""
+    p = r.page
+    await r.open("q=low")
+    await r.start()
+    await r.ev("window.__mine = true")
+    offer = "(__td.app.game.offer ?? []).join()"
+    # two waves are beaten at once by plenty of towers
+    await r.ev("(() => { const a = __td.app, g = a.game; g.gold = 1e5; ['ballista','frost','cannon','storm','arcane','holy'].forEach((k, i) => { const t = g.build(i + 1, k); g.upgrade(t, 'b'); g.upgrade(t, 'b'); }); a.flush(); a.callWave(); a.select(1); for (let i = 0; i < 40000 && !g.offer; i++) { if (g.canCallWave && g.wave < 2) g.callWave(); g.advance(1 / 60); } })()")
+    r.check("three cards after wave 2, and the open panel is gone", await r.until("document.querySelectorAll('.find').length === 3 && !document.querySelector('.loot').hidden && document.querySelector('.panel').hidden", 5), await r.ev(offer))
+    early = await r.ev("(() => { const a = __td.app; a.hud.lootAt = performance.now(); document.querySelector('.find').click(); return a.game.loot.size; })()")
+    r.check("a click in the first moment chooses nothing", early == 0)
+    steps = await r.ev("__td.app.game.steps")
+    await r.pause(900)
+    r.check("everything stands still meanwhile", await r.ev("__td.app.game.steps") == steps)
+    await p.keyboard.press("n")
+    await p.mouse.click(400, 850)
+    r.check("no wave can be called and nothing on the board chosen", await r.ev("__td.app.game.wave === 2 && __td.app.selected === -1 && !!__td.app.game.offer"))
+    await r.shot("cards")
+    await r.ev("(() => { const a = __td.app; a.game.offer = ['whetstone', 'quiver', 'corpse']; })()")
+    await r.until("!!document.querySelector('.find.legend')", 3)
+    r.check("a tower find says how many towers it helps", "現有 1 座塔變強" in await r.ev("document.querySelector('.find.rare').innerText"))
+    # the menu lies above the cards, and they are still there afterwards
+    await p.keyboard.press("Escape")
+    r.check("the menu opens above the cards", await r.until("__td.app.paused && !document.querySelector('.overlay').hidden", 3))
+    await p.keyboard.press("2")
+    r.check("the keys do nothing below the menu", await r.ev("__td.app.game.loot.size") == 0)
+    await p.click('.go[data-a="resume"]')
+    was = await r.ev("__td.app.game.towers[0].stats.damage")
+    await r.pause(700)
+    await p.keyboard.press("2")
+    r.check("key 2 takes the second card, and the tower is better at once", await r.until("__td.app.game.has('quiver') === 1 && document.querySelector('.loot').hidden", 3) and await r.ev("__td.app.game.towers[0].stats.damage") > was * 1.3)
+    r.check("the time goes on", await r.until(f"__td.app.game.steps > {steps}", 5))
+    r.check("the row of finds shows it", await r.ev("!document.querySelector('.boons').hidden && document.querySelectorAll('.boons .find-ico').length") == 1)
+    await r.ev("(() => { __td.app.game.offer = ['whetstone', 'mason', 'corpse']; })()")
+    await r.pause(900)
+    await p.click(".find.legend")
+    r.check("a click takes a card", await r.until("__td.app.game.has('corpse') === 1", 3))
+    await r.pause(250)
+    await r.shot("taken")
+    await r.ev("(() => { const a = __td.app, g = a.game; g.build(0, 'catapult'); a.flush(); a.callWave(); a.speed = 3; window.__blown = 0; const flush = a.flush.bind(a), take = g.takeEvents.bind(g); g.takeEvents = () => { const e = take(); __blown += e.filter((x) => x.type === 'corpse').length; return e; }; })()")
+    r.check("the fallen blow up", await r.until("__blown > 5", 40), await r.ev("__blown"))
+    await r.shot("corpse")
+    await p.keyboard.press("Escape")
+    r.check("the menu lists both with what they do", "獵人箭袋" in await r.ev("document.querySelector('.mine').innerText") and "屍爆" in await r.ev("document.querySelector('.mine').innerText"))
+    await p.keyboard.press("Escape")
+    # the last life, with the ember
+    await r.ev("(() => { const a = __td.app, g = a.game; a.speed = 1; g.offer = ['phoenix']; a.flush(); })()")
+    await r.pause(900)
+    await p.keyboard.press("1")
+    await r.ev("(() => { const g = __td.app.game; g.lives = 1; for (const t of [...g.towers]) t.disabledT = 60; if (!g.enemies.length) g.callWave(); })()")
+    await r.until("__td.app.game.enemies.some((e) => e.emerge <= 0)", 15)
+    await r.ev("(() => { const g = __td.app.game, e = g.enemies.find((q) => q.emerge <= 0); e.dist = g.level.path.length - 0.2; })()")
+    r.check("the fire comes back once", await r.until("__td.app.game.reborn === true && __td.app.game.lives >= 1 && __td.app.game.phase === 'playing'", 8), await r.ev("[__td.app.game.lives, __td.app.game.phase]"))
+    await r.pause(350)
+    await r.shot("phoenix")
+    # an honest game: saved with the cards open, and taken up again
+    await r.ev("__td.app.restart()")
+    await r.ev("(() => { const a = __td.app, g = a.game; a.build(1, 'ballista'); a.build(2, 'ballista'); a.callWave(); for (let i = 0; i < 20000 && !g.offer; i++) g.advance(1 / 60); a.flush(); })()")
+    three = await r.ev(offer)
+    r.check("cards in an honest game", await r.until("document.querySelectorAll('.find').length === 3", 5), three)
+    await p.keyboard.press("Escape")
+    await p.click('[data-a="title"]')
+    await p.click('.go[data-a="continue"]')
+    await r.until("__td.app.started && __td.app.paused", 20)
+    r.check("the same three are still there", await r.ev(offer) == three, await r.ev(offer))
+    await p.click('.go[data-a="resume"]')
+    await r.pause(900)
+    await p.keyboard.press("1")
+    await r.until("!__td.app.game.offer", 3)
+    state = await r.ev(STATE)
+    await p.keyboard.press("Escape")
+    state = await r.ev(STATE)
+    await p.click('[data-a="title"]')
+    await p.click('.go[data-a="continue"]')
+    await r.until("__td.app.started && __td.app.paused", 20)
+    r.check("what was found is still there", await r.ev(STATE) == state and await r.ev("document.querySelectorAll('.mine .find-ico').length") == 1)
+    await p.click('.go[data-a="resume"]')
+    # every size: all three cards in view, nothing cut off, and the row of finds next to nothing else
+    bad = []
+    for w, h in ((1920, 1080), (1280, 720), (1280, 560), (820, 1180), (390, 844), (360, 640), (844, 390), (667, 375)):
+        await p.set_viewport_size({"width": w, "height": h})
+        await r.ev("(() => { const g = __td.app.game; g.offer = ['frostheart', 'twin', 'phoenix']; for (const id of ['mason', 'hawkeye', 'chains', 'crown', 'wrath']) g.loot.set(id, 1); })()")
+        await r.pause(700)
+        if await r.ev("(() => { const f = [...document.querySelectorAll('.find')]; return f.length !== 3 || f.some((e) => { const b = e.getBoundingClientRect(); return b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight || e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight + 1; }); })()"):
+            bad.append((w, h, "cards"))
+        if await r.ev("(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(), a = q('.boons'); return a.right > innerWidth || a.width < 60 || ['.stats', '.wave', '.tools'].some((s) => { const b = q(s); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }); })()"):
+            bad.append((w, h, "row"))
+        await r.ev("__td.app.game.offer = null")
+    r.check("cards and row fit every size", not bad, bad)
+
+
+SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 
@@ -1004,6 +1098,7 @@ async def main() -> int:
         async def one(name: str) -> Run:
             async with room:
                 context = await browser.new_context(viewport={"width": 1600, "height": 900})
+                await context.add_init_script(CHOOSE)
                 r = Run(await context.new_page(), name, base, out)
                 t = time.time()
                 try:
