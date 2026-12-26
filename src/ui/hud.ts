@@ -621,7 +621,8 @@ function statRows(s: TowerStats): string {
     ? [['每秒傷害', `${fmt(s.damage)} 升到 ${fmt(s.damage * s.rampMax!)} ${kind}`], ['升到最高', `${fmt(s.rampTime!)} 秒`], ['射程', fmt(s.range)]]
     : [['傷害', `${fmt(s.damage)}${s.volley ? ` × ${s.volley}` : ''} ${kind}`], ['間隔', `${fmt(s.cooldown)} 秒`], [s.soldiers ? '集結範圍' : '射程', fmt(s.range)]];
   if (s.soldiers) {
-    rows.push(['士兵', `${s.soldiers} 名，各有 ${fmt(s.hp!)} 生命`], ['補員', `倒下後 ${fmt(s.respawn!)} 秒`]);
+    rows.push(['士兵', `${s.soldiers} 名`], ['每名生命', fmt(s.hp!)], ['補員', `倒下後 ${fmt(s.respawn!)} 秒`]);
+    if (s.holds) rows.push(['各擋住', `${s.holds} 個敵人`]);
     if (s.guard) rows.push(['受到的傷害', `−${pct(s.guard)}`]);
     if (s.mend) rows.push(['戰鬥中恢復', `每秒 ${pct(s.mend)}`]);
     if (s.sweep) rows.push(['一次刺中', `${s.sweep} 個敵人`]);

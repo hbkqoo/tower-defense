@@ -134,31 +134,31 @@ const SPEARMAN = { eyes: [1, 1, 1] as [number, number, number], head: 0.84, idle
 
 export const SOLDIER_LOOKS: Record<SoldierId, SoldierLook> = {
   recruit: {
-    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { dye: ROYAL, sat: 0.7 } }), look: look({}), scale: 1.12, height: 2.4, spark: [2.6, 1.8, 0.9], hold: [GUARD],
+    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { dye: ROYAL, dyeCool: true, sat: 0.7 } }), look: look({}), scale: 1.04, height: 2.25, spark: [2.6, 1.8, 0.9], hold: [GUARD],
     attach: [sword(1.15, 0xdfe6ee, IRON), roundShield, kettleHat, tabard(ROYAL, WHITE)],
   },
   knight: {
-    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xc4c8d4, dye: 0x9aa4b8, sat: 0.35, metal: 0.4 }, thick: 1.1 }), look: look({}), scale: 1.22, height: 2.75, spark: [3, 2, 0.8], hold: [GUARD],
+    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xc4c8d4, dye: 0x9aa4b8, sat: 0.35, metal: 0.4 }, thick: 1.1 }), look: look({}), scale: 1.12, height: 2.55, spark: [3, 2, 0.8], hold: [GUARD],
     attach: [sword(1.35, 0xe8eef6, BRIGHT), kite(1, ROYAL, WHITE), greatHelm(0xb4bcc8, BRIGHT, ROYAL, false), pauldrons(0xb4bcc8, BRIGHT, 1), tabard(ROYAL, BRIGHT)],
   },
   paladin: {
-    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xe4dccc, dye: 0xd0b880, sat: 0.4, metal: 0.4 }, thick: 1.2 }), look: look({ rim: 0xffd070, rimPower: 0.65 }), scale: 1.34, height: 3.2, spark: [4, 2.6, 0.8], hold: [GUARD],
+    ...SWORDSMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xe4dccc, dye: 0xd0b880, sat: 0.4, metal: 0.4 }, thick: 1.2 }), look: look({ rim: 0xffd070, rimPower: 0.65 }), scale: 1.22, height: 2.95, spark: [4, 2.6, 0.8], hold: [GUARD],
     attach: [sword(1.6, 0xffe8b0, BRIGHT, 0.9), kite(1.25, WHITE, BRIGHT, true), greatHelm(WHITE, BRIGHT, ROYAL, true), pauldrons(WHITE, BRIGHT, 1.25), tabard(WHITE, BRIGHT), cloak(ROYAL, 1.05)],
   },
   berserk: {
-    ...AXEMAN, base: 'Barbarian', sources: body('Barbarian', { look: { dye: 0x8a3a24 } }), look: look({ rim: 0xffa060 }), scale: 1.26, height: 2.75, spark: [3.6, 1.3, 0.4],
+    ...AXEMAN, base: 'Barbarian', sources: body('Barbarian', { look: { dye: 0x8a3a24 } }), look: look({ rim: 0xffa060 }), scale: 1.14, height: 2.5, spark: [3.6, 1.3, 0.4],
     attach: [{ shape: axe({ size: 1.25, iron: 0x6a4a44, edge: 0xffd0b4, glow: 0.45, shaft: 1.05 }), bone: 'handslotr' }, hornedHelm(0x6d7480, 0x8a4a2a, 0xe8dcc0, false), beard(0xa8521e), fur(0x5a3422, 0x9a6a44), ...bare(BLOOD), tabard(BLOOD, 0x5a1a14)],
   },
   bloodrage: {
-    ...AXEMAN, base: 'Barbarian', sources: body('Barbarian', { look: { dye: BLOOD } }), look: look({ rim: 0xff6a40, rimPower: 0.7 }), scale: 1.4, height: 3.3, spark: [5, 0.9, 0.3],
+    ...AXEMAN, base: 'Barbarian', sources: body('Barbarian', { look: { dye: BLOOD } }), look: look({ rim: 0xff6a40, rimPower: 0.7 }), scale: 1.26, height: 3, spark: [5, 0.9, 0.3],
     attach: [{ shape: axe({ size: 1.6, double: true, iron: 0x4a2622, edge: 0xff4a28, glow: 1.3, rune: 0xff5a28, shaft: 1 }), bone: 'handslotr' }, hornedHelm(0x3c3a44, BLOOD, 0xf4e8cc, true), beard(0xc8301c), fur(0x2e1c1c, BLOOD), ...bare(0xff4a28), tabard(0x7a1812, 0x1c1014)],
   },
   lancer: {
-    ...SPEARMAN, base: 'Knight', sources: body('Knight', { look: { dye: JADE, sat: 0.7 } }), look: look({ rim: 0xb0ffc8 }), scale: 1.16, height: 2.5, spark: [1.2, 3, 1.8],
+    ...SPEARMAN, base: 'Knight', sources: body('Knight', { look: { dye: JADE, dyeCool: true, sat: 0.7 } }), look: look({ rim: 0xb0ffc8 }), scale: 1.07, height: 2.3, spark: [1.2, 3, 1.8],
     attach: [spear(2.3, { head: 0xe4eef0, glow: 0.4, flag: JADE }), dragonHelm(0x3f8a72, BRIGHT, false), tabard(JADE, BRIGHT)],
   },
   dragoon: {
-    ...SPEARMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xb8d0c4, dye: 0x147a54, sat: 0.6, metal: 0.4 }, thick: 1.12 }), look: look({ rim: 0x90ffb8, rimPower: 0.7 }), scale: 1.3, height: 3.1, spark: [0.8, 4.2, 2],
+    ...SPEARMAN, base: 'Knight', sources: body('Knight', { look: { tint: 0xb8d0c4, dye: 0x147a54, dyeCool: true, sat: 0.6, metal: 0.4 }, thick: 1.12 }), look: look({ rim: 0x90ffb8, rimPower: 0.7 }), scale: 1.18, height: 2.85, spark: [0.8, 4.2, 2],
     attach: [spear(2.75, { head: 0x9cffd0, glow: 1.2, flag: BRIGHT, big: true }), dragonHelm(0x1f7a5a, 0x7dffb8, true), pauldrons(0x2f8a68, BRIGHT, 1.2), tabard(0x146a4a, BRIGHT), cloak(0x0f5a40, 0.9), { bone: 'chest', shape: () => of(DARK, STEEL, put(ring(0.4, 0.06, 12, 4), [0, 0.16, 0], [Math.PI / 2, 0, 0])) }],
   },
 };

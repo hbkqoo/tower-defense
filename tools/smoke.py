@@ -113,7 +113,7 @@ async def basics(r: Run) -> None:
     await r.every_pad()
     r.check("Escape closes the build panel", await r.ev("document.querySelector('.panel').hidden"))
     await r.click_pad(1)
-    r.check("ten towers to choose from, in two rows", await r.until("(() => { const t = [...document.querySelectorAll('.card')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.length === 10 && new Set(t).size === 2; })()", 5))
+    r.check("eleven towers to choose from, in two rows", await r.until("(() => { const t = [...document.querySelectorAll('.card')].map((c) => Math.round(c.getBoundingClientRect().top)); return t.length === 11 && new Set(t).size === 2; })()", 5))
     await p.hover(".card.musket")
     await r.pause(150)
     r.check("the description belongs to the card under the pointer", "射程 13.5" in await r.ev("document.querySelector('.about').textContent"))
@@ -980,6 +980,101 @@ async def skills(r: Run) -> None:
     r.check("and then no longer", await r.until("__td.app.game.drumT <= 0 && !document.querySelector('.skill.drum').classList.contains('works') && document.querySelector('.haste').textContent === ''", 12))
 
 
+async def barracks(r: Run) -> None:
+    """The men of the barracks: they come out, stop enemies, fall and are replaced, and go where the player sends them; also by touch and in a saved game."""
+    p = r.page
+    await r.open("q=low", {"td.skills": "fire,ice"})
+    await r.start()
+    await r.ev("(() => { window.__men = () => __td.app.game.squads.all; window.__seen = () => [...__td.app.soldiers.views.values()]; })()")
+    await r.click_pad(5)
+    await p.keyboard.press("-")
+    r.check("the last key builds barracks and three men come out", await r.until("__td.app.game.towers[0]?.kind === 'barracks' && __men().length === 3 && __seen().length === 3", 5))
+    r.check("they walk to the road and stand there", await r.until("__men().every((s) => s.state === 'post')", 8))
+    await r.click_pad(5, 1)
+    panel = "document.querySelector('.panel.tower').innerText"
+    r.check("the panel shows how the men are and where to send them", await r.until("document.querySelectorAll('.panel.tower .men i').length === 3 && !!document.querySelector('[data-rally]')", 3), await r.ev(panel))
+    await r.shot("panel")
+    # another place on the road
+    before = await r.ev("__td.app.game.towers[0].rally.dist")
+    await p.click("[data-rally]")
+    r.check("the button asks for a place", await r.until("!!__td.app.aiming && document.querySelector('.aim').textContent.includes('士兵')", 3), await r.ev("document.querySelector('.aim')?.textContent"))
+    await r.ev("(() => { const g = __td.app.game, t = g.towers[0]; let best = null; for (let d = 6; d < g.level.path.length - 5; d += 0.5) { const q = g.level.path.at(d); if (Math.hypot(q.x - t.x, q.z - t.z) < t.stats.range - 0.6 && Math.abs(d - t.rally.dist) > (best?.away ?? 1.5)) best = { ...q, away: Math.abs(d - t.rally.dist), dist: d }; } window.__post = best; })()")
+    spot = "(() => { const v = new __td.THREE.Vector3(__post.x, 0, __post.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; })()"
+    at = await r.ev(spot)
+    await p.mouse.move(*at)
+    await r.pause(250)
+    await r.shot("aim")
+    await p.mouse.click(*at)
+    r.check("they march there and the aiming ends", await r.until("!__td.app.aiming && Math.abs(__td.app.game.towers[0].rally.dist - __post.dist) < 1 && __men().every((s) => s.state === 'post' && Math.hypot(s.x - __post.x, s.z - __post.z) < 2.2)", 8), [before, await r.ev("[__post.dist, __td.app.game.towers[0].rally.dist]")])
+    await r.click_pad(5, 1)
+    await p.keyboard.press("t")
+    aiming = await r.ev("!!__td.app.aiming")
+    await p.keyboard.press("Escape")
+    r.check("T asks as well, Esc leaves everything as it was", aiming and await r.ev("!__td.app.aiming && !__td.app.paused && Math.abs(__td.app.game.towers[0].rally.dist - __post.dist) < 1"))
+    # the fight
+    await r.ev("(() => { const a = __td.app, g = a.game; a.callWave(); for (let i = 0; i < 60 * 60 && !__men().some((s) => s.foe); i++) g.advance(1 / 60); a.flush(); })()")
+    r.check("more than one of them stops somebody", await r.until("(window.__had ??= new Set(), __men().forEach((s) => s.foe && __had.add(s.id)), __had.size >= 2)", 12))
+    r.check("they strike", await r.until("__td.app.game.towers[0].dealt > 0 && __td.app.game.towers[0].shots > 1", 5))
+    await r.shot("fight")
+    state = "JSON.stringify(__men().map((s) => [s.state, s.hp, s.x, s.foe?.id]))"
+    await p.keyboard.press("Escape")
+    was = await r.ev(state)
+    await p.click('[data-a="title"]')
+    await p.click('.go[data-a="continue"]')
+    r.check("a saved game goes on with the same men at the same place", await r.until("__td.app.started && __td.app.paused", 20) and await r.ev(state) == was, was)
+    await p.click('.go[data-a="resume"]')
+    await r.ev("(() => { for (const s of __men()) s.hp = Math.min(s.hp, 1); for (const e of __td.app.game.enemies) { e.hp = 1e5; e.maxHp = 1e5; } })()")
+    r.check("who has no health left falls, and the panel counts the seconds", await r.until("__men().some((s) => s.state === 'down')", 8))
+    await r.ev("__td.app.select(5)")
+    r.check("the panel says when the next one comes", await r.until("[...document.querySelectorAll('.men .down')].some((i) => +i.textContent > 0)", 3), await r.ev("document.querySelector('.men')?.getAttribute('aria-label')"))
+    await r.shot("fallen")
+    await r.ev("(() => { __td.app.game.enemies.forEach((e) => { e.hp = 1; }); })()")
+    r.check("the next ones come after that", await r.until("__td.app.game.lives = 20, __men().every((s) => s.state !== 'down')", 25))
+    await r.ev("(() => { __td.app.game.gold = 5000; const t = __td.app.game.towers[0]; __td.app.upgrade(t, 'b'); __td.app.upgrade(t, 'b'); })()")
+    r.check("better arms at once for all who stand", await r.until("__seen().length > 0 && __seen().filter((v) => v.fallen < 0).every((v) => v.look === 'bloodrage')", 5), await r.ev("__seen().map((v) => v.look).join()"))
+    await r.ev("__td.app.select(5)")
+    await p.keyboard.press("x")
+    r.check("sold: the men are gone too", await r.until("__men().length === 0 && __seen().length === 0 && __td.app.game.towers.length === 0", 5))
+    # by touch, on a phone
+    c = await p.context.browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
+    q = await c.new_page()
+    r.watch(q)
+    r.page = q
+    await r.open("q=low")
+    await q.tap(START)
+    await r.ev("__td.app.game.gold = 5000")
+    await q.touchscreen.tap(*await r.pad(5))
+    await r.pause(400)
+    box = await r.ev("[...document.querySelectorAll('[data-build]')].map((b) => { const q = b.getBoundingClientRect(); return [q.left, q.right, b.scrollWidth - b.clientWidth, q.height]; })")
+    r.check("eleven cards fit on a phone and can be hit", len(box) == 11 and all(b[0] >= 0 and b[1] <= 390 and b[2] <= 1 and b[3] >= 44 for b in box), box[-1] if box else "")
+    await q.tap('[data-build="barracks"]')
+    await r.pause(200)
+    await r.shot("phone_card")
+    await q.tap('[data-build="barracks"]')
+    r.check("two taps build them", await r.until("__td.app.game.towers[0]?.kind === 'barracks' && __td.app.game.squads.all.every((s) => s.state === 'post')", 10))
+    await r.ev("__td.app.select(5)")
+    await r.pause(300)
+    await r.shot("phone_panel")
+    hidden = []
+    for w, h in ((390, 844), (360, 640), (844, 390)):
+        await q.set_viewport_size({"width": w, "height": h})
+        await r.pause(300)
+        if not await r.ev("(() => { const b = document.querySelector('[data-rally]').getBoundingClientRect(), o = document.querySelector('.panel').getBoundingClientRect(); return b.height >= 40 && b.bottom <= Math.min(o.bottom, innerHeight) && b.top >= o.top && b.right <= o.right && [...document.querySelectorAll('.panel [data-up]')].every((u) => u.getBoundingClientRect().bottom <= o.bottom + 1); })()"):
+            hidden.append((w, h))
+        await r.shot(f"panel_{w}x{h}")
+    r.check("the button to send them and all three paths are in view without scrolling, on every phone", not hidden, hidden)
+    await q.set_viewport_size({"width": 390, "height": 844})
+    await r.pause(300)
+    before = await r.ev("__td.app.game.towers[0].rally.dist")
+    await q.tap("[data-rally]")
+    r.check("a tap on the button asks for a place", await r.until("!!__td.app.aiming", 3))
+    await r.ev("(() => { const g = __td.app.game, t = g.towers[0]; let best = null; for (let d = 6; d < g.level.path.length - 5; d += 0.5) { const q = g.level.path.at(d), v = new __td.THREE.Vector3(q.x, 0, q.z).project(__td.stage.camera); if (Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.5 && Math.hypot(q.x - t.x, q.z - t.z) < t.stats.range - 0.6 && Math.abs(d - t.rally.dist) > (best?.away ?? 1.5)) best = { ...q, away: Math.abs(d - t.rally.dist), dist: d }; } window.__post = best; })()")
+    await q.touchscreen.tap(*await r.ev(spot))
+    r.check("a tap on the road sends them there", await r.until("!__td.app.aiming && Math.abs(__td.app.game.towers[0].rally.dist - __post.dist) < 1.2", 3), [before, await r.ev("[__post.dist, __td.app.game.towers[0].rally.dist]")])
+    await c.close()
+    r.page = p
+
+
 async def panels(r: Run) -> None:
     """The descriptions of the towers differ in length: the building panel must not move away under the pointer."""
     p = r.page
@@ -1098,7 +1193,7 @@ async def loot(r: Run) -> None:
     r.check("cards and row fit every size", not bad, bad)
 
 
-SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

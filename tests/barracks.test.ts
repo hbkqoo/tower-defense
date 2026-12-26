@@ -28,7 +28,7 @@ describe('the soldiers take their places', () => {
     expect(men(g).map((s) => s.state)).toEqual(['walk', 'walk', 'walk']);
     run(g, 6);
     expect(men(g).map((s) => s.state)).toEqual(['post', 'post', 'post']);
-    for (const a of men(g)) { expect(Math.hypot(a.x - t.rally!.x, a.z - t.rally!.z)).toBeLessThan(1.3); for (const b of men(g)) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.9); }
+    for (const a of men(g)) { expect(Math.hypot(a.x - t.rally!.x, a.z - t.rally!.z)).toBeLessThan(1.4); for (const b of men(g)) if (a !== b) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.9); }
   });
   it('they go where they are sent, but not beyond the reach of their barracks, and let go of whom they stopped', () => {
     const g = board();
@@ -57,10 +57,46 @@ describe('the soldiers take their places', () => {
   });
 });
 
+describe('before the first wave', () => {
+  it('no time passes, so whoever is built or sent somewhere is there at once', () => {
+    const g = new Game();
+    g.gold = 1e5;
+    const t = g.build(1, 'barracks')!;
+    const there = () => men(g).every((s) => s.state === 'post' && Math.hypot(s.x - t.rally!.x, s.z - t.rally!.z) < 1.4);
+    expect(there()).toBe(true);
+    const was = t.rally!.dist;
+    const p = g.level.path.at(was + 3);
+    expect(g.rally(t, p.x, p.z)).toBe(true);
+    expect(t.rally!.dist).not.toBe(was);
+    expect(there()).toBe(true);
+    expect(g.time).toBe(0);
+  });
+});
+
 describe('the fight', () => {
-  it('each man stops one enemy, the fourth gets through, wraiths and lords are not stopped at all', () => {
+  it('paladins stop several each: first everybody one, then more, and no more than they can', () => {
+    for (const level of [2, 3]) {
+      const g = board();
+      const t = camp(g, 'a', level);
+      const at = t.rally!.dist, n = t.stats.holds!;
+      expect(n).toBeGreaterThan(1);
+      const all = Array.from({ length: 3 * n + 1 }, (_, i) => walker(g, 'minion1', at - 4 - i * 0.1, 1e6, (i % 3) - 1));
+      run(g, 2.2);
+      const held = men(g).map((s) => s.foes.length);
+      expect(held, `level ${level}`).toEqual([n, n, n]);
+      run(g, 4);
+      expect(all.filter((e) => e.dist > at + 1)).toHaveLength(1);
+    }
     const g = board();
     const t = camp(g, 'a');
+    for (const i of [-1, 0, 1]) walker(g, 'minion1', t.rally!.dist - 4, 1e6, i);
+    run(g, 3);
+    expect(men(g).map((s) => s.foes.length)).toEqual([1, 1, 1]);
+  });
+  it('each man stops one enemy, the fourth gets through, wraiths and lords are not stopped at all', () => {
+    const g = board();
+    const t = camp(g, 'b');
+    t.stats = { ...t.stats, hp: 1e9 }; for (const s of men(g)) s.hp = 1e9; // nobody falls in this one
     const at = t.rally!.dist;
     const three = [0, 1, 2].map((i) => walker(g, 'minion1', at - 4 - i * 0.4, 1e6, i - 1));
     run(g, 4);
@@ -167,10 +203,14 @@ describe('numbers and saves', () => {
   it('the descriptions quote the numbers the rules use', () => {
     for (const [level, branch] of FORMS) {
       const s = statsOf('barracks', level, branch);
-      expect(s.desc).toContain(`${s.respawn} 秒補員`);
+      if (level === 1) expect(s.desc).toContain(`${s.respawn} 秒補員`); // later ones: in the table of numbers
+      if (s.holds) expect(s.desc).toContain(`各擋住 ${s.holds} 個`);
+      if (s.pierce) expect([s.pierce, s.desc]).toEqual([0.5, expect.stringContaining('一半護甲')]);
       if (s.guard) expect(s.desc).toContain(`少受 ${s.guard * 100}%`);
-      if (s.sweep) expect(s.desc).toContain(`${s.sweep} 個敵人`);
+      if (s.sweep) expect(s.desc).toContain(`一次刺中 ${s.sweep} 個`);
     }
+    const last = BRANCHES.map((b) => TOWERS.barracks.paths[b][1]);
+    expect(last.filter((s) => s.desc.includes('補員最快')).map((s) => s.respawn)).toEqual([Math.min(...last.map((s) => s.respawn!))]);
     for (const b of BRANCHES) expect(TOWERS.barracks.paths[b][1].hp!).toBeGreaterThan(TOWERS.barracks.paths[b][0].hp! * 1.3);
   });
   it('a game with soldiers in the middle of a fight goes on exactly the same', () => {

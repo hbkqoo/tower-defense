@@ -61,6 +61,8 @@ export interface TowerStats {
   haste?: number;
   /** barracks: how many men, the health of each, seconds until a fallen one is replaced; range is how far away they can be posted */
   soldiers?: number; hp?: number; respawn?: number;
+  /** how many enemies each of them stops at once, if more than one */
+  holds?: number;
   /** how far a soldier strikes, and how many at once */
   reach?: number; sweep?: number;
   /** share of the damage that his armour stops, and of his health that comes back every second, even while he fights */
@@ -254,19 +256,19 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
   },
   barracks: {
     kind: 'barracks', name: '兵營', summary: '士兵擋住敵人近身戰',
-    base: { name: '兵營', desc: '3 名士兵守在路上，各擋住一個敵人。倒下後 10 秒補員。', cost: 110, range: 6, cooldown: 1, damage: 9, type: 'physical', attack: 'melee', soldiers: 3, hp: 75, respawn: 10, reach: 1.5 },
+    base: { name: '兵營', desc: '3 名士兵守在路上，各擋住一個敵人。倒下後 10 秒補員。', cost: 90, range: 6, cooldown: 1, damage: 20, type: 'physical', attack: 'melee', soldiers: 3, hp: 90, respawn: 10, reach: 1.5 },
     paths: {
       a: [
-        { name: '聖騎士團', desc: '重甲騎士，少受 20% 傷害，擋得久。倒下後 10 秒補員。', cost: 120, range: 6.4, cooldown: 1, damage: 13, type: 'physical', attack: 'melee', soldiers: 3, hp: 150, respawn: 10, reach: 1.5, guard: 0.2 },
-        { name: '聖盾騎士團', desc: '少受 40% 傷害，戰鬥中也會慢慢恢復生命。倒下後 10 秒補員。', cost: 210, range: 6.8, cooldown: 1, damage: 24, type: 'physical', attack: 'melee', soldiers: 3, hp: 260, respawn: 10, reach: 1.5, guard: 0.4, mend: 0.03 },
+        { name: '聖騎士團', desc: '各擋住 2 個敵人，少受 20% 傷害。', cost: 100, range: 6.4, cooldown: 1, damage: 36, type: 'physical', attack: 'melee', soldiers: 3, hp: 240, respawn: 10, reach: 1.5, holds: 2, guard: 0.2 },
+        { name: '聖盾騎士團', desc: '各擋住 3 個敵人，少受 40% 傷害，戰鬥中也會恢復生命。', cost: 180, range: 6.8, cooldown: 1, damage: 78, type: 'physical', attack: 'melee', soldiers: 3, hp: 460, respawn: 10, reach: 1.5, holds: 3, guard: 0.4, mend: 0.03 },
       ],
       b: [
-        { name: '狂戰士團', desc: '雙手巨斧，傷害很高但容易倒下。倒下後 8 秒補員。', cost: 120, range: 6.4, cooldown: 0.9, damage: 30, type: 'physical', attack: 'melee', soldiers: 3, hp: 90, respawn: 8, reach: 1.6 },
-        { name: '血怒戰團', desc: '巨斧無視一半護甲，傷害極高。倒下後 6 秒補員。', cost: 210, range: 6.8, cooldown: 0.8, damage: 62, type: 'physical', attack: 'melee', soldiers: 3, hp: 135, respawn: 6, reach: 1.6, pierce: 0.5 },
+        { name: '狂戰士團', desc: '雙手巨斧，傷害很高但容易倒下。', cost: 100, range: 6.4, cooldown: 0.9, damage: 64, type: 'physical', attack: 'melee', soldiers: 3, hp: 120, respawn: 8, reach: 1.6 },
+        { name: '血怒戰團', desc: '巨斧無視一半護甲，傷害極高，補員最快。', cost: 180, range: 6.8, cooldown: 0.8, damage: 140, type: 'physical', attack: 'melee', soldiers: 3, hp: 190, respawn: 6, reach: 1.6, pierce: 0.5 },
       ],
       c: [
-        { name: '長槍隊', desc: '長槍一次刺中 2 個敵人，也刺得到走過身旁的。倒下後 10 秒補員。', cost: 120, range: 6.4, cooldown: 1.1, damage: 17, type: 'physical', attack: 'melee', soldiers: 3, hp: 105, respawn: 10, reach: 2.4, sweep: 2 },
-        { name: '龍槍隊', desc: '長槍一次刺中 4 個敵人，也刺得到走過身旁的。倒下後 9 秒補員。', cost: 210, range: 6.8, cooldown: 1.1, damage: 34, type: 'physical', attack: 'melee', soldiers: 3, hp: 165, respawn: 9, reach: 2.8, sweep: 4 },
+        { name: '長槍隊', desc: '一次刺中 2 個，走過身旁的也算。', cost: 100, range: 6.4, cooldown: 1.1, damage: 46, type: 'physical', attack: 'melee', soldiers: 3, hp: 130, respawn: 10, reach: 2.4, sweep: 2 },
+        { name: '龍槍隊', desc: '一次刺中 4 個，走過身旁的也算，刺得更遠。', cost: 180, range: 6.8, cooldown: 1.1, damage: 102, type: 'physical', attack: 'melee', soldiers: 3, hp: 220, respawn: 9, reach: 2.8, sweep: 4 },
       ],
     },
   },
@@ -356,7 +358,7 @@ export const ENEMY_IDS = ALL.map((d) => d.id);
  * grasp: so far in front of him he steps in the way; every: seconds between the blows of an enemy; rest: share of their health
  * that comes back every second after so many seconds without a fight.
  */
-export const SQUAD = { from: 5, before: 4, gap: 0.75, grasp: 1.6, speed: 3.6, every: 1, bossEvery: 1.4, bossReach: 2.4, calm: 3, rest: 0.1 };
+export const SQUAD = { from: 5, before: 4, gap: 1.25, grasp: 1.6, speed: 3.6, every: 1, bossEvery: 1.4, bossReach: 2.4, calm: 3, rest: 0.1 };
 /** Later waves hit harder, but not by as much as they are harder to kill. */
 export const strikeScale = (wave: number): number => Math.sqrt(hpScale(wave, 'minion'));
 

@@ -16,13 +16,13 @@ export interface Soldier {
   /** walk: on the way to his place, stops nobody; post: there; down: fallen, the next one comes after t seconds */
   state: 'walk' | 'post' | 'down';
   t: number;
-  /** whom he stops */
-  foe: Enemy | null;
+  /** whom he stops, the first one first; and the one he looks at */
+  foes: Enemy[]; foe: Enemy | null;
   /** seconds until he strikes again, and since he was last in a fight */
   swing: number; calm: number;
 }
 
-/** The soldiers of all barracks: they stand on the road, each stops one enemy, and they fight until one of the two falls. */
+/** The soldiers of all barracks: they stand on the road, each stops an enemy or more, and they fight until one of the two falls. */
 export class Squads {
   all: Soldier[] = [];
   constructor(private readonly g: Game) {}
@@ -45,8 +45,12 @@ export class Squads {
   /** The first squad of new barracks marches to the road right away. */
   muster(t: Tower): void {
     t.rally = this.postNear(t, t.x, t.z);
-    for (let slot = 0; slot < t.stats.soldiers!; slot++) this.all.push({ id: this.g.newId(), tower: t, slot, hp: t.stats.hp!, x: t.x, z: t.z, dx: 0, dz: 1, state: 'walk', t: 0, foe: null, swing: 0, calm: 0 });
+    for (let slot = 0; slot < t.stats.soldiers!; slot++) this.all.push({ id: this.g.newId(), tower: t, slot, hp: t.stats.hp!, x: t.x, z: t.z, dx: 0, dz: 1, state: 'walk', t: 0, foes: [], foe: null, swing: 0, calm: 0 });
+    this.settle(t);
   }
+
+  /** No time passes before the first wave: whoever is sent somewhere is there at once. */
+  private settle(t: Tower): void { if (this.g.phase === 'ready') for (const s of this.of(t)) this.walk(s, 1e3); }
 
   dismiss(t: Tower): void { this.all = this.all.filter((s) => s.tower !== t); }
 
@@ -55,12 +59,13 @@ export class Squads {
 
   order(t: Tower, post: Post): void {
     t.rally = post;
-    for (const s of this.of(t)) if (s.state !== 'down') { s.state = 'walk'; s.foe = null; }
+    for (const s of this.of(t)) if (s.state !== 'down') { s.state = 'walk'; s.foes = []; s.foe = null; }
+    this.settle(t);
   }
 
   /** Where he stands along the road, and to its side. */
   private home(s: Soldier): { dist: number; side: number } {
-    return { dist: s.tower.rally!.dist - (s.slot ? 0.4 : 0), side: [0, -1.05, 1.05][s.slot] };
+    return { dist: s.tower.rally!.dist - (s.slot ? 0.5 : 0), side: [0, -1.25, 1.25][s.slot] };
   }
   /** Where the enemy that he stops has to wait. */
   private line(s: Soldier, e: Enemy): number { return this.home(s).dist - SQUAD.gap - e.def.radius * 0.5; }
@@ -68,22 +73,24 @@ export class Squads {
   /** Who stops this enemy on its way to there, if anybody does. */
   private stopper(e: Enemy, to: number): Soldier | null {
     if (e.def.boss || e.def.kind === 'wraith') return null;
-    const mine = this.all.find((s) => s.foe === e);
+    const mine = this.all.find((s) => s.foes.includes(e));
     if (mine) return mine;
     let best: Soldier | null = null;
     for (const s of this.all) {
-      if (s.state !== 'post' || s.foe) continue;
+      if (s.state !== 'post' || s.foes.length >= (s.tower.stats.holds ?? 1)) continue;
       // the whole squad reaches out at the same place, so that the one on his side of the road gets him
       const { dist } = s.tower.rally!;
       if (e.dist >= this.home(s).dist || to < dist - SQUAD.grasp) continue;
       const other = best && best.tower.rally!.dist;
-      if (!best || dist < other! || (dist === other && Math.abs(this.home(s).side - e.offset) < Math.abs(this.home(best).side - e.offset))) best = s;
+      // whoever has nobody yet goes first
+      const apart = (q: Soldier) => q.foes.length * 10 + Math.abs(this.home(q).side - e.offset);
+      if (!best || dist < other! || (dist === other && apart(s) < apart(best))) best = s;
     }
     return best;
   }
 
   /** Somebody stands in its way, and it has come as far as it can. */
-  stops(e: Enemy): boolean { return this.all.some((s) => s.foe === e && e.dist >= this.line(s, e) - 0.35); }
+  stops(e: Enemy): boolean { return this.all.some((s) => s.foes.includes(e) && e.dist >= this.line(s, e) - 0.35); }
 
   /** Where the enemy would be stopped on its way to there; does not change anything. */
   limit(e: Enemy, to: number): number {
@@ -95,7 +102,7 @@ export class Squads {
   hold(e: Enemy, to: number): number {
     const s = this.stopper(e, to);
     if (!s) return to;
-    if (s.foe !== e) { s.foe = e; e.blow = 0.5; }
+    if (!s.foes.includes(e)) { s.foes.push(e); s.foe ??= e; e.blow = 0.5; }
     return Math.min(to, Math.max(e.dist, this.line(s, e)));
   }
 
@@ -105,7 +112,7 @@ export class Squads {
       const { stats } = s.tower;
       s.calm += dt;
       // thrown back, he has to come again
-      if (s.foe && (s.foe.dead || s.foe.dist < this.line(s, s.foe) - SQUAD.grasp - 0.4)) s.foe = null;
+      if (s.foes.length) { s.foes = s.foes.filter((e) => !e.dead && e.dist >= this.line(s, e) - SQUAD.grasp - 0.4); s.foe = s.foes[0] ?? null; }
       s.hp = Math.min(stats.hp!, s.hp + stats.hp! * dt * ((stats.mend ?? 0) + (s.calm > SQUAD.calm ? SQUAD.rest : 0)));
       this.walk(s, dt);
       if (s.state === 'post' && s.tower.disabledT <= 0) this.fight(s, dt);
@@ -136,7 +143,7 @@ export class Squads {
     const reach = stats.reach!;
     const near = this.g.enemies.map((e) => ({ e, d: Math.hypot(e.x - s.x, e.z - s.z) - e.def.radius })).filter(({ e, d }) => d <= reach && this.g.hittable(e));
     if (!near.length) { s.swing = 0; return; }
-    near.sort((a, b) => +(b.e === s.foe) - +(a.e === s.foe) || a.d - b.d);
+    near.sort((a, b) => +(b.e === s.foe) - +(a.e === s.foe) || +s.foes.includes(b.e) - +s.foes.includes(a.e) || a.d - b.d);
     const hit = near.slice(0, stats.sweep ?? 1).map(({ e }) => e);
     s.swing = stats.cooldown / (1 + this.g.hasteOf(tower));
     s.calm = 0;
@@ -150,7 +157,7 @@ export class Squads {
   private struck(e: Enemy, dt: number): void {
     const near = e.def.boss
       ? this.all.filter((s) => s.state !== 'down' && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach)
-      : this.all.filter((s) => s.foe === e && e.dist >= this.line(s, e) - 0.35);
+      : this.all.filter((s) => s.foes.includes(e) && e.dist >= this.line(s, e) - 0.35);
     if (!near.length) return;
     e.blow -= dt;
     if (e.blow > 0) return;
@@ -162,6 +169,7 @@ export class Squads {
       if (s.hp > 0) continue;
       s.hp = 0;
       s.state = 'down';
+      s.foes = [];
       s.foe = null;
       s.t = s.tower.stats.respawn!;
       this.g.emit({ type: 'fallen', soldier: s, enemy: e });

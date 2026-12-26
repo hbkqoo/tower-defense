@@ -123,24 +123,24 @@ export function teamPlan(name: string, team: Member[], levelId: LevelId): Plan {
 /** Two teams per map that also win on the hard difficulty; between them they use every path of every tower. */
 export const TEAMS: Record<LevelId, Record<string, Member[]>> = {
   1: {
-    first: ['ballista:b', 'musket:b', 'storm:c', 'arcane:c', 'frost:b', 'axe:b', 'axe:c', 'ballista:a', 'musket:a', 'holy:b'],
-    second: ['poison:c', 'arcane:a', 'cannon:a', 'musket:a', 'ballista:b', 'musket:c', 'frost:b', 'ballista:c', 'arcane:b', 'holy:c'],
+    first: ['arcane:c', 'barracks:b', 'ballista:c', 'storm:b', 'storm:a', 'axe:b', 'arcane:a', 'barracks:c', 'musket:a', 'holy:c'],
+    second: ['axe:c', 'musket:b', 'poison:c', 'barracks:b', 'holy:b', 'catapult:b', 'storm:c', 'cannon:b', 'frost:b', 'musket:c'],
   },
   2: {
-    first: ['arcane:c', 'holy:b', 'storm:a', 'poison:b', 'cannon:a', 'ballista:a', 'holy:a', 'axe:b', 'frost:c', 'musket:b'],
-    second: ['axe:c', 'arcane:a', 'catapult:a', 'poison:c', 'arcane:c', 'cannon:b', 'cannon:c', 'ballista:c', 'musket:c', 'holy:c'],
+    first: ['musket:a', 'storm:a', 'axe:c', 'poison:a', 'poison:c', 'frost:b', 'storm:b', 'barracks:a', 'barracks:c', 'cannon:c'],
+    second: ['arcane:a', 'catapult:b', 'axe:b', 'poison:c', 'storm:c', 'musket:c', 'arcane:c', 'ballista:c', 'cannon:b', 'ballista:b'],
   },
   3: {
-    first: ['holy:b', 'frost:b', 'musket:c', 'storm:c', 'axe:a', 'cannon:b', 'musket:a', 'cannon:c', 'holy:c', 'catapult:a'],
-    second: ['arcane:c', 'musket:b', 'frost:c', 'catapult:b', 'frost:b', 'poison:a', 'holy:c', 'arcane:b', 'frost:a', 'storm:b'],
+    first: ['frost:b', 'poison:b', 'catapult:b', 'holy:b', 'frost:a', 'poison:a', 'cannon:a', 'catapult:a', 'axe:c', 'axe:a'],
+    second: ['musket:c', 'poison:c', 'barracks:c', 'barracks:a', 'frost:c', 'ballista:b', 'storm:c', 'holy:a', 'axe:b', 'frost:a'],
   },
   4: {
-    first: ['frost:b', 'holy:c', 'frost:c', 'catapult:a', 'axe:a', 'ballista:a', 'catapult:b', 'storm:b', 'holy:b', 'holy:a'],
-    second: ['arcane:a', 'arcane:b', 'ballista:c', 'storm:a', 'frost:a', 'poison:a', 'holy:c', 'ballista:b', 'musket:c', 'cannon:b'],
+    first: ['frost:a', 'cannon:b', 'musket:c', 'ballista:c', 'axe:b', 'frost:b', 'poison:c', 'poison:b', 'holy:b', 'musket:b'],
+    second: ['barracks:a', 'storm:c', 'arcane:c', 'holy:c', 'poison:b', 'axe:c', 'barracks:b', 'holy:a', 'poison:a', 'catapult:c'],
   },
   5: {
-    first: ['poison:c', 'cannon:b', 'catapult:a', 'holy:c', 'arcane:b', 'musket:c', 'axe:c', 'storm:c', 'ballista:a', 'storm:b'],
-    second: ['ballista:c', 'cannon:c', 'catapult:c', 'poison:b', 'cannon:a', 'axe:a', 'frost:a', 'ballista:b', 'holy:a', 'arcane:a'],
+    first: ['poison:b', 'cannon:a', 'axe:a', 'catapult:c', 'ballista:a', 'catapult:b', 'arcane:b', 'barracks:b', 'axe:c', 'ballista:b'],
+    second: ['frost:b', 'poison:c', 'holy:a', 'holy:b', 'storm:a', 'frost:c', 'arcane:a', 'catapult:a', 'storm:b', 'cannon:b'],
   },
 };
 

@@ -108,8 +108,8 @@ export class SoldierViews {
       const look = soldierOf(s.tower.level, s.tower.branch);
       if (v && v.fallen >= 0 && s.state !== 'down') { this.release(s.id, v); v = undefined; } // the next one has come out of the gate
       if (v && v.look !== look && v.fallen < 0) { this.release(s.id, v); v = this.enter(s, look, 9); this.armed(s, fx); }
-      if (!v) { if (s.state === 'down') continue; v = this.enter(s, look, s.state === 'walk' ? 0 : 9); }
-      this.move(v, dt, fx, over);
+      if (!v) { if (s.state === 'down') continue; v = this.enter(s, look, s.state === 'walk' || game.phase === 'ready' ? 0 : 9); if (game.phase === 'ready') { v.x = s.tower.x; v.z = s.tower.z; } }
+      this.move(v, dt, fx, over, game.phase === 'ready');
       if (v.fallen < 0 && s.hp < s.tower.stats.hp! - 0.5) this.bars.add(v.x, SOLDIER_LOOKS[v.look].height + 0.25, v.z, 1.1, s.hp / s.tower.stats.hp!, 0);
     }
     // sold: they salute and are gone
@@ -117,7 +117,7 @@ export class SoldierViews {
     this.bars.end();
   }
 
-  private move(v: View, dt: number, fx: Fx, over: boolean): void {
+  private move(v: View, dt: number, fx: Fx, over: boolean, ready: boolean): void {
     const { s, rig } = v;
     const look = SOLDIER_LOOKS[v.look];
     v.age += dt;
@@ -133,13 +133,16 @@ export class SoldierViews {
       return;
     }
     const k = 1 - Math.exp(-20 * dt);
-    v.x += (s.x - v.x) * k;
-    v.z += (s.z - v.z) * k;
-    const turn = Math.atan2(s.dx, s.dz) - v.yaw;
+    // before the first wave they are in place at once by the rules: here one sees them go
+    const [toX, toZ] = [s.x - v.x, s.z - v.z], away = Math.hypot(toX, toZ), far = ready && away > 0.3;
+    const share = far ? Math.min(1, (4.5 * dt) / away) : k;
+    v.x += toX * share;
+    v.z += toZ * share;
+    const turn = (far ? Math.atan2(toX, toZ) : Math.atan2(s.dx, s.dz)) - v.yaw;
     v.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-11 * dt));
     v.striking -= dt;
     if (v.striking <= 0) {
-      const walking = s.state === 'walk';
+      const walking = s.state === 'walk' || far;
       if (over) this.play(v, 'Cheer', { speed: 0.9 + (s.id % 4) * 0.08 });
       else if (walking) this.play(v, look.walk, { speed: 3.6 / (this.factory.stride.get(look.walk)! * look.scale) });
       else this.play(v, s.foe || s.calm < 2 ? look.ready : look.idle, { speed: 0.9 + (s.id % 5) * 0.05 });
