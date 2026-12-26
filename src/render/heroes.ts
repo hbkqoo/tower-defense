@@ -79,17 +79,14 @@ export class HeroView {
   lookOf(id: HeroLookId): HeroLook { return HERO_LOOKS[id]; }
   rigOf(id: HeroLookId): Rig { let r = this.rigs.get(id); if (!r) this.rigs.set(id, (r = this.factory.create(HERO_LOOKS[id]))); return r; }
   /** Fetches the figure of this hero. Until it is there, and without a connection, one of the kit takes his place. */
-  async prepare(id: HeroLookId): Promise<void> {
+  prepare(id: HeroLookId): Promise<void> {
     const look = FIGURES[id];
-    if (!look || this.fetched.has(id)) return;
-    this.fetched.add(id);
-    try {
-      const rig = await this.figures.create(look, HERO_LOOKS[id]);
-      if (this.look === id) { this.rig?.root.removeFromParent(); this.rig = null; this.look = null; }
-      this.rigs.set(id, rig);
-    } catch (e) { this.fetched.delete(id); console.error(e); }
+    if (!look) return Promise.resolve();
+    let f = this.fetched.get(id);
+    if (!f) this.fetched.set(id, (f = this.figures.create(look, HERO_LOOKS[id]).then((rig) => { this.rigs.set(id, rig); }, (e) => { this.fetched.delete(id); console.error(e); }))); // wear() puts it on
+    return f;
   }
-  private readonly fetched = new Set<HeroLookId>();
+  private readonly fetched = new Map<HeroLookId, Promise<void>>();
   private markerOf(id: HeroId): THREE.Group {
     let m = this.markers.get(id);
     if (!m) this.markers.set(id, (m = marker(new THREE.Color(HERO_COLOR[id]).multiplyScalar(0.75).getHex(), HERO_COLOR[id])));
@@ -596,7 +593,7 @@ export class HeroView {
   }
   /** The druid becomes a bear, and the bear a druid. */
   private wear(id: HeroLookId): void {
-    if (this.look === id) return;
+    if (this.look === id && (this.rig === this.rigOf(id) || this.striking > 0 || this.fallen >= 0)) return; // the figure that has just arrived waits for the end of a blow, and until he rises
     if (this.rig) this.group.remove(this.rig.root);
     this.look = id;
     this.rig = this.rigOf(id);

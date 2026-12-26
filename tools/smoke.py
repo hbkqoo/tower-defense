@@ -61,6 +61,10 @@ class Run:
         except Exception:
             return False
 
+    def left(self) -> None:
+        """After leaving a page: sounds and heroes that were still loading are reported as broken."""
+        self.logs = [line for line in self.logs if "Failed to fetch" not in line and "Couldn't load texture blob:" not in line]
+
     async def pause(self, ms: int) -> None:
         await self.page.wait_for_timeout(ms)
 
@@ -417,6 +421,7 @@ async def resume(r: Run) -> None:
         await p.evaluate("(s) => localStorage.setItem('td.save', s)", save)
         await p.reload()
         r.check(f"starts with {what} as a save", await r.until("window.__td?.ready() && !document.querySelector('.continue')", 60))
+        r.left()
 
 
 async def trouble(r: Run) -> None:
@@ -437,7 +442,7 @@ async def trouble(r: Run) -> None:
         slow, delay = delay, 0
         await p.reload()
         r.check("loads again", await r.until("window.__td?.ready()", 60))
-        r.logs = [line for line in r.logs if "Failed to fetch" not in line]  # sounds that were still loading when the page was left
+        r.left()
         delay = slow
 
     await r.open("q=low", {"td.progress": CLEARED, "td.level": "3"})
@@ -655,7 +660,8 @@ async def webgl(r: Run) -> None:
     r.logs = before  # the browser reports the loss as well
     await r.page.reload()
     r.check("after reloading the game can be continued", await r.until("window.__td?.ready() && !!document.querySelector('.continue')", 60))
-    r.logs = [line for line in r.logs if "Failed to fetch" not in line and "ontext" not in line]
+    r.left()
+    r.logs = [line for line in r.logs if "ontext" not in line]
 
 
 async def boot(r: Run) -> None:

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldGeometry, positionViewDirection, positionWorld, smoothstep, step, texture, vec3, Fn } from 'three/tsl';
+import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldGeometry, positionViewDirection, positionWorld, smoothstep, step, texture, uniform, vec3, Fn } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { perObject, type Attachment, type CharacterFactory, type Recipe, type Rig } from './characters';
@@ -25,7 +25,7 @@ export const FIGURES: Partial<Record<HeroLookId, FigureLook>> = {
   sorceress: { file: 'sorceress', tall: 3.15, light: 1.5, dye: 0xd8301c, held: { way: [-0.08, 0.99, 0.08], as: 'y' } },
   amazon: { file: 'amazon', tall: 3.6, light: 1.15, held: { way: [0, 1, 0], as: 'y' } },
   druid: { file: 'druid', tall: 3.4, light: 1.25, arms: [{ file: 'wizard-staff', hand: 'r', at: [0, 0.2, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0x7cff3a }] },
-  bear: { file: 'bear', tall: 4.1, light: 1.7 },
+  bear: { file: 'bear', tall: 4.1, light: 1.25 },
   necromancer: { file: 'necromancer', tall: 3.4, light: 2, held: { way: [-0.07, 0.99, 0.07], as: 'y' } },
   hunter: { file: 'hunter', tall: 3.25, light: 2.1, held: { way: [-0.27, -0.38, 0.88], as: 'z', roll: Math.PI / 2 } },
   assassin: { file: 'assassin', tall: 3, light: 1.9, arms: (['r', 'l'] as const).map((hand) => ({ file: 'katana', hand, at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 1.6, glow: 0x3ce0ff })) },
@@ -58,9 +58,10 @@ function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow }: Paint)
   const rim = perObject(new THREE.Color(), (v, d) => { if (d.rim) v.copy(d.rim); });
   const doom = perObject(new THREE.Vector4(6, 1.6, 0.25, 0), (v, d) => { if (d.doom) v.copy(d.doom); });
   const plain = (m.map ? (texture(m.map) as any).rgb : vec3(m.color.r, m.color.g, m.color.b)) as any;
-  const of = (hex: number) => { const c = new THREE.Color(hex); return vec3(c.r, c.g, c.b) as any; };
+  // as uniforms: then all figures have the same shader, which is compiled on the title and not when the druid becomes a bear
+  const of = (hex: number) => uniform(new THREE.Color(hex)) as any, bright = uniform(light) as any;
   const cool = smoothstep(1.05, 1.5, plain.z.div(plain.y.add(0.004)));
-  const base = (dye === undefined ? plain : mix(plain, of(dye).mul(plain.dot(vec3(0.3, 0.4, 0.3))).mul(2.6).add(of(dye).mul(0.02)), cool)).mul(light) as any;
+  const base = (dye === undefined ? plain : mix(plain, of(dye).mul(plain.dot(vec3(0.3, 0.4, 0.3))).mul(2.6).add(of(dye).mul(0.02)), cool)).mul(bright) as any;
   const mr = m.metalnessMap ? (texture(m.metalnessMap) as any) : null;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   const fresnel = (normalViewGeometry as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(3);
@@ -177,7 +178,9 @@ export class Figures {
       times.push(t);
       mixer.setTime(Math.min(t, clip.duration - 1e-4));
       source.updateMatrixWorld(true);
-      const p = at(hips.from).sub(floor).multiplyScalar(grow).add(stand).applyMatrix4(up);
+      const p = at(hips.from).sub(floor).multiplyScalar(grow);
+      if (p.y > 0) p.y *= 0.45; // the small ones of the kit hop when they run; people of this size do not
+      p.add(stand).applyMatrix4(up);
       hips.to.position.copy(p);
       moves.push(p.x, p.y, p.z);
       pairs.forEach(({ a, from, to }, k) => {

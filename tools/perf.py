@@ -37,6 +37,8 @@ async def main() -> None:
             await page.goto(f"{base}/?nocap&{query}")
             await page.wait_for_function("window.__td && window.__td.ready()", timeout=90000)
             load = clock() - t0
+            await page.wait_for_function("!!__td.app.heroes.rig?.clipOf", timeout=30000)  # the hero stands on the title before anybody can press start
+            await page.wait_for_timeout(1000)
             await page.evaluate(SETUP, int(parse_qs(query).get("map", ["1"])[0]))
             first = await page.evaluate(MEASURE, 7000)
             r = await page.evaluate(MEASURE, 5000)
