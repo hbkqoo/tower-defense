@@ -76,6 +76,7 @@ class Run:
     async def start(self) -> None:
         await self.page.click(START)
         self.check("start button hides the title", await self.until("document.querySelector('.overlay').hidden && !document.querySelector('.hud').hidden", 3))
+        self.check("the camera comes to rest over the board", await self.until("__td.app.camera.settled", 6))
 
     async def pad(self, i: int, y: float = 0.4) -> tuple[float, float]:
         return tuple(await self.ev("([i, y]) => { const p = __td.app.game.level.pads[i], v = new __td.THREE.Vector3(p.x, y, p.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }", [i, y]))

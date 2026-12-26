@@ -10,10 +10,12 @@
 | cobblestone_floor_08、forest_ground_04、brown_mud、forest_leaves_04 地面材質 | Poly Haven | CC0 | https://polyhaven.com/a/cobblestone_floor_08 、 https://polyhaven.com/a/forest_ground_04 、 https://polyhaven.com/a/brown_mud 、 https://polyhaven.com/a/forest_leaves_04 |
 | large_grey_tiles、large_floor_tiles_02 地面材質（傾頹城堡） | Poly Haven（Rob Tuytel） | CC0 | https://polyhaven.com/a/large_grey_tiles 、 https://polyhaven.com/a/large_floor_tiles_02 |
 | marble_01（Rob Tuytel）、slab_tiles（Dario Barresi、Dimitrios Savva）地面材質（亡者王座） | Poly Haven | CC0 | https://polyhaven.com/a/marble_01 、 https://polyhaven.com/a/slab_tiles |
+| 英雄：armored-knight、barbarian、druid、ninja、steampunk-inventor（含骨架）；武器：battle-axe、mace、tower-shield、katana、wizard-staff | Grab3D | CC0 1.0 | https://grab3d.com/ |
+| 英雄：female-sorceress、valkyrie-warrior、hooded-necromancer-character、vampire-hunter、buddhist-monk-in-orange-robe、standing-brown-bear（骨架由本專案加上） | Mint | CC0 1.0 | https://mint.gg/free-3d-models |
 
 程式庫：three.js（MIT）。體積光、環境遮蔽與泛光的接法參考 three.js r188 官方範例。
 
-原始檔不進版本庫；`node tools/fetch_assets.mjs` 重新下載，`node tools/build_assets.mjs` 重新產生 `public/` 內的檔案。
+原始檔不進版本庫；`node tools/fetch_assets.mjs` 重新下載，`node tools/build_assets.mjs` 重新產生 `public/` 內的檔案。英雄模型由 Blender 執行 `tools/build_figures.py` 下載並產生。
 
 ## 音效與音樂（全部 CC0，由 `tools/build_audio.py` 逐頁確認授權後下載、混音）
 

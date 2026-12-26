@@ -207,7 +207,7 @@ const feathers = (dark: number, tip: number): Attachment => ({ bone: 'chest', sh
 // ---- 武僧 -------------------------------------------------------------------
 const CHI = 0xffc040;
 const beads: Attachment = { bone: 'chest', shape: () => of(0x8a2418, { rough: 0.35, glow: 0.3 }, ...around(14, () => put(ball(0.105, 1), [0, 0.12, 0.45])).map((g, i) => { const a = (i / 14) * Math.PI * 2; return put(g, [0, Math.cos(a) > 0 ? -0.34 * Math.cos(a) ** 2 : 0.08, 0.04]); })) };
-const fists: Attachment[] = (['r', 'l'] as const).map((s) => ({ bone: `hand${s}` as Bone, shape: () => [...of(0xe8c088, DYED, put(cyl(0.165, 0.16, 0.2, 8), [0, -0.02, 0])), ...of(CHI, lit(1.5), put(ring(0.21, 0.035, 12, 4), [0, 0.1, 0], [Math.PI / 2, 0, 0])), ...of(SKIN, LIVE, put(ball(0.17, 1), [0, 0.1, 0]))] }));
+export const fists: Attachment[] = (['r', 'l'] as const).map((s) => ({ bone: `hand${s}` as Bone, shape: () => [...of(0xe8c088, DYED, put(cyl(0.165, 0.16, 0.2, 8), [0, -0.02, 0])), ...of(CHI, lit(1.5), put(ring(0.21, 0.035, 12, 4), [0, 0.1, 0], [Math.PI / 2, 0, 0])), ...of(SKIN, LIVE, put(ball(0.17, 1), [0, 0.1, 0]))] }));
 const shaven: Attachment = { bone: 'head', shape: () => [
   ...of(SKIN, LIVE, put(dome(0.6, 12, 5), [0, 0.5, -0.02], [-0.25, 0, 0]), ...both(put(ball(0.12, 0), [0.56, 0.38, 0], [0, 0, 0], [0.5, 1, 0.8]))),
   ...of(0xd84a18, lit(1), ...[-0.13, 0, 0.13].map((x) => put(ball(0.045, 0), [x, 0.86 - Math.abs(x) * 0.25, 0.47]))),
@@ -220,7 +220,7 @@ const oneShoulder: Attachment = { bone: 'chest', shape: () => [
 
 // ---- 戰爭工匠 ---------------------------------------------------------------
 const COPPER = 0xd07838;
-const rivetGun: Attachment = { bone: RIGHT, turn: [0, Math.PI / 2 + 0.3, 0], at: [0.02, 0, -0.03], shape: () => [
+export const rivetGun: Attachment = { bone: RIGHT, turn: [0, Math.PI / 2 + 0.3, 0], at: [0.02, 0, -0.03], shape: () => [
   ...of(0x4a505c, STEEL, put(cyl(0.17, 0.17, 0.62, 10), [0, 0.04, 0.34], [Math.PI / 2, 0, 0]), put(cyl(0.08, 0.1, 0.55, 8), [0, 0.04, 0.88], [Math.PI / 2, 0, 0]), put(box(0.12, 0.26, 0.34), [0, -0.1, -0.24], [0.2, 0, 0])),
   ...of(COPPER, GOLD, ...[0.12, 0.34, 0.56].map((z) => put(ring(0.18, 0.035, 12, 4), [0, 0.04, z])), put(cyl(0.15, 0.1, 0.16, 8), [0, 0.04, 1.18], [Math.PI / 2, 0, 0]), put(cyl(0.13, 0.13, 0.3, 9), [0, 0.3, 0.3])),
   ...of(0xff9a30, lit(2.2), put(cyl(0.1, 0.1, 0.02, 8), [0, 0.04, 1.27], [Math.PI / 2, 0, 0]), put(ball(0.09, 0), [0, 0.48, 0.3])),

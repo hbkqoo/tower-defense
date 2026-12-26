@@ -3,22 +3,34 @@ import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldG
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { perObject, type Attachment, type CharacterFactory, type Recipe, type Rig } from './characters';
-import type { HeroLookId } from './looks/heroes';
+import { fists, rivetGun, type HeroLookId } from './looks/heroes';
 
 /**
  * People with the proportions of real ones, each from a file of his own. They have another skeleton than the figures of the kit,
  * and learn the same clips: every bone turns, seen from outside, just as the one of the kit does.
  */
-export interface FigureLook {
+interface Paint { /** makes dark cloth lighter */ light?: number; /** blue and purple cloth gets this colour */ dye?: number; /** shines by itself along the edges and on bright metal */ glow?: number }
+export interface FigureLook extends Paint {
   file: string;
   /** height in units */ tall: number;
   /** what he holds: files, or shapes made in code; placed in the hand as with the kit */
-  arms?: { file?: string; attach?: Attachment; hand: 'l' | 'r'; at?: [number, number, number]; turn?: [number, number, number]; scale?: number }[];
-  /** makes dark cloth lighter */ light?: number;
+  arms?: (Paint & { file?: string; attach?: Attachment; hand: 'l' | 'r'; at?: [number, number, number]; turn?: [number, number, number]; scale?: number })[];
+  /** what is grown together with his right hand: which way it points in the file, and along which axis the kit holds such things */
+  held?: { way: [number, number, number]; as: 'y' | 'z'; /** turned about itself */ roll?: number };
 }
 
 export const FIGURES: Partial<Record<HeroLookId, FigureLook>> = {
-  barbarian: { file: 'barbarian', tall: 3.15, light: 1.5, arms: (['r', 'l'] as const).map((hand) => ({ file: 'battle-axe', hand, at: [0, 0.35, 0], turn: [0, 0, Math.PI / 2], scale: 2.2 })) },
+  crusader: { file: 'crusader', tall: 3.4, light: 1.2, arms: [{ file: 'mace', hand: 'r', at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0xffb040 }, { file: 'tower-shield', hand: 'l', at: [-0.7, 0, -0.2], turn: [Math.PI, 0, -Math.PI / 2], scale: 1.1, glow: 0xffb040 }] },
+  barbarian: { file: 'barbarian', tall: 3.2, light: 1.5, arms: (['r', 'l'] as const).map((hand) => ({ file: 'battle-axe', hand, at: [0, 0.4, 0], turn: [0, 0, Math.PI / 2], scale: 2.7, glow: 0x4ab0ff })) },
+  sorceress: { file: 'sorceress', tall: 3.15, light: 1.5, dye: 0xd8301c, held: { way: [-0.08, 0.99, 0.08], as: 'y' } },
+  amazon: { file: 'amazon', tall: 3.6, light: 1.15, held: { way: [0, 1, 0], as: 'y' } },
+  druid: { file: 'druid', tall: 3.4, light: 1.25, arms: [{ file: 'wizard-staff', hand: 'r', at: [0, 0.2, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0x7cff3a }] },
+  bear: { file: 'bear', tall: 4.1, light: 1.7 },
+  necromancer: { file: 'necromancer', tall: 3.4, light: 2, held: { way: [-0.07, 0.99, 0.07], as: 'y' } },
+  hunter: { file: 'hunter', tall: 3.25, light: 2.1, held: { way: [-0.27, -0.38, 0.88], as: 'z', roll: Math.PI / 2 } },
+  assassin: { file: 'assassin', tall: 3, light: 1.9, arms: (['r', 'l'] as const).map((hand) => ({ file: 'katana', hand, at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 1.6, glow: 0x3ce0ff })) },
+  monk: { file: 'monk', tall: 3.15, light: 0.95, arms: fists.map((f, i) => ({ attach: { ...f, bone: 'chest' as const }, hand: i ? 'l' as const : 'r' as const, turn: [0, 0, Math.PI / 2] as [number, number, number], scale: 0.55 })) },
+  artificer: { file: 'artificer', tall: 3.1, light: 1.25, arms: [{ attach: rivetGun, hand: 'r' }] },
 };
 
 /** bone of the kit -> bone of the figure */
@@ -40,12 +52,15 @@ const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
 const turned = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
 
 /** The surface as it was painted, with the light along the edges and the effects that the other characters have as well. */
-function surface(m: THREE.MeshStandardMaterial, light: number): THREE.MeshStandardNodeMaterial {
+function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow }: Paint): THREE.MeshStandardNodeMaterial {
   const o = new THREE.MeshStandardNodeMaterial();
   const fx = perObject(new THREE.Vector4(), (v, d) => { if (d.fx) v.copy(d.fx); });
   const rim = perObject(new THREE.Color(), (v, d) => { if (d.rim) v.copy(d.rim); });
   const doom = perObject(new THREE.Vector4(6, 1.6, 0.25, 0), (v, d) => { if (d.doom) v.copy(d.doom); });
-  const base = (m.map ? (texture(m.map) as any).rgb : vec3(m.color.r, m.color.g, m.color.b)).mul(light) as any;
+  const plain = (m.map ? (texture(m.map) as any).rgb : vec3(m.color.r, m.color.g, m.color.b)) as any;
+  const of = (hex: number) => { const c = new THREE.Color(hex); return vec3(c.r, c.g, c.b) as any; };
+  const cool = smoothstep(1.05, 1.5, plain.z.div(plain.y.add(0.004)));
+  const base = (dye === undefined ? plain : mix(plain, of(dye).mul(plain.dot(vec3(0.3, 0.4, 0.3))).mul(2.6).add(of(dye).mul(0.02)), cool)).mul(light) as any;
   const mr = m.metalnessMap ? (texture(m.metalnessMap) as any) : null;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   const fresnel = (normalViewGeometry as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(3);
@@ -55,7 +70,7 @@ function surface(m: THREE.MeshStandardMaterial, light: number): THREE.MeshStanda
   o.roughnessNode = mr ? mr.g.clamp(0.28, 1) : float(0.75);
   o.metalnessNode = mr ? mr.b.mul(0.85) : float(0);
   if (m.normalMap) o.normalNode = (normalMap as any)(texture(m.normalMap));
-  o.emissiveNode = fresnel.mul(upper).mul(rim).add(base.mul(0.2)).add(base.add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)).add(doom.xyz.mul(edge)) as any;
+  o.emissiveNode = fresnel.mul(upper).mul(rim).add(base.mul(0.2)).add(base.add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)).add(doom.xyz.mul(edge)).add(glow === undefined ? vec3(0) : of(glow).mul(fresnel.mul(0.7).add(plain.dot(vec3(0.33)).mul(0.1)))) as any;
   o.maskNode = (Fn(() => n.greaterThan(fx.w.mul(1.05)).or(fx.w.lessThan(0.001))) as any)();
   return o;
 }
@@ -65,17 +80,17 @@ export class Figures {
   private readonly files = new Map<string, Promise<THREE.Object3D>>();
   constructor(private readonly factory: CharacterFactory) {}
 
-  private file(name: string, light = 1): Promise<THREE.Object3D> {
+  private file(name: string, paint: Paint = {}): Promise<THREE.Object3D> {
     let f = this.files.get(name);
     if (!f) this.files.set(name, (f = this.loader.loadAsync(`./models/heroes/${name}.glb`).then((g) => {
-      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = surface(m.material as THREE.MeshStandardMaterial, light); });
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = surface(m.material as THREE.MeshStandardMaterial, paint); });
       return g.scene as THREE.Object3D;
     }).catch((e) => { this.files.delete(name); throw e; })));
     return f;
   }
 
   async create(look: FigureLook, recipe: Recipe): Promise<Rig> {
-    const [body, ...arms] = await Promise.all([this.file(look.file, look.light), ...(look.arms ?? []).map((a) => (a.file ? this.file(a.file) : null))]);
+    const [body, ...arms] = await Promise.all([this.file(look.file, look), ...(look.arms ?? []).map((a) => (a.file ? this.file(a.file, a) : null))]);
     const model = SkeletonUtils.clone(body!);
     const root = new THREE.Group();
     root.add(model);
@@ -96,6 +111,13 @@ export class Figures {
         own.premultiply(new THREE.Quaternion().setFromUnitVectors(way(model, a[2], a[3]), way(kit, a[0], a[1])));
       }
       align.set(bone, own);
+    }
+    if (look.held) { // turn the hand so that what it holds points as it would with the kit
+      const frame = (a: THREE.Vector3, b: THREE.Vector3) => { const x = a.clone().normalize(), z = x.clone().cross(b).normalize(); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z)); };
+      const hand = model.getObjectByName('RightHand')!, arm = model.getObjectByName('RightForeArm')!;
+      const aim = new THREE.Vector3(0, +(look.held.as === 'y'), +(look.held.as === 'z')).applyQuaternion(turned(kit.getObjectByName('handslotr')!));
+      const now = frame(new THREE.Vector3(...look.held.way), at(hand).sub(at(arm))), then = new THREE.Quaternion().setFromAxisAngle(aim, look.held.roll ?? 0).multiply(frame(aim, at(kit.getObjectByName('handr')!).sub(at(kit.getObjectByName('lowerarmr')!))));
+      align.set('handr', then.multiply(now.invert()).multiply(turned(hand)));
     }
     (look.arms ?? []).forEach((arm, i) => {
       const hand = model.getObjectByName(arm.hand === 'l' ? 'LeftHand' : 'RightHand')!, slot = kit.getObjectByName(`handslot${arm.hand}`)!;
@@ -124,6 +146,8 @@ export class Figures {
       m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
     });
+    const head = new THREE.Object3D(); // marks the place only; the head keeps its size
+    model.getObjectByName('Head')!.add(head);
     const clips = new Map<string, THREE.AnimationClip>();
     const rest = { hips: model.getObjectByName('Hips')!.position.clone() };
     const clipOf = (name: string): THREE.AnimationClip => {
@@ -131,7 +155,7 @@ export class Figures {
       if (!c) clips.set(name, (c = this.learn(this.factory.clipFor({ ...recipe, legs: 1 }, name), kit, model, align, rest.hips)));
       return c;
     };
-    return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, doom, head: new THREE.Object3D(), headScale: 1, recipe, parts: {}, clipOf, pace: at(model.getObjectByName('LeftUpLeg')!).y / at(kit.getObjectByName('upperlegl')!).y };
+    return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, doom, head, headScale: 1, recipe, parts: {}, clipOf, pace: at(model.getObjectByName('LeftUpLeg')!).y / at(kit.getObjectByName('upperlegl')!).y };
   }
 
   /** The same movement for another body. */

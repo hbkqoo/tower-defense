@@ -60,7 +60,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ult: { name: '雷霆標槍', desc: '擊中最強的敵人，閃電再跳向附近 12 個敵人並使牠們麻痺。', cooldown: 45, time: 0, every: 0, power: 7, reach: 13, targets: 12, effects: { stun: 0.8 } },
   },
   druid: {
-    name: '德魯依 伊恩', role: '毒藤與變身', desc: '荊棘使敵人減速並中毒，自己回血很快。',
+    name: '德魯依 伊蓮', role: '毒藤與變身', desc: '荊棘使敵人減速並中毒，自己回血很快。',
     hp: 400, damage: 24, type: 'magic', cooldown: 1.3, reach: 5.5, targets: 2, holds: 2, guard: 0.1, mend: 0.03, effects: { slow: 0.25, slowTime: 1.6, poisonDps: 6, poisonTime: 4, poisonStacks: 2 },
     ult: { name: '巨熊化身', desc: '補滿血並化為巨熊 10 秒，擋住 6 個敵人，重擊轟退牠們。', cooldown: 55, time: 10, every: 0, power: 2, reach: 3, targets: 99, effects: { stun: 0.8 } },
   },
@@ -70,7 +70,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ult: { name: '亡魂風暴', desc: '6 秒內亡魂不斷撲向周圍的敵人，並替他回血。', cooldown: 48, time: 6, every: 0.5, power: 0.9, reach: 8.5, targets: 6 },
   },
   hunter: {
-    name: '獵魔人 薇拉', role: '遠程狙殺', desc: '射程最遠，優先射擊魔王與死靈法師，對牠們多 70% 傷害。',
+    name: '獵魔人 維克', role: '遠程狙殺', desc: '射程最遠，優先射擊魔王與死靈法師，對牠們多 70% 傷害。',
     hp: 270, damage: 21, type: 'physical', cooldown: 0.8, reach: 10.5, targets: 1, holds: 1, guard: 0, mend: 0.012, pierce: 0.4,
     ult: { name: '銀箭齊射', desc: '向範圍內最多 20 個敵人各射一枝銀箭，魔王中兩倍。', cooldown: 45, time: 0, every: 0, power: 4, reach: 13, targets: 20 },
   },
@@ -85,7 +85,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     ult: { name: '震地鐘鳴', desc: '一掌震地，把周圍的敵人全部轟退並擊暈。', cooldown: 38, time: 0, every: 0, power: 3.5, reach: 6, targets: 99, effects: { stun: 1.2, knockback: 5 } },
   },
   artificer: {
-    name: '戰爭工匠 葛芮塔', role: '強化塔', desc: '附近的塔攻速提高 15%，被癱瘓的塔恢復快一倍。自己用鉚釘槍射擊。',
+    name: '戰爭工匠 葛蘭', role: '強化塔', desc: '附近的塔攻速提高 15%，被癱瘓的塔恢復快一倍。自己用鉚釘槍射擊。',
     hp: 320, damage: 20, type: 'physical', cooldown: 1.1, reach: 6.5, targets: 1, holds: 1, guard: 0.1, mend: 0.012, pierce: 0.3,
     ult: { name: '全面超載', desc: '立刻喚醒附近的塔。8 秒內它們攻速提高 60%，也不會被癱瘓。', cooldown: 50, time: 8, every: 0, power: 0, reach: 9, targets: 0 },
   },
