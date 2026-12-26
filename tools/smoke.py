@@ -921,6 +921,14 @@ async def skills(r: Run) -> None:
     """Two of the four skills go into a game: the choice, both buttons, what each of them does, and what a saved game remembers."""
     p = r.page
     await r.open("q=low")
+    low = []
+    for w, h in ((1600, 900), (1366, 650), (1280, 720), (390, 844), (844, 390)):
+        await p.set_viewport_size({"width": w, "height": h})
+        await r.pause(150)
+        if await r.ev("(() => { const b = document.querySelector('.go[data-a=start]').getBoundingClientRect(); return b.top < 0 || b.bottom > innerHeight; })()"):
+            low.append((w, h))
+    r.check("the button to start is in view without scrolling, on every screen", not low, low)
+    await p.set_viewport_size({"width": 1600, "height": 900})
     on = "[...document.querySelectorAll('.pick.on')].map((b) => b.dataset.pick).join()"
     r.check("the fire and the ice are chosen at first", await r.ev(on) == "fire,ice", await r.ev(on))
     await p.click(".pick.guard")
@@ -934,6 +942,10 @@ async def skills(r: Run) -> None:
     at = await r.ev("(() => { const v = new __td.THREE.Vector3(__post.x, 0, __post.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; })()")
     await p.mouse.move(*at)
     r.check("G asks where the guard is to stand", await r.until("__td.app.aiming === 'guard' && document.querySelector('.aim').textContent.includes('守衛')", 5))
+    await r.ev("__td.app.game.waits.ice = 9")
+    await p.keyboard.press("h")
+    r.check("the other key does not end the aiming while that skill is not ready", await r.ev("__td.app.aiming") == "guard", await r.ev("__td.app.aiming"))
+    await r.ev("__td.app.game.waits.ice = 0")
     await p.mouse.click(*at)
     r.check("he stands on the road, and the button shows that he does", await r.until("__td.app.game.guards.length === 1 && __td.app.guards.views.size === 1 && document.querySelector('.skill.guard').classList.contains('works') && document.querySelector('.skill.guard').getAttribute('aria-disabled') === 'true'", 5))
     r.check("he holds up those who come", await r.until("[...__td.app.game.guards[0]?.held.keys() ?? []].some((e) => e.dist >= __td.app.game.guards[0].held.get(e) - 0.02)", 8))

@@ -111,7 +111,8 @@ h1{font-size:54px;line-height:1.1;margin:0 0 8px;letter-spacing:.08em;color:#ffe
 @media (max-height:480px) and (min-width:621px){.loot-box h2{font-size:24px}.loot-box p{margin:0 0 8px;font-size:15px}.finds{gap:10px}.find{gap:6px;padding:10px 10px 8px}.find .find-ico{width:44px;height:44px;font-size:26px;border-radius:8px}.find-what b{font-size:18px;margin:0}.find-what>span{font-size:14px}.find em{margin-top:2px}.loot{align-items:end;padding-bottom:10px}}
 /* the four skills in one row, and only what the chosen two do; the button to start is always there */
 @media (max-width:620px),(max-height:480px){.picks{grid-template-columns:repeat(4,1fr)}.pick{flex-direction:column;align-items:center;gap:3px;padding:6px 2px}.pick b{font-size:14px;white-space:nowrap}.pick small{display:none}
-.kit .mine{display:grid;gap:6px;margin-top:8px}.kit .mine .skill-ico{width:26px;height:26px;font-size:15px}.kit .mine b{display:inline;font-size:14px;margin-right:6px}.intro .go[data-a=start]{position:sticky;bottom:0;z-index:1;box-shadow:0 0 0 6px #0a070d}}
+.kit .mine{display:grid;gap:6px;margin-top:8px}.kit .mine .skill-ico{width:26px;height:26px;font-size:15px}.kit .mine b{display:inline;font-size:14px;margin-right:6px}}
+@media (max-width:620px),(max-height:920px){.intro .go[data-a=start]{position:sticky;bottom:0;z-index:1;box-shadow:0 0 0 6px #0a070d}}
 @media (max-width:620px) and (min-height:481px){.panel,.panel.build,.panel.tower{max-height:calc(50dvh - 56px)}}
 @keyframes fade{70%{opacity:1}to{opacity:0}}@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important}.herald{animation:none!important}.floaters span{animation:fade .95s forwards!important}}
 .fatal{position:fixed;inset:auto 20px 20px;z-index:9;margin:0;padding:16px;background:#5a130e;color:#fff;font-size:17px;border-radius:4px}

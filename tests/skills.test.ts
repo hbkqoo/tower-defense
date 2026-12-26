@@ -177,6 +177,17 @@ describe('skills', () => {
     expect(e.dist).toBeCloseTo(guess, 0);
     expect(guess).toBeGreaterThan(19.5);
   });
+  it('stones reckon with the guard before he has stopped anybody', () => {
+    const g = board(['guard', 'fire']);
+    const p = g.level.path.at(20);
+    const e = walker(g, 'rogue3', 17.5);
+    g.useSkill('guard', p.x, p.z);
+    const guess = (g as any).ahead(e, 1.5);
+    expect(g.guards[0].held.has(e)).toBe(false);
+    run(g, 1.5);
+    expect(g.guards[0].held.has(e)).toBe(true);
+    expect(e.dist).toBeCloseTo(guess, 1);
+  });
   it('a boss that cannot move does not knock him over', () => {
     const g = board(['guard', 'fire']);
     const p = g.level.path.at(20);
