@@ -243,16 +243,15 @@ export class Hud {
     if (!side && py + h > innerHeight - 12) py = y - h - 80;
     px = Math.max(12, Math.min(innerWidth - w - 12, px));
     py = Math.max(76, Math.min(innerHeight - h - 12, py));
-    // keep the wave button and the skills free: above their boxes if there is room, else beside them
-    const next = el(this.root, '.next').getBoundingClientRect();
-    const skill = el(this.root, '.skills').getBoundingClientRect();
-    const box = next.width ? { left: Math.min(next.left, skill.left), top: Math.min(next.top, skill.top) } : skill;
-    const hits = (l: number, t: number) => l + w > box.left - 8 && t + h > box.top - 8;
-    if (hits(px, py)) {
-      const high = box.top - 8 - h;
+    // keep the wave button and the skills free: above them if there is room, else on the other side of the tower, else beside them
+    const boxes = ['.next', '.skills'].map((q) => el(this.root, q).getBoundingClientRect()).filter((b) => b.width);
+    const hit = (l: number, t: number) => boxes.filter((b) => l + w > b.left - 8 && t + h > b.top - 8);
+    if (hit(px, py).length) {
+      const high = Math.min(...hit(px, innerHeight).map((b) => b.top)) - 8 - h;
+      const other = Math.max(12, x - w - 70);
       if (high >= 76) py = high;
-      else if (side && x - w - 70 >= 12 && !hits(x - w - 70, py)) px = x - w - 70; // the other side of the tower, not on top of it
-      else px = Math.max(12, box.left - 8 - w);
+      else if (side && other + w <= x - 40 && !hit(other, py).length) px = other;
+      else px = Math.max(12, Math.min(...boxes.map((b) => b.left)) - 8 - w);
     }
     this.panel.style.transform = `translate(${Math.round(px)}px,${Math.round(py)}px)`;
   }
