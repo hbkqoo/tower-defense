@@ -25,7 +25,7 @@ export interface Enemy {
   rest: Partial<Record<ComboId, number>>;
   /** seconds until it strikes a soldier again */
   blow: number;
-  castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
+  castT: number; castCd: number; phase: number; /** a lord: the smallest share of his life that he has ever had left */ low: number; revived: boolean; wave: number; dead: boolean;
   /** lords: the great blow that is under way, and seconds until the next one */
   feat: Feat | null; featCd: number;
   /** conjured up by this lord, for so many seconds */
@@ -472,7 +472,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false, feat: null, featCd: def.boss ? FEATS[def.boss.feat].first : 0, lord: null, life: Infinity,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, low: 1, phase: 0, revived, wave, dead: false, feat: null, featCd: def.boss ? FEATS[def.boss.feat].first : 0, lord: null, life: Infinity,
     };
     this.place(e);
     this.enemies.push(e);
@@ -526,8 +526,8 @@ export class Game {
       e.castCd -= dt;
       if (e.castCd <= 0 && this.raisable(e).length) { e.castT = MAGE.castTime; e.castCd = raise.interval; this.emit({ type: 'cast', enemy: e, time: MAGE.castTime }); }
     }
-    if (boss) this.feats.step(e, dt);
-    if (boss && e.castT <= 0 && !e.feat && e.phase < boss.phases.length && e.hp / e.maxHp <= boss.phases[e.phase]) {
+    if (boss) { e.low = Math.min(e.low, e.hp / e.maxHp); this.feats.step(e, dt); }
+    if (boss && e.castT <= 0 && !e.feat && e.phase < boss.phases.length && e.low <= boss.phases[e.phase]) { // also if he has recovered in the meantime
       e.phase++;
       e.castT = boss.castTime;
       this.emit({ type: 'cast', enemy: e, time: boss.castTime });

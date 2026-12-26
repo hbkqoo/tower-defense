@@ -1115,6 +1115,7 @@ async def lords(r: Run) -> None:
             r.check("enough damage interrupts him", await r.until("__saw.at(-1) === 'foiled' && [...document.querySelectorAll('.floaters *')].some((e) => e.textContent === '打斷！')", 3), await r.ev("__saw.join()"))
         elif boss == "boss2":
             r.check("the totem stands on the road and its fog slows towers", await r.until("(() => { const g = __td.app.game, e = g.enemies.find((q) => q.def.id === 'totem'); return !!e && e.emerge <= 0 && g.towers.some((t) => g.feats.paceOf(t) < 1); })()", 8))
+            r.check("as long as it stands the bar says what to do about it", await r.ev(banner) != "" and await r.until("__b.feat === null", 1), await r.ev(banner))
             await r.shot("totem")
             await r.ev("(() => { const g = __td.app.game; g.damage(g.enemies.find((q) => q.def.id === 'totem'), 1e9, 'physical', null); })()")
             r.check("without the totem the fog is gone", await r.until("(() => { const g = __td.app.game; return !g.enemies.some((q) => q.def.id === 'totem') && g.towers.every((t) => g.feats.paceOf(t) === 1); })()", 3))
@@ -1124,6 +1125,11 @@ async def lords(r: Run) -> None:
             await r.ev("__td.app.game.damage(__b, 1e9, 'magic', null)")
             r.check("they vanish with him, and so does his bar", await r.until("!__td.app.game.enemies.length && document.querySelector('.boss').hidden", 3))
         elif boss == "boss4":
+            await p.keyboard.press("g")
+            boxes = "(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); return [q('.aim').top - q('.feat').bottom, document.querySelector('.aim').hidden]; })()"
+            r.check("aiming a skill does not cover what helps against him", await r.until(f"{boxes}[0] >= 0 && !{boxes}[1]", 2), await r.ev(boxes))
+            await r.shot("aim")
+            await p.keyboard.press("Escape")
             r.check("he storms along the road", await r.until("__td.app.game.feats.charging(__b)", 8))
             await p.keyboard.press("h")
             r.check("the ice stops him", await r.until("__saw.at(-1) === 'foiled' && __b.stunT > 0", 4), await r.ev("[__saw.join(), __td.app.game.waits.ice]"))
@@ -1133,6 +1139,9 @@ async def lords(r: Run) -> None:
             await r.ev("__td.app.game.damage(__b, __b.shield + 1, 'magic', null)")
             r.check("he falls from the throne with his shield", await r.until("__saw.at(-1) === 'foiled' && __b.shield === 0", 3), await r.ev("__saw.join()"))
         r.check(f"{name}: the announcement goes away", await r.until(hidden, 4))
+    # two at once, as in endless mode: the bar belongs to the one who is about to strike
+    await r.ev("(() => { __lord('boss1', 14); __b.featCd = 99; const g = __td.app.game, c = g.spawn(__td.ENEMIES.boss4, 0, 16, 0, 0); c.hp = c.maxHp = 9000; c.phase = 9; c.featCd = 0.3; window.__c = c; })()")
+    r.check("of two lords the bar shows the one who gathers his strength", await r.until(f"({banner}).includes('狂暴衝鋒') && document.querySelector('.boss-name').textContent.includes('古倫')", 5), await r.ev(banner))
 
 
 async def panels(r: Run) -> None:

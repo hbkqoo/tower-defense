@@ -89,7 +89,8 @@ export class Feats {
       this.conjure(e, 'totem', f.dist, 0, FEATS.mire.hp, FEATS.mire.life);
     } else if (f.id === 'split') {
       // he himself may be any of the three
-      const at = [-1, 0, 1].map((i) => e.dist + i * FEATS.split.gap);
+      const wall = Math.min(...this.g.guards.filter((q) => q.t > 0 && q.dist > e.dist).map((q) => q.dist - 1.2)); // nobody appears behind a guard
+      const at = [-1, 0, 1].map((i) => Math.max(Math.min(e.dist, e.dist + i * FEATS.split.gap), Math.min(wall, e.dist + i * FEATS.split.gap)));
       const own = Math.floor(this.g.random() * at.length);
       e.dist = at[own];
       this.g.place(e);
@@ -115,11 +116,12 @@ export class Feats {
   /** The dead around him from whom he drinks. */
   court(e: Enemy): Enemy[] {
     const d = (q: Enemy) => Math.hypot(q.x - e.x, q.z - e.z);
-    return this.g.enemies.filter((q) => q !== e && !q.def.boss && this.g.hittable(q) && d(q) <= FEATS.throne.range).sort((a, b) => d(a) - d(b)).slice(0, FEATS.throne.most);
+    return this.g.enemies.filter((q) => q !== e && !q.def.boss && !q.lord && this.g.hittable(q) && d(q) <= FEATS.throne.range).sort((a, b) => d(a) - d(b)).slice(0, FEATS.throne.most);
   }
 
   private drink(e: Enemy, f: Feat, dt: number): void {
     if (e.shield <= 0) { this.foil(e); return; }
+    if (e.stunT > 0 || e.freezeT > 0) return;
     f.t -= dt;
     f.sip -= dt;
     if (f.sip <= 0 && f.t > 0.5) {
@@ -141,6 +143,7 @@ export class Feats {
   charge(e: Enemy): void {
     const f = e.feat!;
     this.g.squads.fling(e, f.flung);
+    f.t = Math.max(0, (f.dist - e.dist) / FEATS.charge.speed);
     if (e.dist < f.dist - 0.01) return;
     e.feat = null;
     this.g.emit({ type: 'feat', enemy: e, id: 'charge', state: 'end' });
