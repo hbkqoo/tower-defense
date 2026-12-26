@@ -79,7 +79,7 @@ export interface Recipe {
   bones?: Partial<Record<Bone, number>>;
 }
 
-const perObject = (initial: any, copy: (value: any, data: any) => void): any => (uniform(initial) as any).onObjectUpdate(({ object }: any, self: any) => { copy(self.value, object.userData); });
+export const perObject = (initial: any, copy: (value: any, data: any) => void): any => (uniform(initial) as any).onObjectUpdate(({ object }: any, self: any) => { copy(self.value, object.userData); });
 
 /** map: a texture atlas, or null for shapes that carry their colours with them. */
 function bodyMaterial(map: THREE.Texture | null, ghost: boolean): THREE.MeshStandardNodeMaterial {
@@ -143,6 +143,10 @@ export interface Rig {
   fx: THREE.Vector4; doom: THREE.Vector4; head: THREE.Object3D; headScale: number; recipe: Recipe;
   /** named attachments */
   parts: Record<string, THREE.Object3D>;
+  /** somebody with a skeleton of his own knows the clips in his own way */
+  clipOf?: (name: string) => THREE.AnimationClip;
+  /** how many times as long as those of the kit his legs are */
+  pace?: number;
 }
 
 /** height of the hip joints, and of the bone that carries them, in the models */
@@ -227,11 +231,26 @@ export class CharacterFactory {
   action(rig: Rig, clip: string): THREE.AnimationAction {
     let a = rig.actions.get(clip);
     if (!a) {
-      const c = this.clips.get(clip) ?? this.part(clip);
-      if (!c) throw new Error(`unknown clip "${clip}"`);
-      rig.actions.set(clip, (a = rig.mixer.clipAction(this.own(rig.recipe, c))));
+      rig.actions.set(clip, (a = rig.mixer.clipAction(rig.clipOf?.(clip) ?? this.clipFor(rig.recipe, clip))));
     }
     return a;
+  }
+  clipFor(recipe: Recipe, clip: string): THREE.AnimationClip {
+    const c = this.clips.get(clip) ?? this.part(clip);
+    if (!c) throw new Error(`unknown clip "${clip}"`);
+    return this.own(recipe, c);
+  }
+  /** The bones of the kit in the pose in which they were made, arms stretched out. */
+  skeleton(): THREE.Object3D {
+    const o = SkeletonUtils.clone(this.scenes.get('Knight')!);
+    o.updateMatrixWorld(true);
+    return o;
+  }
+  /** Something made in code, as an object of its own. */
+  shape(a: Attachment, recipe: Recipe): THREE.Object3D {
+    const look = { ...recipe.look, metal: 0.45, ...a.look };
+    const geometry = mergeGeometries([a.shape!()].flat().map((s) => cloth(s, look)));
+    return new THREE.Mesh(dressed(clean(geometry), look), this.material(`paint/${!!look.ghost}`, () => bodyMaterial(null, !!look.ghost)));
   }
 
   private readonly clipsOf = new Map<Recipe, Map<string, THREE.AnimationClip>>();

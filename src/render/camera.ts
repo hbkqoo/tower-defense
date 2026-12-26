@@ -78,7 +78,9 @@ export class CameraRig {
   get dragging(): boolean { return this.drag !== null; }
   reset(): void { this.want = { ...HOME }; }
   /** Test and cut-scene hook. */
-  set(v: Partial<typeof HOME>, snap = false): void { Object.assign(this.want, v); this.limit(); if (snap) this.cur = { ...this.want }; }
+  set(v: Partial<typeof HOME>, snap = false): void { Object.assign(this.want, v); this.limit(); if (!snap) return; this.cur = { ...this.want }; this.near = this.to = 0; this.scene = null; this.camera.clearViewOffset(); }
+  /** Has it arrived over the board? */
+  get settled(): boolean { return !this.scene; }
 
   private pan(right: number, down: number): void {
     const { yaw } = this.want;

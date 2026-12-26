@@ -1,3 +1,4 @@
+import { FIGURES, Figures } from './figures';
 import * as THREE from 'three/webgpu';
 import { float, normalView, positionViewDirection, uniform } from 'three/tsl';
 import { HERO_IDS, TRAITS, type HeroId } from '../sim/heroes';
@@ -35,6 +36,7 @@ interface Flight { from: THREE.Vector3; to: THREE.Vector3; t: number; life: numb
 export class HeroView {
   readonly group = new THREE.Group();
   private readonly rigs = new Map<HeroLookId, Rig>();
+  private readonly figures: Figures;
   private readonly bars = new Bars(1, true);
   private readonly circle: THREE.Mesh;
   private readonly circleMat: THREE.MeshBasicNodeMaterial;
@@ -57,6 +59,7 @@ export class HeroView {
   private hurtAt = 0;
 
   constructor(private readonly factory: CharacterFactory) {
+    this.figures = new Figures(factory);
     this.circleMat = new THREE.MeshBasicNodeMaterial({ transparent: true, opacity: 0.75, depthWrite: false, fog: false, vertexColors: false });
     this.circle = new THREE.Mesh(circle(), this.circleMat);
     this.circle.renderOrder = 6;
@@ -73,7 +76,20 @@ export class HeroView {
     const one = (o: THREE.Object3D) => { const c = o.clone(); c.visible = true; return c; };
     return [...(Object.keys(HERO_LOOKS) as HeroLookId[]).map((id) => this.rigOf(id).root), this.markerOf(HERO_IDS[0]), one(this.circle), one(this.bubble)];
   }
+  lookOf(id: HeroLookId): HeroLook { return HERO_LOOKS[id]; }
   rigOf(id: HeroLookId): Rig { let r = this.rigs.get(id); if (!r) this.rigs.set(id, (r = this.factory.create(HERO_LOOKS[id]))); return r; }
+  /** Fetches the figure of this hero. Until it is there, and without a connection, one of the kit takes his place. */
+  async prepare(id: HeroLookId): Promise<void> {
+    const look = FIGURES[id];
+    if (!look || this.fetched.has(id)) return;
+    this.fetched.add(id);
+    try {
+      const rig = await this.figures.create(look, HERO_LOOKS[id]);
+      if (this.look === id) { this.rig?.root.removeFromParent(); this.rig = null; this.look = null; }
+      this.rigs.set(id, rig);
+    } catch (e) { this.fetched.delete(id); console.error(e); }
+  }
+  private readonly fetched = new Set<HeroLookId>();
   private markerOf(id: HeroId): THREE.Group {
     let m = this.markers.get(id);
     if (!m) this.markers.set(id, (m = marker(new THREE.Color(HERO_COLOR[id]).multiplyScalar(0.75).getHex(), HERO_COLOR[id])));
@@ -461,7 +477,7 @@ export class HeroView {
     const walking = h.state === 'walk' || stroll;
     if (over && this.striking <= 0) this.play(game.phase === 'won' ? 'Cheer' : look.idle, {});
     else if (whirl) this.play('Idle_Combat', {});
-    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: 5.5 / (this.factory.stride.get(look.walk)! * look.scale * (0.2 + 0.8 * (look.legs ?? 1))) }); }
+    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: 5.5 / (this.factory.stride.get(look.walk)! * (rig.pace ?? look.scale * (0.2 + 0.8 * (look.legs ?? 1)))) }); }
     else if (h.id === 'sorceress' && h.act > 0 && this.striking <= 0) this.play('Spellcasting', {});
     else if (this.striking <= 0) this.play(h.calm < 2 ? look.ready : look.idle, {});
     rig.mixer.update(dt);
@@ -527,6 +543,7 @@ export class HeroView {
     const rig = this.rig!;
     if (rig.root.parent !== this.group) this.group.add(rig.root);
     if (fresh) {
+      void this.prepare(id);
       if (this.shown) { // not when the title opens
         fx.pillar(at.x, at.z, 1, 8, 0.7, tone, end, 0.45);
         fx.embers(at.x, 0.3, at.z, 26, 1.1, tone, end, { life: 1.3, up: 4 });
@@ -568,6 +585,7 @@ export class HeroView {
 
   private enter(h: Hero | null): void {
     this.hero = h;
+    if (h) { void this.prepare(h.id); if (h.id === 'druid') void this.prepare('bear'); }
     if (this.rig) this.group.remove(this.rig.root);
     Object.assign(this, { rig: null, look: null, clip: '', fallen: -1, age: 9, striking: 0, blows: 0, flash: 0, lunge: 0, shining: 0, away: null, near: [] });
     this.circle.visible = this.bubble.visible = false;
