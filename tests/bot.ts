@@ -1,12 +1,13 @@
 import { BRANCHES, SKILLS, SQUAD, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
+import type { HeroId } from '../src/sim/heroes';
 import { lootDef, type LootId } from '../src/sim/loot';
 import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 
 /** Carried out in order as soon as each step is affordable. */
 export type Step = { pad: number; build: TowerKind; rally?: { x: number; z: number } } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
-export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; loot?: (g: Game) => LootId; maxWaves?: number }
+export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; hero?: HeroId; loot?: (g: Game) => LootId; maxWaves?: number }
 export interface Report {
   won: boolean; lives: number; wave: number; livesByWave: number[]; time: number; goldLeft: number; stepsDone: number;
   /** damage dealt per tower type and per gold spent on it */
@@ -14,7 +15,7 @@ export interface Report {
 }
 
 export function playPlan(plan: Plan, o: Play = {}): Report {
-  const g = new Game({ level: o.level, difficulty: o.difficulty, mode: o.mode, seed: o.seed ?? 1, skills: o.skills });
+  const g = new Game({ level: o.level, difficulty: o.difficulty, mode: o.mode, seed: o.seed ?? 1, skills: o.skills, hero: o.hero });
   let i = 0;
   let mostEnemies = 0;
   const livesByWave: number[] = [];
@@ -34,6 +35,7 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
       act();
       if (o.early && g.canCallWave && g.countdown !== null) g.callWave();
       if (o.skill) castWell(g);
+      if (g.hero) lead(g);
     }
     mostEnemies = Math.max(mostEnemies, g.enemies.length);
     for (const e of g.takeEvents()) if (e.type === 'waveCleared') livesByWave[e.index] = g.lives;
@@ -42,6 +44,23 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
   const spent: Record<string, number> = {};
   for (const t of g.towers) { const k = t.kind + (t.branch ? `/${t.branch}` : ''); dealt[k] = (dealt[k] ?? 0) + t.dealt; spent[k] = (spent[k] ?? 0) + t.spent; }
   return { won: g.phase === 'won', lives: g.lives, wave: g.wave, livesByWave, time: g.time, goldLeft: g.gold, stepsDone: i, dealt, spent, mostEnemies, game: g };
+}
+
+/** Where a player would put the hero: on the road between the towers, not too close to the altar. And the great blow goes where many are. */
+function lead(g: Game): void {
+  const h = g.hero!;
+  const { path } = g.level;
+  let best = -1, at = h.goal;
+  for (let d = 8; d < path.length * 0.8; d += 1.5) {
+    const p = path.at(d);
+    const n = g.towers.reduce((sum, t) => sum + (Math.hypot(t.x - p.x, t.z - p.z) < Math.min(7, t.stats.range) ? t.level : 0), 0) - d / path.length;
+    if (n > best) { best = n; at = d; }
+  }
+  if (Math.abs(at - h.goal) > 4) { const p = path.at(at); g.sendHero(p.x, p.z); }
+  if (!h.canUlt) return;
+  const { reach, targets } = h.def.ult;
+  const near = g.enemies.filter((e) => g.hittable(e) && Math.hypot(e.x - h.x, e.z - h.z) < (targets ? reach * 0.8 : 7));
+  if (near.length >= 5 || near.some((e) => e.def.boss)) g.useUlt();
 }
 
 /** Most players take whatever is rarest, and of those the one that helps more towers. */

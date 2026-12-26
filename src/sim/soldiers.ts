@@ -3,6 +3,8 @@ import { FEATS, SQUAD, strikeScale } from './config';
 import type { Enemy, Game, Tower } from './game';
 import type { PathSample } from './path';
 
+/** stands for the hero among the soldiers */
+const HERO_ID = -1;
 /** A place on the road, and how far along it lies. */
 export interface Post extends PathSample { dist: number }
 
@@ -161,12 +163,14 @@ export class Squads {
     const near = e.def.boss
       ? this.all.filter((s) => s.state !== 'down' && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach)
       : this.all.filter((s) => this.clash(s, e));
-    if (!near.length) return;
+    const hero = this.g.hero?.meets(e) ? this.g.hero : null;
+    if (!near.length && !hero) return;
     e.blow -= dt;
     if (e.blow > 0) return;
     e.blow = e.def.boss ? SQUAD.bossEvery : SQUAD.every;
-    this.g.emit({ type: 'struck', enemy: e, soldiers: near });
+    if (near.length) this.g.emit({ type: 'struck', enemy: e, soldiers: near });
     for (const s of near) this.wound(s, e, 1);
+    if (hero) { this.g.emit({ type: 'heroHurt', enemy: e }); hero.wound(e); }
   }
 
   private wound(s: Soldier, e: Enemy, times: number): void {
@@ -183,6 +187,8 @@ export class Squads {
 
   /** A lord who charges throws aside whoever stands in his way, each of them once. */
   fling(e: Enemy, flung: Set<number>): void {
+    const { hero } = this.g;
+    if (hero?.meets(e) && !flung.has(HERO_ID)) { flung.add(HERO_ID); this.g.emit({ type: 'heroHurt', enemy: e }); hero.wound(e, FEATS.charge.blow); }
     const hit = this.all.filter((s) => s.state !== 'down' && !flung.has(s.id) && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach);
     if (!hit.length) return;
     this.g.emit({ type: 'struck', enemy: e, soldiers: hit });

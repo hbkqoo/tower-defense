@@ -4,6 +4,8 @@ import {
 } from './config';
 import { LOOT, LOOT_IDS, RARITY, SPOILS, lootDef, offersBefore, tune, type LootId } from './loot';
 import { Feats, type Feat } from './feats';
+import { Hero } from './hero';
+import { HERO, isHero, type HeroId } from './heroes';
 import { Squads, type Post, type Soldier } from './soldiers';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
@@ -72,15 +74,18 @@ export type GameEvent =
   | { type: 'combo'; id: ComboId; enemy: Enemy; r: number; to: { x: number; z: number }[] }
   | { type: 'skill'; id: SkillId; x: number; z: number } | { type: 'guard'; guard: Guard; state: 'hold' | 'broken' | 'gone'; enemy: Enemy | null } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean }
   | { type: 'rally'; tower: Tower } | { type: 'blow'; soldier: Soldier; to: Enemy[] } | { type: 'struck'; enemy: Enemy; soldiers: Soldier[] } | { type: 'fallen'; soldier: Soldier; enemy: Enemy }
+  | { type: 'hero'; state: 'sent' | 'fallen' | 'risen' | 'grown' | 'spent' } | { type: 'heroBlow'; to: Enemy[]; heavy: boolean } | { type: 'heroHurt'; enemy: Enemy } | { type: 'finish'; enemy: Enemy }
+  | { type: 'ult'; to: Enemy[] } | { type: 'ultHit'; to: Enemy[] } | { type: 'stone'; x: number; z: number; t: number } | { type: 'crash'; x: number; z: number }
   | { type: 'offer'; loot: readonly LootId[] } | { type: 'loot'; id: LootId; towers: Tower[] } | { type: 'corpse'; x: number; z: number; r: number; to: { x: number; z: number }[] } | { type: 'phoenix'; lives: number };
 
 /** What the player did, and after how many steps. */
 type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [step: number, what: 'upgrade', pad: number, branch: Branch | null] | [step: number, what: 'sell', pad: number]
-  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId] | [step: number, what: 'rally', pad: number, x: number, z: number];
-export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair }
+  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId] | [step: number, what: 'rally', pad: number, x: number, z: number]
+  | [step: number, what: 'hero', x: number, z: number] | [step: number, what: 'ult'];
+export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair; /** null: nobody goes along */ hero: HeroId | null }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -117,6 +122,7 @@ export class Game {
   towers: Tower[] = [];
   readonly squads = new Squads(this);
   readonly feats = new Feats(this);
+  readonly hero: Hero | null;
   projectiles: Projectile[] = [];
   zones: Zone[] = [];
   private strikes: { x: number; z: number; t: number; damage: number }[] = [];
@@ -144,6 +150,7 @@ export class Game {
     const d = DIFFICULTIES[this.difficulty];
     this.gold = Math.round(this.level.startGold * d.gold);
     this.lives = this.maxLives = d.lives;
+    this.hero = isHero(o.hero) ? new Hero(this, o.hero) : null;
   }
 
   /** Advances by real time in fixed steps; returns nothing, drain events with takeEvents(). */
@@ -283,7 +290,7 @@ export class Game {
 
   /** How much faster a tower attacks thanks to the others around it, to the drums and to what has been found: 0.2 = +20%. */
   hasteOf(tower: Tower): number {
-    return this.has('clockwork') * LOOT.clockwork.haste + (this.drumT > 0 ? SKILLS.drum.haste : 0) + this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
+    return this.has('clockwork') * LOOT.clockwork.haste + (this.hero?.hasteOf(tower) ?? 0) + (this.drumT > 0 ? SKILLS.drum.haste : 0) + this.towers.reduce((h, t) => (t !== tower && t.stats.haste && t.disabledT <= 0 && Math.hypot(t.x - tower.x, t.z - tower.z) <= t.stats.range ? Math.max(h, t.stats.haste) : h), 0);
   }
 
   /** At level 2 the path is already settled. */
@@ -356,6 +363,21 @@ export class Game {
     return true;
   }
 
+  /** Sends the hero to the place on the road that is closest to this one. */
+  sendHero(x: number, z: number): boolean {
+    if (this.over || !this.hero || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
+    this.log.push([this.steps, 'hero', x, z]);
+    this.hero.send(x, z);
+    this.emit({ type: 'hero', state: 'sent' });
+    return true;
+  }
+  useUlt(): boolean {
+    if (!this.hero?.canUlt) return false;
+    this.log.push([this.steps, 'ult']);
+    this.hero.strike();
+    return true;
+  }
+
   /** Where the guard stands when he is called to this place: on the road, not on the graves nor on the altar. */
   postOf(x: number, z: number): { dist: number; x: number; z: number; dx: number; dz: number } {
     const { path } = this.level;
@@ -368,13 +390,13 @@ export class Game {
   /** null when there is nothing worth keeping */
   save(): SavedGame | null {
     if (this.over || !this.log.length) return null;
-    return { v: SAVE_VERSION, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, skills: this.skills, steps: this.steps, log: [...this.log], check: this.check() };
+    return { v: SAVE_VERSION, level: this.level.id, difficulty: this.difficulty, mode: this.mode, seed: this.firstSeed, skills: this.skills, hero: this.hero?.id ?? null, steps: this.steps, log: [...this.log], check: this.check() };
   }
 
   /** null when the save is damaged, or from a version with other rules */
   static restore(s: SavedGame): Game | null {
     try {
-      if (s.v !== SAVE_VERSION || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode) || !isSkillPair(s.skills)) return null;
+      if (s.v !== SAVE_VERSION || !LEVELS[s.level] || !DIFFICULTIES[s.difficulty] || !['campaign', 'endless'].includes(s.mode) || !isSkillPair(s.skills) || !(s.hero === null || isHero(s.hero))) return null;
       const g = new Game(s);
       for (let i = 0; ;) {
         for (; i < s.log.length && s.log[i][0] === g.steps; i++) if (!g.redo(s.log[i])) return null;
@@ -393,6 +415,8 @@ export class Game {
     if (a[1] === 'wave') return this.callWave();
     if (a[1] === 'loot') return this.take(a[2]);
     if (a[1] === 'skill') return this.useSkill(a[2], a[3], a[4]);
+    if (a[1] === 'hero') return this.sendHero(a[2], a[3]);
+    if (a[1] === 'ult') return this.useUlt();
     if (a[1] === 'build') return !!this.build(a[2], a[3]);
     const tower = this.towerAt(a[2]);
     if (!tower) return false;
@@ -402,7 +426,7 @@ export class Game {
 
   private check(): string {
     const sum = (f: (e: Enemy) => number) => Math.round(this.enemies.reduce((n, e) => n + f(e), 0) * 100);
-    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), Math.round(this.squads.all.reduce((n, s) => n + s.hp + s.x, 0) * 100), [...this.loot].join(), this.offer?.join()].join('|');
+    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), Math.round(this.squads.all.reduce((n, s) => n + s.hp + s.x, 0) * 100), [...this.loot].join(), this.offer?.join(), this.hero && Math.round((this.hero.hp + this.hero.dist + this.hero.xp + this.hero.wait) * 100)].join('|');
   }
 
   // ------------------------------------------------------------------ simulation
@@ -438,6 +462,7 @@ export class Game {
     this.strikes = this.strikes.filter((s) => s.t > 0);
     for (const t of this.towers) this.stepTower(t, dt);
     this.squads.step(dt);
+    this.hero?.step(dt);
     for (const p of this.projectiles) { if (p.struck) this.stepLine(p, dt); else this.stepProjectile(p, dt); }
     this.projectiles = this.projectiles.filter((p) => p.t < p.duration);
     for (const c of this.corpses) c.t -= dt;
@@ -468,7 +493,7 @@ export class Game {
   spawn(def: EnemyDef, wave: number, dist: number, offset: number, emerge: number, hpFraction = 1, revived = false): Enemy {
     if (def.boss) offset = 0;
     const d = DIFFICULTIES[this.difficulty];
-    const scale = hpScale(wave, def.kind) * (1 + SPOILS.hp * offersBefore(wave, this.mode)) * d.hp * (def.boss ? 1 : this.level.hp);
+    const scale = hpScale(wave, def.kind) * (1 + SPOILS.hp * offersBefore(wave, this.mode)) * d.hp * (def.boss ? 1 : this.level.hp) * (this.hero ? HERO.foes : 1);
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
@@ -565,7 +590,8 @@ export class Game {
       const wait = this.waitAt(g, e);
       if (wait !== null) to = Math.min(to, Math.max(e.dist, wait) + speed * Math.max(0, time - g.t));
     }
-    return this.squads.limit(e, to);
+    to = this.squads.limit(e, to);
+    return this.hero?.limit(e, to) ?? to;
   }
 
   /** How far an enemy gets that wants to go there. */
@@ -582,7 +608,8 @@ export class Game {
       if (!g.held.has(e)) { g.held.set(e, wait); this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e }); }
       to = Math.max(e.dist, wait);
     }
-    return this.squads.hold(e, to);
+    to = this.squads.hold(e, to);
+    return this.hero?.hold(e, to) ?? to;
   }
 
   private stepGuards(dt: number): void {
@@ -647,6 +674,7 @@ export class Game {
     if (!e.revived && !e.poison.length && !tower?.stats.banish && ['minion', 'rogue', 'warrior'].includes(e.def.kind)) this.corpses.push({ def: e.def, dist: e.dist, offset: e.offset, x: e.x, z: e.z, t: MAGE.corpseTime, wave: e.wave });
     this.emit({ type: 'death', enemy: e, tower, reward });
     if (e.def.boss) this.feats.vanish(e);
+    this.hero?.witness(e);
     this.spreadPlague(e);
     if (this.has('rift') && !e.lord) for (const id of this.skills) this.waits[id] = Math.max(0, this.waits[id] - LOOT.rift.seconds);
     if (this.has('corpse')) this.blowUp(e, tower);
@@ -694,7 +722,7 @@ export class Game {
   }
 
   private stepTower(t: Tower, dt: number): void {
-    if (t.disabledT > 0) { t.disabledT -= dt; return; }
+    if (t.disabledT > 0) { t.disabledT = Math.max(0, t.disabledT - dt * (this.hero?.wakes(t) ?? 1)); return; }
     dt *= this.feats.paceOf(t);
     const s = t.stats;
     t.cooldown -= dt;
@@ -904,12 +932,12 @@ export class Game {
     this.emit({ type: 'skillHit', x, z, r: s.radius, hits });
   }
 
-  applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null): void {
+  applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null, fair = !!tower): void {
     // a weaker effect must not prolong a stronger one: it waits until that has run out
     if (s.slow && e.def.slowEffect > 0 && (s.slow >= e.slow || e.slowT <= 0)) { e.slowT = Math.max(s.slow === e.slow ? e.slowT : 0, s.slowTime!); e.slow = s.slow; }
     if (s.burnDps && (s.burnDps >= e.burnDps || e.burnT <= 0)) { e.burnDps = s.burnDps; e.burnT = s.burnTime!; e.burnBy = tower; }
-    // several towers together must not hold somebody forever, but a short stun does not keep out a longer one; the player's own fire always works
-    if (s.stun && (!tower || e.dazeT <= 0 || s.stun > e.daze)) {
+    // several towers and a hero together must not hold somebody forever, but a short stun does not keep out a longer one; the player's own fire always works
+    if (s.stun && (!fair || e.dazeT <= 0 || s.stun > e.daze)) {
       e.daze = s.stun;
       e.stunT = Math.max(e.stunT, s.stun * (0.35 + 0.65 * e.def.slowEffect));
       e.dazeT = e.stunT + RULES.stunPause;
