@@ -892,7 +892,7 @@ async def combos(r: Run) -> None:
     await p.click("[data-mode=endless]")
     await r.start()
     await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; window.__words = {}; window.__most = 0;
-      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList.contains('combo')) __words[n.classList[1]] ??= n.textContent; __most = Math.max(__most, document.querySelectorAll('.floaters .combo').length); }).observe(document.querySelector('.floaters'), { childList: true });
+      new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (['shatter', 'burst', 'conduct', 'weakpoint', 'scatter', 'radiance'].includes(n.classList[1])) __words[n.classList[1]] ??= n.textContent; __most = Math.max(__most, document.querySelectorAll('.floaters .combo').length); }).observe(document.querySelector('.floaters'), { childList: true });
       const mid = g.level.path.at(g.level.path.length * 0.45), near = [...g.level.pads.keys()].sort((i, j) => Math.hypot(g.level.pads[i].x - mid.x, g.level.pads[i].z - mid.z) - Math.hypot(g.level.pads[j].x - mid.x, g.level.pads[j].z - mid.z));
       window.__near = near; for (const [i, [kind, branch]] of [['frost', 'b'], ['cannon'], ['poison'], ['catapult'], ['storm'], ['axe'], ['musket'], ['holy'], ['catapult', 'b'], ['frost', 'b']].entries()) { const t = g.build(near[i], kind); if (branch) { g.upgrade(t, branch); g.upgrade(t, branch); } }
       a.flush(); a.callWave(); a.game.callWave(); })()""")
