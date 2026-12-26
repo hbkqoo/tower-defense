@@ -86,17 +86,17 @@ describe('economy', () => {
 });
 
 describe('config', () => {
-  it('there are ten towers, the musket has the longest range', () => {
-    expect(TOWER_KINDS).toHaveLength(10);
+  it('there are eleven towers, the musket has the longest range', () => {
+    expect(TOWER_KINDS).toHaveLength(11);
     for (const level of [1, 2, 3]) {
       const reach = (k: TowerKind) => FORMS.filter(([l]) => l === level).map(([l, b]) => statsOf(k, l, b).range);
       for (const k of TOWER_KINDS) if (k !== 'musket') expect(Math.max(...reach(k)), `${k} ${level}`).toBeLessThan(Math.min(...reach('musket')));
     }
   });
-  it('all 70 forms have a name and a description of their own, and level 3 of a path is stronger than level 2', () => {
+  it('all 77 forms have a name and a description of their own, and level 3 of a path is stronger than level 2', () => {
     const all = TOWER_KINDS.flatMap((k) => FORMS.map(([l, b]) => statsOf(k, l, b)));
-    expect(new Set(all.map((s) => s.name)).size).toBe(70);
-    expect(new Set(all.map((s) => s.desc)).size).toBe(70);
+    expect(new Set(all.map((s) => s.name)).size).toBe(77);
+    expect(new Set(all.map((s) => s.desc)).size).toBe(77);
     for (const k of TOWER_KINDS) for (const b of BRANCHES) {
       const [second, third] = TOWERS[k].paths[b];
       const rate = (s: typeof second) => (s.damage * (s.volley ?? 1) * (s.beams ?? 1) * (s.rampMax ?? 1) + (s.poisonDps ?? 0) * s.poisonTime! || s.damage * (s.volley ?? 1)) / s.cooldown;

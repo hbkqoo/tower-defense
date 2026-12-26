@@ -305,7 +305,7 @@ describe('combos', () => {
     expect(t.dealt > 0 || t.stats.attack === 'aura', `${kind} ${branch}${level} strikes somebody`).toBe(true);
     return seen;
   };
-  it('every one of the 70 forms lists exactly the combos it takes part in', () => {
+  it('every one of the 77 forms lists exactly the combos it takes part in', () => {
     let count = 0;
     const nothing = () => {};
     for (const kind of TOWER_KINDS) for (const { s, branch, level } of forms(kind)) {
@@ -327,7 +327,7 @@ describe('combos', () => {
       })) does.add(id);
       expect([...does].sort(), `${kind} ${branch ?? ''}${level}`).toEqual(combosOf(kind, s).map((c) => c.id).filter((id, i, all) => all.indexOf(id) === i).sort());
     }
-    expect(count).toBe(70);
+    expect(count).toBe(77);
   }, 60000);
   it('every combo has at least two kinds of tower', () => {
     const parts = new Map<ComboId, Set<TowerKind>>(COMBO_IDS.map((id) => [id, new Set()]));

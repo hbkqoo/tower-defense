@@ -14,7 +14,7 @@ from playwright.async_api import async_playwright
 from shot import ARGS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TOWERS = ["ballista", "musket", "cannon", "axe", "catapult", "frost", "poison", "storm", "arcane", "holy"]
+TOWERS = ["ballista", "musket", "cannon", "axe", "catapult", "frost", "poison", "storm", "arcane", "holy", "barracks"]
 W, H = 1600, 900
 
 # a neutral studio; draw() uses the canvas of the game without its post-processing

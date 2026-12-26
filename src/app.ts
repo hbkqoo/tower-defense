@@ -6,6 +6,7 @@ import type { CharacterFactory } from './render/characters';
 import { showCombo } from './render/combos';
 import { showCorpse, showLoot, showPhoenix } from './render/loot';
 import { GuardViews, SKILL_SHOW } from './render/skills';
+import { SoldierViews } from './render/soldiers';
 import { EnemyViews } from './render/enemies';
 import { COLORS, Fx } from './render/fx';
 import type { Kit } from './render/kit';
@@ -55,6 +56,7 @@ export class App {
   readonly towers: TowerViews;
   readonly enemies: EnemyViews;
   readonly guards: GuardViews;
+  readonly soldiers: SoldierViews;
   readonly camera: CameraRig;
   readonly audio = new GameAudio();
   readonly hud: Hud;
@@ -69,8 +71,8 @@ export class App {
   private hover = -1;
   private wantKind: TowerKind | null = null;
   private upgradeRange: number | null = null;
-  /** the skill for which the player is choosing a place */
-  private aiming: SkillId | null = null;
+  /** the skill for which the player is choosing a place, or the barracks whose soldiers are to stand somewhere else */
+  private aiming: SkillId | Tower | null = null;
   private blood = 0;
   private bloodTarget = 0;
   private danger = 0;
@@ -99,12 +101,13 @@ export class App {
     this.towers = new TowerViews(workshop, factory, this.show);
     this.enemies = new EnemyViews(factory, this.fx);
     this.guards = new GuardViews(factory);
-    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group);
+    this.soldiers = new SoldierViews(factory);
+    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group, this.soldiers.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
       choose: (level) => void this.open(level), start: (difficulty, mode, skills) => this.start(difficulty, mode, skills), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
-      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id), loot: (id) => this.loot(id),
+      callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id), rally: (t) => this.rally(t), loot: (id) => this.loot(id),
       preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
       quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
@@ -140,7 +143,7 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? unfinished.peek()!.level : LEVELS[last] ? last : 1;
     this.hud.choose(level);
-    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples()];
+    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples(), ...this.soldiers.samples()];
     try { await this.bring(level, more); } catch (e) {
       if (level === 1) throw e;
       console.error(e); // one map that cannot be loaded must not keep the others shut
@@ -319,6 +322,7 @@ export class App {
     this.shots.clear();
     this.towers.clear();
     this.guards.clear();
+    this.soldiers.clear();
     this.fx.clear();
     this.hud.reset();
     this.seen.clear();
@@ -393,8 +397,10 @@ export class App {
     this.aim(null);
     if (this.usable(id) && this.game.useSkill(id)) this.flush();
   }
-  private usable(id: SkillId): boolean { return this.started && !this.paused && this.game.canUse(id); }
-  aim(id: SkillId | null): void {
+  /** Next the player says where the soldiers of these barracks are to stand. */
+  rally(t: Tower): void { this.aim(this.aiming === t ? null : t); }
+  private usable(id: SkillId | Tower): boolean { return this.started && !this.paused && (typeof id === 'string' ? this.game.canUse(id) : !this.over && !this.game.offer && this.game.towers.includes(id) && !!id.rally); }
+  aim(id: SkillId | Tower | null): void {
     if (id && !this.usable(id)) id = null;
     if (id === this.aiming) return;
     if (id) { this.select(-1); this.audio.play('click'); }
@@ -404,7 +410,8 @@ export class App {
   private strike(): void {
     const p = this.ground();
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-    if (p && this.aiming && this.game.useSkill(this.aiming, c(p.x, BOUNDS.x), c(p.z, BOUNDS.z))) this.flush();
+    const at = this.aiming;
+    if (p && at) { const [x, z] = [c(p.x, BOUNDS.x), c(p.z, BOUNDS.z)]; if (typeof at === 'string' ? this.game.useSkill(at, x, z) : this.game.rally(at, x, z)) this.flush(); }
     this.aim(null);
   }
 
@@ -459,10 +466,12 @@ export class App {
     if (e.code === 'KeyH') this.skill(this.game.skills[1]);
     const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
     if (e.code === 'KeyX' && tower) this.sell(tower);
+    if (e.code === 'KeyT') { if (tower?.rally) this.rally(tower); else if (this.aiming && typeof this.aiming !== 'string') this.aim(null); }
     const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (this.game.offer) { const id = n && this.game.offer[Number(n[1]) - 1]; if (id && this.hud.lootReady) this.loot(id); return; }
-    if (!n || this.selected < 0) return;
-    const i = (Number(n[1]) + 9) % 10; // 1..9, then 0 for the tenth
+    const last = e.code === 'Minus' || e.code === 'NumpadSubtract';
+    if (!(n || last) || this.selected < 0) return;
+    const i = n ? (Number(n[1]) + 9) % 10 : 10; // 1..9, then 0 for the tenth and - for the eleventh
     if (!tower) { if (TOWER_KINDS[i]) this.build(this.selected, TOWER_KINDS[i]); } else { const o = this.game.upgradesOf(tower)[i]; if (o) this.upgrade(tower, o.branch); }
   }
 
@@ -637,6 +646,13 @@ export class App {
       case 'guard':
         if (e.state === 'hold') this.guards.hold(e.guard, e.enemy!, show); else this.guards.leave(e.guard, e.state === 'broken', show);
         break;
+      case 'rally':
+        fx.ring(e.tower.rally!.x, e.tower.rally!.z, 0.4, 2.4, 0.5, COLORS.holy, 0.6);
+        audio.play('march', e.tower.x);
+        break;
+      case 'blow': this.soldiers.blow(e.soldier, e.to, show); break;
+      case 'struck': this.soldiers.struck(e.enemy, e.soldiers, show); break;
+      case 'fallen': this.soldiers.fell(e.soldier, show); break;
       case 'zone': fx.addZone(e.zone); break;
       case 'offer':
         this.select(-1);
@@ -700,7 +716,7 @@ export class App {
     const sim = running && !held ? dt * this.speed : 0;
     if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0 && this.result) this.hud.showEnd(game, this.result, this.result.first); }
     if (running && (this.saveIn -= dt) <= 0) { this.saveIn = SAVE_EVERY; this.keep(); }
-    if (this.aiming && !game.canUse(this.aiming)) this.aim(null);
+    if (this.aiming && !this.usable(this.aiming)) this.aim(null);
 
     const active = running && !this.over && !held;
     this.hover = active && !this.aiming && !this.touch && !this.camera.dragging ? this.pick() : -1;
@@ -710,7 +726,11 @@ export class App {
     const kind = this.selected >= 0 && !tower ? this.wantKind : null;
     this.towers.preview(kind ? this.selected : null, kind);
     const aim = this.aiming && this.ground();
-    if (this.aiming === 'guard') this.towers.showRange(aim && game.postOf(aim.x, aim.z), 1.9, 0xffd76a); // on the road, as near as possible
+    const squad = this.aiming && typeof this.aiming !== 'string' ? this.aiming : null;
+    // the banner stands where they would go, or where they are
+    this.soldiers.mark(squad ? (aim && game.squads.postNear(squad, aim.x, aim.z)) || squad.rally : tower?.rally ?? null);
+    if (squad) this.towers.showRange(squad, squad.stats.range, 0x8fb4ff);
+    else if (this.aiming === 'guard') this.towers.showRange(aim && game.postOf(aim.x, aim.z), 1.9, 0xffd76a); // on the road, as near as possible
     else if (this.aiming) this.towers.showRange(aim, SKILLS.fire.radius, 0xff8a35);
     else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
     else if (kind) this.towers.showRange(pads[this.selected], game.baseOf(kind).range);
@@ -727,6 +747,7 @@ export class App {
     this.enemies.update(this.started ? sim : dt, now, game, fx.glow, fx.smoke);
     this.towers.update(fxDt, now, game.drumT > 0 && !this.over);
     this.guards.update(this.started ? sim : dt, game.guards, fx);
+    this.soldiers.update(this.started ? sim : dt, now, game, fx);
     this.shots.update(this.show, held ? 0 : fxDt, game.projectiles);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);
     fx.update(fxDt, this.stage.camera);
@@ -734,7 +755,7 @@ export class App {
 
     if (this.started) {
       const boss = game.enemies.find((q) => q.def.kind === 'boss' && !q.dead) ?? null;
-      this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, this.aiming);
+      this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, squad ? 'rally' : (this.aiming as SkillId | null));
       if (this.selected >= 0) { const { x, z } = pads[this.selected]; const p = this.project(x, 1.6, z); const ground = this.project(x, 0, z); if (p && ground) this.hud.placePanel(p.x, p.y, ground.y); }
     }
     this.stage.render();

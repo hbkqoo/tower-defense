@@ -196,7 +196,7 @@ export class EnemyViews {
         const clip = look.walk;
         const natural = this.factory.stride.get(clip)! * look.scale * (look.wide ?? 1) * (0.2 + 0.8 * (look.legs ?? 1));
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
-        else if (game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at the guard who bars the way
+        else if (game.squads.stops(e) || game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at whoever bars the way
         else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
@@ -241,7 +241,7 @@ export class EnemyViews {
 const DUST = new THREE.Color(0.1, 0.085, 0.075);
 
 /** Instanced, camera-facing health bars. */
-class Bars {
+export class Bars {
   readonly mesh: THREE.Mesh;
   private readonly geo = new THREE.InstancedBufferGeometry();
   private readonly pos: THREE.InstancedBufferAttribute;
@@ -249,7 +249,8 @@ class Bars {
   private n = 0;
   /** frames in which it is drawn although there is nothing to show, so that its shader is ready before the first wound */
   private fresh = 5;
-  constructor(private readonly capacity: number) {
+  /** friends: in blue and green */
+  constructor(private readonly capacity: number, friends = false) {
     const quad = new THREE.PlaneGeometry(1, 1);
     this.geo.index = quad.index;
     this.geo.setAttribute('position', quad.attributes.position);
@@ -269,7 +270,7 @@ class Bars {
     const px = u.x.sub(0.5).abs().mul(iPos.w);
     const inner = step(px, iPos.w.mul(0.5).sub(0.035)).mul(step(0.16, u.y)).mul(step(u.y, 0.84));
     const hp = step(u.x, iVal.x);
-    const colour = mix(vec3(0.9, 0.06, 0.03), vec3(0.75, 0.5, 0.08), smoothstep(0.35, 0.75, iVal.x));
+    const colour = friends ? mix(vec3(0.9, 0.3, 0.05), vec3(0.12, 0.62, 0.22), smoothstep(0.25, 0.6, iVal.x)) : mix(vec3(0.9, 0.06, 0.03), vec3(0.75, 0.5, 0.08), smoothstep(0.35, 0.75, iVal.x));
     const shield = step(u.x, iVal.y).mul(step(0.56, u.y));
     const fill = mix(mix(vec3(0.03, 0.025, 0.03), colour, hp), vec3(0.35, 0.65, 1.1), shield);
     m.colorNode = vec4(fill.mul(inner), 1);

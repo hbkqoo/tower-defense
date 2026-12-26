@@ -11,6 +11,7 @@ export function fateOf(e: Enemy, by: Tower | null): Fate {
   if (!by) return 'burn'; // the sacred fire
   switch (by.kind) {
     case 'cannon': return 'shatter';
+    case 'barracks': return by.branch === 'a' ? 'ascend' : by.branch === 'b' ? 'shatter' : 'fall';
     case 'axe': return by.branch === 'c' ? 'freeze' : 'shatter';
     case 'catapult': return by.branch === 'b' ? 'shatter' : 'burn';
     case 'ballista': return by.branch === 'c' ? 'ascend' : by.branch === 'a' ? 'shatter' : 'fall';

@@ -13,7 +13,7 @@ import { lootCards, lootList, lootRow } from './loot';
 
 export interface HudActions {
   choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode, skills: SkillPair): void; resume(): void; title(): void; next(): void;
-  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; skill(id: SkillId): void; loot(id: LootId): void;
+  callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; rally(t: Tower): void; skill(id: SkillId): void; loot(id: LootId): void;
   preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
   /** the player has just been told about this combo */
@@ -75,7 +75,7 @@ export class Hud {
       <div class="boss" hidden><div class="boss-name"></div><div class="boss-track"><i></i></div></div>
       <div class="herald" aria-hidden="true" hidden><small></small><b></b></div>
       <div class="toast" role="status" hidden></div>
-      <div class="aim plate" hidden><span class="fine">點選<i class="aim-what"></i><small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到<i class="aim-what"></i>再放開<small>再點一次技能鈕取消</small></span></div>
+      <div class="aim plate" hidden><span class="fine">點選<i class="aim-what"></i><small>右鍵或 Esc 取消</small></span><span class="coarse">按住拖到<i class="aim-what"></i>再放開<small class="aim-off">再點一次技能鈕取消</small></span></div>
       <div class="skills"></div>
       <div class="next plate">
         <div class="next-list"></div>
@@ -108,7 +108,7 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick],[data-loot]');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-rally],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick],[data-loot]');
     if (!b) return;
     const d = b.dataset;
     if (d.build && this.selected) {
@@ -123,6 +123,7 @@ export class Hud {
     const t = this.selected?.tower;
     if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, d.up as Branch); return; }
     if (d.sell !== undefined && t) { if (!again) this.act.sell(t); return; }
+    if (d.rally !== undefined && t) { this.act.rally(t); return; }
     if (d.target && t) { this.act.target(t, d.target as Targeting); return; }
     if (d.sure && !d.asked) { d.asked = '1'; b.textContent = d.sure; b.classList.add('asked'); return; }
     if (d.q) { if (d.q !== this.info.quality) this.act.quality(d.q as QualityName); return; }
@@ -180,7 +181,20 @@ export class Hud {
     const h = el(this.panel, '.haste');
     const haste = g.hasteOf(t) ? `　攻速 +${pct(g.hasteOf(t))}` : '';
     if (h.textContent !== haste) h.textContent = haste;
+    if (t.stats.soldiers) this.showMen(g, t);
     for (const b of this.panel.querySelectorAll<HTMLElement>('[data-target]')) { const on = b.dataset.target === t.targeting; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  }
+
+  /** How the soldiers are: a bar for each, or how long until the next one comes. */
+  private showMen(g: Game, t: Tower): void {
+    const men = g.squads.of(t);
+    const text = men.map((s) => (s.state === 'down' ? `${Math.ceil(s.t)} 秒` : `${Math.ceil((s.hp / t.stats.hp!) * 20) * 5}%`));
+    const now = text.join();
+    const box = el(this.panel, '.men');
+    if (box.dataset.now === now) return;
+    box.dataset.now = now;
+    box.setAttribute('aria-label', `士兵：${men.map((s, i) => (s.state === 'down' ? `${text[i]}後補員` : `生命 ${text[i]}`)).join('、')}`);
+    box.innerHTML = men.map((s, i) => (s.state === 'down' ? `<i class="down">${Math.ceil(s.t)}</i>` : `<i><b style="width:${text[i]}"></b></i>`)).join('');
   }
 
   private buildPanel(g: Game, t: Tower | null): void {
@@ -188,7 +202,7 @@ export class Hud {
       this.panel.className = 'panel build';
       this.panel.innerHTML = `<div class="cards">${TOWER_KINDS.map((k, i) => {
         const s = g.baseOf(k);
-        return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${(i + 1) % 10}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
+        return `<button class="card ${k}" data-build="${k}" data-cost="${s.cost}"><kbd>${i < 10 ? (i + 1) % 10 : '−'}</kbd><span class="ico">${TOWER_ICON[k]}</span><b>${s.name}</b><span class="cost">${ICON.gold}${s.cost}</span></button>`;
       }).join('')}</div><div class="about"></div>`;
       this.aboutFor = 0;
       this.describe(null);
@@ -199,7 +213,7 @@ export class Hud {
       this.panel.innerHTML = `<header><span class="ico">${TOWER_ICON[t.kind]}</span><div><b>${s.name}</b><small>第 ${t.level} 級　擊殺 <span class="kills"></span><span class="haste"></span></small></div><button class="x" data-a="close" title="關閉">×</button></header>
         <dl>${statRows(s)}</dl>
         ${comboRow(t.kind, s)}
-        ${s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
+        ${s.soldiers ? `<div class="target squad"><div class="men" role="img"></div><button class="rally" data-rally title="改變士兵守的路段（T）">${ICON.rally}集結點<kbd>T</kbd></button></div>` : s.attack === 'aura' ? '' : `<div class="target"><span>目標</span><div class="seg">${TARGETINGS.map((m) => `<button data-target="${m}" title="${TARGETING[m][1]}">${TARGETING[m][0]}</button>`).join('')}</div></div>`}
         ${options.length > 1 ? '<p class="choose">三條路線選一條，之後不能更換</p>' : ''}${options.map((o, i) => `<button class="up" data-up="${o.branch}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}${options.length > 1 ? `<i>→ ${TOWERS[t.kind].paths[o.branch][1].name}</i>` : ''}</b><small>${o.stats.desc}${gained(t, o.stats)}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
         <button class="sell" data-sell><kbd>X</kbd><span class="wide">拆除，取回 ${g.sellValue(t)} 金幣</span><span class="tight">拆除 +${g.sellValue(t)}</span></button>`;
     }
@@ -217,7 +231,7 @@ export class Hud {
     box.innerHTML = now;
     box.style.minHeight = `${Math.ceil(tallest)}px`;
   }
-  /** The lines below the ten towers. */
+  /** The lines below the towers. */
   private describe(kind: TowerKind | null): void {
     const box = this.panel.querySelector('.about');
     if (!box) return;
@@ -269,7 +283,7 @@ export class Hud {
     el(this.bossBar, '.boss-track').querySelectorAll('em').forEach((m) => m.remove());
   }
 
-  update(g: Game, dt: number, speed: number, boss: Enemy | null, aiming: SkillId | null): void {
+  update(g: Game, dt: number, speed: number, boss: Enemy | null, aiming: SkillId | 'rally' | null): void {
     this.game = g;
     this.set('lives', String(g.lives));
     this.set('gold', String(Math.floor(g.gold)));
@@ -341,7 +355,7 @@ export class Hud {
     el(next, '.call').setAttribute('aria-disabled', off);
   }
 
-  private updateSkills(g: Game, aiming: SkillId | null): void {
+  private updateSkills(g: Game, aiming: SkillId | 'rally' | null): void {
     const box = el(this.root, '.skills');
     this.on('skills', `${g.skills.join()}/${g.has('hourglass')}`, () => {
       box.innerHTML = g.skills.map((id, i) => `<button class="skill ${id}" data-skill="${id}" title="${SKILLS[id].name}（${KEYS[i]}）：${SKILLS[id].desc}每 ${fmt(g.cooldownOf(id))} 秒一次。"><span class="skill-ico">${SKILL_ICON[id]}</span><b class="skill-t"></b><kbd>${KEYS[i]}</kbd></button>`).join('');
@@ -362,7 +376,8 @@ export class Hud {
     }
     this.on('aim', aiming ?? '', () => {
       el(this.root, '.aim').hidden = !aiming;
-      const what = aiming === 'guard' ? '守衛要站的路段' : '要焚燒的地方';
+      const what = aiming === 'rally' ? '士兵要守的路段' : aiming === 'guard' ? '守衛要站的路段' : '要焚燒的地方';
+      el(this.root, '.aim-off').textContent = aiming === 'rally' ? '只能選圈內的路' : '再點一次技能鈕取消';
       for (const s of this.root.querySelectorAll('.aim-what')) s.textContent = what;
     });
   }
@@ -580,7 +595,7 @@ function readSkills(): SkillPair {
 function about(kind: TowerKind, g: Game): string {
   const { paths, summary } = TOWERS[kind];
   const s = g.baseOf(kind);
-  return `<b>${summary}</b>　射程 ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
+  return `<b>${summary}</b>　${s.soldiers ? '集結範圍' : '射程'} ${fmt(s.range)}<br><small>${s.desc}升級三選一：${BRANCHES.map((b) => paths[b][1].name).join('、')}。</small>${comboRow(kind, s)}`;
 }
 /** Which combos this tower takes part in, and with whom. */
 function comboRow(kind: TowerKind, s: TowerStats): string {
@@ -597,7 +612,13 @@ function statRows(s: TowerStats): string {
   const kind = s.type === 'magic' ? '魔法' : '物理';
   const rows: [string, string][] = s.attack === 'beam'
     ? [['每秒傷害', `${fmt(s.damage)} 升到 ${fmt(s.damage * s.rampMax!)} ${kind}`], ['升到最高', `${fmt(s.rampTime!)} 秒`], ['射程', fmt(s.range)]]
-    : [['傷害', `${fmt(s.damage)}${s.volley ? ` × ${s.volley}` : ''} ${kind}`], ['間隔', `${fmt(s.cooldown)} 秒`], ['射程', fmt(s.range)]];
+    : [['傷害', `${fmt(s.damage)}${s.volley ? ` × ${s.volley}` : ''} ${kind}`], ['間隔', `${fmt(s.cooldown)} 秒`], [s.soldiers ? '集結範圍' : '射程', fmt(s.range)]];
+  if (s.soldiers) {
+    rows.push(['士兵', `${s.soldiers} 名，各有 ${fmt(s.hp!)} 生命`], ['補員', `倒下後 ${fmt(s.respawn!)} 秒`]);
+    if (s.guard) rows.push(['受到的傷害', `−${pct(s.guard)}`]);
+    if (s.mend) rows.push(['戰鬥中恢復', `每秒 ${pct(s.mend)}`]);
+    if (s.sweep) rows.push(['一次刺中', `${s.sweep} 個敵人`]);
+  }
   if (s.beams) rows.push(['光束', `${s.beams} 道`]);
   if (s.chain) rows.push(['連鎖', `${s.chain} 個敵人，每跳 −${Math.round((1 - s.chainFalloff!) * 100)}%`]);
   if (s.splash) rows.push([s.poisonDps ? '毒霧範圍' : '爆炸範圍', fmt(s.splash)]);

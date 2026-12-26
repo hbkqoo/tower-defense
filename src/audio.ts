@@ -4,7 +4,7 @@ import { store } from './storage';
 const SFX = {
   click: 0.35, build: 0.7, upgrade: 0.6, sell: 0.55, bolt: 0.3, heavybolt: 0.6, catapult: 0.55, explosion: 0.6, meteor: 0.85, ice: 0.32, freeze: 0.6, lightning: 0.4, smite: 0.85,
   bones: 0.42, ghost: 0.4, shield: 0.55, cast: 0.5, roar: 0.95, leak: 0.8, horn: 0.6, win: 0.8, lose: 0.8,
-  musket: 0.45, volley: 0.55, marksman: 0.6, cannon: 0.55, siege: 0.8, axe: 0.35, axehit: 0.3, flask: 0.4, plague: 0.5, arcane: 0.35, arcanehit: 0.3, beam: 0.3, skill: 0.8, skillhit: 0.95, guard: 0.8, drum: 0.95, loot: 0.6,
+  musket: 0.45, volley: 0.55, marksman: 0.6, cannon: 0.55, siege: 0.8, axe: 0.35, axehit: 0.3, flask: 0.4, plague: 0.5, arcane: 0.35, arcanehit: 0.3, beam: 0.3, skill: 0.8, skillhit: 0.95, guard: 0.8, drum: 0.95, loot: 0.6, blade: 0.26, fallen: 0.45, march: 0.6,
 } as const;
 const LOOPS = { wind: 0.32, music: 0.34, boss: 0.45 } as const;
 /** The two things a player may want louder or softer: the score, and everything else. */

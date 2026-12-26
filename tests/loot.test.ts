@@ -63,7 +63,7 @@ describe('when there is something to choose', () => {
     for (let seed = 1; seed <= 150; seed++) {
       const g = new Game({ seed, mode: 'endless' });
       g.gold = 1e6;
-      const kind = TOWER_KINDS[seed % 10];
+      const kind = TOWER_KINDS[seed % 11];
       g.build(0, kind);
       g.phase = 'playing';
       for (let w = 3; w <= 30; w += 3) {

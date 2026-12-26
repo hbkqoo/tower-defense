@@ -29,6 +29,7 @@ export const LOOT = {
   gland: { name: '沼蛇毒腺', desc: '毒霧塔的毒傷 +20%，毒性多維持 1 秒。', rarity: 'rare', kinds: ['poison'], damage: 0.2, time: 1 },
   thunderhead: { name: '雷雲瓶', desc: '雷電塔的傷害 +25%，連鎖多跳 1 個敵人，落雷範圍 +20%。', rarity: 'rare', kinds: ['storm'], damage: 0.25, jumps: 1, splash: 0.2 },
   scripture: { name: '禁書殘頁', desc: '秘法塔與聖光塔的傷害 +25%。', rarity: 'rare', kinds: ['arcane', 'holy'], damage: 0.25 },
+  banner: { name: '軍旗', desc: '兵營士兵的生命 +35%，傷害 +25%。', rarity: 'rare', kinds: ['barracks'], hp: 0.35, damage: 0.25 },
   headhunter: { name: '獵首令', desc: '魔王受到的傷害 +25%。', rarity: 'rare', damage: 0.25 },
   resonance: { name: '共鳴水晶', desc: '塔的連攜，效果都加倍。', rarity: 'rare', more: 1 },
   saint: { name: '聖者遺骨', desc: '主動技能的傷害與持續時間 +75%。', rarity: 'rare', more: 0.75 },
@@ -58,11 +59,12 @@ export function tune(kind: TowerKind, s: TowerStats, level: number, loot: Loot):
   const mine = (id: LootId) => (lootDef(id).kinds!.includes(kind) ? n(id) : 0);
   const all = n('crown') * (level === 3 ? LOOT.crown.damage : 0) + n('wrath') * LOOT.wrath.damage;
   const magic = all + n('stardust') * LOOT.stardust.damage;
-  const own = mine('quiver') * LOOT.quiver.damage + mine('powder') * LOOT.powder.damage + mine('whirl') * LOOT.whirl.damage + mine('frostheart') * LOOT.frostheart.damage + mine('thunderhead') * LOOT.thunderhead.damage + mine('scripture') * LOOT.scripture.damage + (s.attack === 'beam' ? n('twin') * LOOT.twin.beam : 0);
+  const own = mine('quiver') * LOOT.quiver.damage + mine('powder') * LOOT.powder.damage + mine('whirl') * LOOT.whirl.damage + mine('frostheart') * LOOT.frostheart.damage + mine('thunderhead') * LOOT.thunderhead.damage + mine('scripture') * LOOT.scripture.damage + mine('banner') * LOOT.banner.damage + (s.attack === 'beam' ? n('twin') * LOOT.twin.beam : 0);
   const t: TowerStats = { ...s, damage: s.damage * (1 + own + (s.type === 'magic' ? magic : all + n('whetstone') * LOOT.whetstone.damage)), range: s.range * (1 + n('hawkeye') * LOOT.hawkeye.range), cost: Math.round(s.cost * (1 - n('mason') * LOOT.mason.discount)) };
   if (s.burnDps) t.burnDps = s.burnDps * (1 + magic);
   if (s.poisonDps) { t.poisonDps = s.poisonDps * (1 + magic + mine('gland') * LOOT.gland.damage); t.poisonTime = s.poisonTime! + mine('gland') * LOOT.gland.time; }
   if (s.splash) t.splash = s.splash * (1 + mine('powder') * LOOT.powder.splash + (s.attack === 'smite' ? mine('thunderhead') * LOOT.thunderhead.splash : 0));
+  if (s.hp) t.hp = s.hp * (1 + mine('banner') * LOOT.banner.hp);
   if (s.width) t.width = s.width * (1 + mine('whirl') * LOOT.whirl.width);
   if (s.slow) t.slow = s.slow + mine('frostheart') * LOOT.frostheart.slow;
   if (s.freezeTime) t.freezeTime = s.freezeTime * (1 + mine('frostheart') * LOOT.frostheart.freeze);

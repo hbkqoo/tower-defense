@@ -1,10 +1,10 @@
-import { BRANCHES, SKILLS, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
+import { BRANCHES, SKILLS, SQUAD, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
 import { lootDef, type LootId } from '../src/sim/loot';
 import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 
 /** Carried out in order as soon as each step is affordable. */
-export type Step = { pad: number; build: TowerKind } | { pad: number; branch: Branch };
+export type Step = { pad: number; build: TowerKind; rally?: { x: number; z: number } } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
 export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; loot?: (g: Game) => LootId; maxWaves?: number }
 export interface Report {
@@ -22,6 +22,7 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
     for (; i < plan.steps.length; i++) {
       const s = plan.steps[i];
       if ('build' in s ? !g.build(s.pad, s.build) : !g.upgrade(g.towerAt(s.pad)!, s.branch)) return;
+      if ('rally' in s && s.rally) g.rally(g.towerAt(s.pad)!, s.rally.x, s.rally.z);
     }
   };
   act();
@@ -88,15 +89,31 @@ export function coverage(level: Level, pad: number, range: number, minRange = 0)
 export function teamPlan(name: string, team: Member[], levelId: LevelId): Plan {
   const level = LEVELS[levelId];
   const free = new Set(level.pads.keys());
-  const place = team.slice(0, level.pads.length).map((m) => {
-    const { kind, branch } = parse(m);
+  const place: { pad: number; kind: TowerKind; branch: Branch; rally?: { x: number; z: number } }[] = [];
+  const members = team.slice(0, level.pads.length).map(parse);
+  members.forEach(({ kind, branch }, i) => {
+    if (kind === 'barracks') return;
     const s = TOWERS[kind].paths[branch][1];
     const pad = [...free].sort((a, b) => coverage(level, b, s.range, s.minRange) - coverage(level, a, s.range, s.minRange) || a - b)[0];
     free.delete(pad);
-    return { pad, kind, branch };
+    place[i] = { pad, kind, branch };
+  });
+  // the soldiers stop the enemies where most of the others can shoot at them, each squad somewhere else
+  const shooters = place.filter(Boolean).map((m) => ({ ...level.pads[m.pad], range: TOWERS[m.kind].base.range }));
+  const taken: number[] = [];
+  members.forEach(({ kind, branch }, i) => {
+    if (kind !== 'barracks') return;
+    let best = -Infinity;
+    for (const pad of free) for (let d = SQUAD.from; d <= level.path.length - SQUAD.before; d += 1) {
+      const { x, z } = level.path.at(d);
+      if (Math.hypot(x - level.pads[pad].x, z - level.pads[pad].z) > TOWERS.barracks.base.range) continue;
+      const score = shooters.filter((t) => Math.hypot(t.x - x, t.z - z) <= t.range).length - (taken.some((o) => Math.abs(o - d) < 5) ? 100 : 0);
+      if (score > best) { best = score; place[i] = { pad, kind, branch, rally: { x, z } }; taken[i] = d; }
+    }
+    free.delete(place[i].pad);
   });
   const steps: Step[] = [];
-  const b = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, build: place[i].kind }); };
+  const b = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, build: place[i].kind, ...(place[i].rally && { rally: place[i].rally }) }); };
   const u = (i: number) => { if (place[i]) steps.push({ pad: place[i].pad, branch: place[i].branch }); };
   b(0); b(1); b(2); u(0); b(3); u(1); u(2); u(0); u(3); b(4); u(2); u(4); u(1); u(3); u(4);
   for (let i = 5; i < place.length; i++) { b(i); u(i); u(i); }

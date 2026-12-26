@@ -3,6 +3,7 @@ import {
   type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
 } from './config';
 import { LOOT, LOOT_IDS, RARITY, SPOILS, lootDef, offersBefore, tune, type LootId } from './loot';
+import { Squads, type Post, type Soldier } from './soldiers';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
 /** carried: an axe brought it here from somebody else, and will not take it any further */
@@ -21,6 +22,8 @@ export interface Enemy {
   push: number; firmT: number;
   /** combos that have just happened to it: the time from which they can again */
   rest: Partial<Record<ComboId, number>>;
+  /** seconds until it strikes a soldier again */
+  blow: number;
   castT: number; castCd: number; phase: number; revived: boolean; wave: number; dead: boolean;
 }
 export interface Tower {
@@ -32,6 +35,8 @@ export interface Tower {
   rage: number; idle: number;
   /** what a beam tower holds on to, and for how long already */
   beams: { enemy: Enemy; t: number }[];
+  /** barracks: where on the road the soldiers stand */
+  rally: Post | null;
 }
 export interface Projectile {
   id: number; kind: ShotKind; tower: Tower; stats: TowerStats; target: Enemy | null; freeze: boolean;
@@ -60,15 +65,16 @@ export type GameEvent =
   | { type: 'aura'; tower: Tower; hits: number } | { type: 'beam'; tower: Tower } | { type: 'freeze'; x: number; z: number; r: number } | { type: 'zone'; zone: Zone } | { type: 'plague'; x: number; z: number; r: number; to: { x: number; z: number }[] }
   | { type: 'combo'; id: ComboId; enemy: Enemy; r: number; to: { x: number; z: number }[] }
   | { type: 'skill'; id: SkillId; x: number; z: number } | { type: 'guard'; guard: Guard; state: 'hold' | 'broken' | 'gone'; enemy: Enemy | null } | { type: 'skillHit'; x: number; z: number; r: number; hits: number } | { type: 'end'; won: boolean }
+  | { type: 'rally'; tower: Tower } | { type: 'blow'; soldier: Soldier; to: Enemy[] } | { type: 'struck'; enemy: Enemy; soldiers: Soldier[] } | { type: 'fallen'; soldier: Soldier; enemy: Enemy }
   | { type: 'offer'; loot: readonly LootId[] } | { type: 'loot'; id: LootId; towers: Tower[] } | { type: 'corpse'; x: number; z: number; r: number; to: { x: number; z: number }[] } | { type: 'phoenix'; lives: number };
 
 /** What the player did, and after how many steps. */
 type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [step: number, what: 'upgrade', pad: number, branch: Branch | null] | [step: number, what: 'sell', pad: number]
-  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId];
+  | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId] | [step: number, what: 'rally', pad: number, x: number, z: number];
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -103,6 +109,7 @@ export class Game {
   private reborn = false;
   enemies: Enemy[] = [];
   towers: Tower[] = [];
+  readonly squads = new Squads(this);
   projectiles: Projectile[] = [];
   zones: Zone[] = [];
   private strikes: { x: number; z: number; t: number; damage: number }[] = [];
@@ -222,7 +229,11 @@ export class Game {
     this.loot.set(id, this.has(id) + 1);
     if (id === 'coffin') this.gold += this.coffin;
     if (id === 'oil') { this.lives = Math.min(this.maxLives, this.lives + LOOT.oil.lives); this.gold += LOOT.oil.gold; }
-    for (const t of this.towers) t.stats = this.tuned(t.kind, t.level === 1 ? TOWERS[t.kind].base : TOWERS[t.kind].paths[t.branch!][t.level - 2], t.level);
+    for (const t of this.towers) {
+      const { hp } = t.stats;
+      t.stats = this.tuned(t.kind, t.level === 1 ? TOWERS[t.kind].base : TOWERS[t.kind].paths[t.branch!][t.level - 2], t.level);
+      if (hp) this.squads.restat(t, hp);
+    }
     this.emit({ type: 'loot', id, towers });
     this.lay();
     return true;
@@ -247,9 +258,10 @@ export class Game {
     const near = this.level.path.points.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
     const tower: Tower = {
       id: this.nextId++, pad, kind, x, z, level: 1, branch: null, stats, spent: stats.cost, targeting: stats.targeting ?? 'first', targetingSet: false,
-      cooldown: 0.4, disabledT: 0, shots: 0, kills: 0, dealt: 0, aimX: near.x, aimZ: near.z, rage: 0, idle: 0, beams: [],
+      cooldown: 0.4, disabledT: 0, shots: 0, kills: 0, dealt: 0, aimX: near.x, aimZ: near.z, rage: 0, idle: 0, beams: [], rally: null,
     };
     this.towers.push(tower);
+    if (stats.soldiers) this.squads.muster(tower);
     this.emit({ type: 'build', tower });
     return tower;
   }
@@ -276,7 +288,9 @@ export class Game {
     tower.spent += option.stats.cost;
     tower.level++;
     tower.branch = option.branch;
+    const { hp } = tower.stats;
     tower.stats = option.stats;
+    if (hp) this.squads.restat(tower, hp);
     if (!tower.targetingSet) tower.targeting = option.stats.targeting ?? 'first';
     tower.cooldown = Math.min(tower.cooldown, option.stats.cooldown);
     this.emit({ type: 'upgrade', tower });
@@ -292,6 +306,7 @@ export class Game {
     const refund = this.sellValue(tower);
     this.gold += refund;
     this.towers.splice(i, 1);
+    this.squads.dismiss(tower);
     this.emit({ type: 'sell', tower, refund });
     return true;
   }
@@ -303,6 +318,17 @@ export class Game {
     if (tower.targeting !== mode) tower.beams = []; // let go of the old target
     tower.targeting = mode;
     tower.targetingSet = true;
+    return true;
+  }
+
+  /** Sends the soldiers of barracks to the place on the road that is closest to this one and within reach. */
+  rally(tower: Tower, x: number, z: number): boolean {
+    if (this.over || !tower.stats.soldiers || !this.towers.includes(tower) || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
+    const post = this.squads.postNear(tower, x, z);
+    if (!post) return false;
+    this.log.push([this.steps, 'rally', tower.pad, x, z]);
+    this.squads.order(tower, post);
+    this.emit({ type: 'rally', tower });
     return true;
   }
 
@@ -362,18 +388,20 @@ export class Game {
     if (a[1] === 'build') return !!this.build(a[2], a[3]);
     const tower = this.towerAt(a[2]);
     if (!tower) return false;
+    if (a[1] === 'rally') return this.rally(tower, a[3], a[4]);
     return a[1] === 'upgrade' ? this.upgrade(tower, a[3]) : a[1] === 'target' ? this.setTargeting(tower, a[3]) : this.sell(tower);
   }
 
   private check(): string {
     const sum = (f: (e: Enemy) => number) => Math.round(this.enemies.reduce((n, e) => n + f(e), 0) * 100);
-    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), [...this.loot].join(), this.offer?.join()].join('|');
+    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), Math.round(this.squads.all.reduce((n, s) => n + s.hp + s.x, 0) * 100), [...this.loot].join(), this.offer?.join()].join('|');
   }
 
   // ------------------------------------------------------------------ simulation
 
   private get over(): boolean { return this.phase === 'won' || this.phase === 'lost'; }
-  private emit(e: GameEvent): void { this.events.push(e); }
+  newId(): number { return this.nextId++; }
+  emit(e: GameEvent): void { this.events.push(e); }
   private random(): number { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
 
   private step(): void {
@@ -401,6 +429,7 @@ export class Game {
     for (const s of this.strikes) { s.t -= dt; if (s.t <= 0) this.sacredFire(s.x, s.z, s.damage); }
     this.strikes = this.strikes.filter((s) => s.t > 0);
     for (const t of this.towers) this.stepTower(t, dt);
+    this.squads.step(dt);
     for (const p of this.projectiles) { if (p.struck) this.stepLine(p, dt); else this.stepProjectile(p, dt); }
     this.projectiles = this.projectiles.filter((p) => p.t < p.duration);
     for (const c of this.corpses) c.t -= dt;
@@ -435,7 +464,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);
@@ -455,7 +484,10 @@ export class Game {
     return e.speed * (1 + this.has('wrath') * LOOT.wrath.speed - this.has('chains') * LOOT.chains.slow) * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0));
   }
 
-  private hittable(e: Enemy): boolean { return !e.dead && e.emerge <= 0; }
+  /** Is there anything that keeps it from striking? */
+  ableToFight(e: Enemy): boolean { return this.hittable(e) && e.freezeT <= 0 && e.stunT <= 0 && e.castT <= 0 && e.push <= 0; }
+
+  hittable(e: Enemy): boolean { return !e.dead && e.emerge <= 0; }
 
   private stepEnemy(e: Enemy, dt: number): void {
     if (e.emerge > 0) { e.emerge -= dt; return; }
@@ -520,7 +552,7 @@ export class Game {
       const wait = this.waitAt(g, e);
       if (wait !== null) to = Math.min(to, Math.max(e.dist, wait) + speed * Math.max(0, time - g.t));
     }
-    return to;
+    return this.squads.limit(e, to);
   }
 
   /** How far an enemy gets that wants to go there. */
@@ -533,7 +565,7 @@ export class Game {
       if (!g.held.has(e)) { g.held.set(e, wait); this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e }); }
       to = Math.max(e.dist, wait);
     }
-    return to;
+    return this.squads.hold(e, to);
   }
 
   private stepGuards(dt: number): void {
@@ -568,7 +600,7 @@ export class Game {
     this.emit({ type: 'roar', enemy: e, towers: hit });
   }
 
-  private damage(e: Enemy, amount: number, type: DamageType, tower: Tower | null, pierce = 0, silent = false): void {
+  damage(e: Enemy, amount: number, type: DamageType, tower: Tower | null, pierce = 0, silent = false): void {
     if (!this.hittable(e)) return;
     if (e.brittleT > 0) amount *= 1 + e.brittle;
     if (e.def.boss) amount *= 1 + this.has('headhunter') * LOOT.headhunter.damage;
@@ -649,6 +681,7 @@ export class Game {
     t.cooldown -= dt;
     if (s.frenzy) { t.idle += dt; if (t.idle > RULES.frenzyIdle) t.rage = 0; }
     if (s.attack === 'beam') { this.stepBeams(t, dt); return; }
+    if (s.attack === 'melee') return; // the soldiers do it
     if (t.cooldown > 0) return;
     const candidates = this.inRange(t);
     if (!candidates.length) { t.cooldown = 0; return; }
@@ -852,7 +885,7 @@ export class Game {
     this.emit({ type: 'skillHit', x, z, r: s.radius, hits });
   }
 
-  private applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null): void {
+  applyEffects(e: Enemy, s: Pick<TowerStats, 'slow' | 'slowTime' | 'burnDps' | 'burnTime' | 'stun' | 'knockback' | 'poisonDps' | 'poisonTime' | 'poisonStacks' | 'plague' | 'acid' | 'brittle' | 'brittleTime' | 'bounty' | 'bountyTime'>, tower: Tower | null): void {
     // a weaker effect must not prolong a stronger one: it waits until that has run out
     if (s.slow && e.def.slowEffect > 0 && (s.slow >= e.slow || e.slowT <= 0)) { e.slowT = Math.max(s.slow === e.slow ? e.slowT : 0, s.slowTime!); e.slow = s.slow; }
     if (s.burnDps && (s.burnDps >= e.burnDps || e.burnT <= 0)) { e.burnDps = s.burnDps; e.burnT = s.burnTime!; e.burnBy = tower; }

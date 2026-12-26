@@ -22,7 +22,7 @@ beforeEach(() => { tab.clear(); memory.clear(); blocked = false; for (const k of
 
 /** Everything that matters for how the game goes on. */
 const state = (g: Game) => JSON.stringify([g.gold, g.lives, g.wave, g.time, g.kills, g.countdown, g.waits, g.drumT, [...g.loot], g.offer, g.guards.map((q) => [q.t, q.dist, q.held.size]), g.phase, g.towers.map((t) => [t.id, t.pad, t.kind, t.level, t.branch, t.targeting, t.targetingSet, t.cooldown, t.kills, t.dealt, t.rage]),
-  g.enemies.map((e) => [e.id, e.def.id, e.hp, e.shield, e.dist, e.poison.length, e.burnT, e.slowT]), g.projectiles.map((p) => [p.id, p.t, p.x, p.z]), g.zones.map((z) => z.t)]);
+  g.enemies.map((e) => [e.id, e.def.id, e.hp, e.shield, e.dist, e.poison.length, e.burnT, e.slowT]), g.projectiles.map((p) => [p.id, p.t, p.x, p.z]), g.zones.map((z) => z.t), g.squads.all.map((s) => [s.id, s.state, s.hp, s.x, s.z, s.t, s.swing, s.foe?.id])]);
 
 /** Plays with every kind of action, at an uneven frame rate, for so many seconds. */
 function play(level: LevelId, seconds: number, mode: 'campaign' | 'endless' = 'campaign', each?: (g: Game, t: number) => void, difficulty: 'normal' | 'hard' = 'normal'): Game {

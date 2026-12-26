@@ -24,6 +24,7 @@ const LOOT_ICON: Record<LootId, string> = {
   frostheart: svg(full('M16 29C6 21 3 16 3 11c0-7 9-9 13-2 4-7 13-5 13 2 0 5-3 10-13 18z') + dark('M16 11v12M11 14l10 6M21 14l-10 6', 2)),
   gland: svg(full('M9 3c2 5 1 9 0 13a8 8 0 1 0 14 0c-1-4-2-8 0-13-3 3-4 6-7 6s-4-3-7-6z') + dark('M13 20a4 4 0 0 0 6 0', 2)),
   thunderhead: svg(full('M8 17a6 6 0 0 1 1-12 8 8 0 0 1 15 2 5 5 0 0 1 0 10z', 'opacity=".75"') + full('M18 13l-8 10h5l-2 7 9-11h-5l3-6z')),
+  banner: svg(line('M7 30V3', 2.8) + full('M8 4h20l-5 7 5 7H8z') + dark('M15 7v8M11.500 11h7', 2)),
   scripture: svg(full('M16 7C12 4 7 4 3 5v21c4-1 9-1 13 2 4-3 9-3 13-2V5c-4-1-9-1-13 2z') + dark('M16 8v18M7 11h5M7 16h5M20 11h5M20 16h5', 1.8)),
   headhunter: svg(full('M16 3C8 3 4 8 4 15c0 4 2 6 5 7v6h14v-6c3-1 5-3 5-7 0-7-4-12-12-12z') + '<g fill="#1a1013"><circle cx="11" cy="15" r="3.200"/><circle cx="21" cy="15" r="3.200"/><path d="M16 19l-1.800 4h3.600z"/></g>'),
   resonance: ICON.link,

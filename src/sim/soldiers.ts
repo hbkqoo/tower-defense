@@ -1,0 +1,170 @@
+import { LOOT } from './loot';
+import { SQUAD, strikeScale } from './config';
+import type { Enemy, Game, Tower } from './game';
+import type { PathSample } from './path';
+
+/** A place on the road, and how far along it lies. */
+export interface Post extends PathSample { dist: number }
+
+export interface Soldier {
+  id: number; tower: Tower;
+  /** which of the squad: the first stands in the middle of the road */
+  slot: number;
+  hp: number; x: number; z: number;
+  /** where he looks */
+  dx: number; dz: number;
+  /** walk: on the way to his place, stops nobody; post: there; down: fallen, the next one comes after t seconds */
+  state: 'walk' | 'post' | 'down';
+  t: number;
+  /** whom he stops */
+  foe: Enemy | null;
+  /** seconds until he strikes again, and since he was last in a fight */
+  swing: number; calm: number;
+}
+
+/** The soldiers of all barracks: they stand on the road, each stops one enemy, and they fight until one of the two falls. */
+export class Squads {
+  all: Soldier[] = [];
+  constructor(private readonly g: Game) {}
+
+  of(t: Tower): Soldier[] { return this.all.filter((s) => s.tower === t); }
+
+  /** The place on the road within the reach of this tower that is closest to the given one: not on the graves nor on the altar. */
+  postNear(t: Tower, x: number, z: number): Post | null {
+    const { path } = this.g.level;
+    let best: Post | null = null, away = Infinity;
+    for (let dist = SQUAD.from; dist <= path.length - SQUAD.before; dist += 0.25) {
+      const p = path.at(dist);
+      if (Math.hypot(p.x - t.x, p.z - t.z) > t.stats.range) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < away) { away = d; best = { dist, ...p }; }
+    }
+    return best;
+  }
+
+  /** The first squad of new barracks marches to the road right away. */
+  muster(t: Tower): void {
+    t.rally = this.postNear(t, t.x, t.z);
+    for (let slot = 0; slot < t.stats.soldiers!; slot++) this.all.push({ id: this.g.newId(), tower: t, slot, hp: t.stats.hp!, x: t.x, z: t.z, dx: 0, dz: 1, state: 'walk', t: 0, foe: null, swing: 0, calm: 0 });
+  }
+
+  dismiss(t: Tower): void { this.all = this.all.filter((s) => s.tower !== t); }
+
+  /** Better numbers: everybody keeps the share of his health that he has. */
+  restat(t: Tower, before: number): void { for (const s of this.of(t)) s.hp *= t.stats.hp! / before; }
+
+  order(t: Tower, post: Post): void {
+    t.rally = post;
+    for (const s of this.of(t)) if (s.state !== 'down') { s.state = 'walk'; s.foe = null; }
+  }
+
+  /** Where he stands along the road, and to its side. */
+  private home(s: Soldier): { dist: number; side: number } {
+    return { dist: s.tower.rally!.dist - (s.slot ? 0.4 : 0), side: [0, -1.05, 1.05][s.slot] };
+  }
+  /** Where the enemy that he stops has to wait. */
+  private line(s: Soldier, e: Enemy): number { return this.home(s).dist - SQUAD.gap - e.def.radius * 0.5; }
+
+  /** Who stops this enemy on its way to there, if anybody does. */
+  private stopper(e: Enemy, to: number): Soldier | null {
+    if (e.def.boss || e.def.kind === 'wraith') return null;
+    const mine = this.all.find((s) => s.foe === e);
+    if (mine) return mine;
+    let best: Soldier | null = null;
+    for (const s of this.all) {
+      if (s.state !== 'post' || s.foe) continue;
+      // the whole squad reaches out at the same place, so that the one on his side of the road gets him
+      const { dist } = s.tower.rally!;
+      if (e.dist >= this.home(s).dist || to < dist - SQUAD.grasp) continue;
+      const other = best && best.tower.rally!.dist;
+      if (!best || dist < other! || (dist === other && Math.abs(this.home(s).side - e.offset) < Math.abs(this.home(best).side - e.offset))) best = s;
+    }
+    return best;
+  }
+
+  /** Somebody stands in its way, and it has come as far as it can. */
+  stops(e: Enemy): boolean { return this.all.some((s) => s.foe === e && e.dist >= this.line(s, e) - 0.35); }
+
+  /** Where the enemy would be stopped on its way to there; does not change anything. */
+  limit(e: Enemy, to: number): number {
+    const s = this.stopper(e, to);
+    return s ? Math.min(to, Math.max(e.dist, this.line(s, e))) : to;
+  }
+
+  /** The same, and now he has him. */
+  hold(e: Enemy, to: number): number {
+    const s = this.stopper(e, to);
+    if (!s) return to;
+    if (s.foe !== e) { s.foe = e; e.blow = 0.5; }
+    return Math.min(to, Math.max(e.dist, this.line(s, e)));
+  }
+
+  step(dt: number): void {
+    for (const s of this.all) {
+      if (s.state === 'down') { this.rise(s, dt); continue; }
+      const { stats } = s.tower;
+      s.calm += dt;
+      // thrown back, he has to come again
+      if (s.foe && (s.foe.dead || s.foe.dist < this.line(s, s.foe) - SQUAD.grasp - 0.4)) s.foe = null;
+      s.hp = Math.min(stats.hp!, s.hp + stats.hp! * dt * ((stats.mend ?? 0) + (s.calm > SQUAD.calm ? SQUAD.rest : 0)));
+      this.walk(s, dt);
+      if (s.state === 'post' && s.tower.disabledT <= 0) this.fight(s, dt);
+    }
+    for (const e of this.g.enemies) if (e.def.strike && this.g.ableToFight(e)) this.struck(e, dt);
+  }
+
+  private rise(s: Soldier, dt: number): void {
+    if (s.tower.disabledT > 0 || (s.t -= dt) > 0) return;
+    Object.assign(s, { state: 'walk', t: 0, hp: s.tower.stats.hp!, x: s.tower.x, z: s.tower.z, calm: 0, swing: 0 });
+  }
+
+  private walk(s: Soldier, dt: number): void {
+    const { dist, side } = this.home(s);
+    const p = this.g.level.path.at(dist);
+    // he steps halfway to the side of the one he stops
+    const off = s.foe ? (side + s.foe.offset) / 2 : side;
+    const x = p.x - p.dz * off - s.x, z = p.z + p.dx * off - s.z, d = Math.hypot(x, z), go = SQUAD.speed * dt;
+    if (d <= go) { s.x += x; s.z += z; s.state = 'post'; } else { s.x += (x / d) * go; s.z += (z / d) * go; }
+    if (s.state === 'walk') { s.dx = x / (d || 1); s.dz = z / (d || 1); } else if (!s.foe) { s.dx = -p.dx; s.dz = -p.dz; }
+    if (s.foe) { const l = Math.hypot(s.foe.x - s.x, s.foe.z - s.z) || 1; s.dx = (s.foe.x - s.x) / l; s.dz = (s.foe.z - s.z) / l; }
+  }
+
+  private fight(s: Soldier, dt: number): void {
+    const { tower } = s, { stats } = tower;
+    s.swing -= dt;
+    if (s.swing > 0) return;
+    const reach = stats.reach!;
+    const near = this.g.enemies.map((e) => ({ e, d: Math.hypot(e.x - s.x, e.z - s.z) - e.def.radius })).filter(({ e, d }) => d <= reach && this.g.hittable(e));
+    if (!near.length) { s.swing = 0; return; }
+    near.sort((a, b) => +(b.e === s.foe) - +(a.e === s.foe) || a.d - b.d);
+    const hit = near.slice(0, stats.sweep ?? 1).map(({ e }) => e);
+    s.swing = stats.cooldown / (1 + this.g.hasteOf(tower));
+    s.calm = 0;
+    tower.shots++;
+    if (this.g.has('twin') && tower.shots % LOOT.twin.every === 0) s.swing = Math.min(s.swing, LOOT.twin.wait);
+    this.g.emit({ type: 'blow', soldier: s, to: hit });
+    for (const e of hit) { this.g.damage(e, stats.damage, stats.type, tower, stats.pierce); if (!e.dead) this.g.applyEffects(e, stats, tower); }
+  }
+
+  /** An enemy strikes the one who stops it; a boss all who stand close, in passing. */
+  private struck(e: Enemy, dt: number): void {
+    const near = e.def.boss
+      ? this.all.filter((s) => s.state !== 'down' && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach)
+      : this.all.filter((s) => s.foe === e && e.dist >= this.line(s, e) - 0.35);
+    if (!near.length) return;
+    e.blow -= dt;
+    if (e.blow > 0) return;
+    e.blow = e.def.boss ? SQUAD.bossEvery : SQUAD.every;
+    this.g.emit({ type: 'struck', enemy: e, soldiers: near });
+    for (const s of near) {
+      s.calm = 0;
+      s.hp -= e.def.strike! * strikeScale(e.wave) * (1 - (s.tower.stats.guard ?? 0));
+      if (s.hp > 0) continue;
+      s.hp = 0;
+      s.state = 'down';
+      s.foe = null;
+      s.t = s.tower.stats.respawn!;
+      this.g.emit({ type: 'fallen', soldier: s, enemy: e });
+    }
+  }
+}
