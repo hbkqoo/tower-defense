@@ -26,6 +26,8 @@ interface View {
   striking: number; blow: number;
   /** a blow that hit him, and his own lunge: 1, then fading */
   flash: number; lunge: number;
+  /** on the way although the rules have him there already */
+  march: boolean;
 }
 
 /** The men of the barracks on the road. Follows whatever the rules say, also when a saved game goes on. */
@@ -134,7 +136,7 @@ export class SoldierViews {
     }
     const k = 1 - Math.exp(-20 * dt);
     // before the first wave they are in place at once by the rules: here one sees them go
-    const [toX, toZ] = [s.x - v.x, s.z - v.z], away = Math.hypot(toX, toZ), far = ready && away > 0.3;
+    const [toX, toZ] = [s.x - v.x, s.z - v.z], away = Math.hypot(toX, toZ), far = v.march = (v.march || ready) && away > 0.3 && !s.foe && s.state === 'post';
     const share = far ? Math.min(1, (4.5 * dt) / away) : k;
     v.x += toX * share;
     v.z += toZ * share;
@@ -174,7 +176,7 @@ export class SoldierViews {
     rig.fx.set(0, 0, 0, 0);
     rig.doom.set(BLUE.r, BLUE.g, BLUE.b, 0);
     rig.root.visible = true;
-    const v: View = { s, look, rig, clip: '', x: s.x, z: s.z, yaw: Math.atan2(s.dx, s.dz), age, fallen: -1, striking: 0, blow: s.slot, flash: 0, lunge: 0 };
+    const v: View = { s, look, rig, clip: '', x: s.x, z: s.z, yaw: Math.atan2(s.dx, s.dz), age, fallen: -1, striking: 0, blow: s.slot, flash: 0, lunge: 0, march: false };
     this.views.set(s.id, v);
     this.group.add(rig.root);
     return v;

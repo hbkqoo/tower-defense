@@ -1071,6 +1071,12 @@ async def barracks(r: Run) -> None:
     await r.ev("(() => { const g = __td.app.game, t = g.towers[0]; let best = null; for (let d = 6; d < g.level.path.length - 5; d += 0.5) { const q = g.level.path.at(d), v = new __td.THREE.Vector3(q.x, 0, q.z).project(__td.stage.camera); if (Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.5 && Math.hypot(q.x - t.x, q.z - t.z) < t.stats.range - 0.6 && Math.abs(d - t.rally.dist) > (best?.away ?? 1.5)) best = { ...q, away: Math.abs(d - t.rally.dist), dist: d }; } window.__post = best; })()")
     await q.touchscreen.tap(*await r.ev(spot))
     r.check("a tap on the road sends them there", await r.until("!__td.app.aiming && Math.abs(__td.app.game.towers[0].rally.dist - __post.dist) < 1.2", 3), [before, await r.ev("[__post.dist, __td.app.game.towers[0].rally.dist]")])
+    where = await r.ev("__td.app.game.towers[0].rally.dist")
+    await r.ev("__td.app.select(5)")
+    await q.tap("[data-rally]")
+    await r.until("!!__td.app.aiming", 3)
+    await q.touchscreen.tap(*await r.pad(9))
+    r.check("a tap well outside the circle calls it off", await r.until("!__td.app.aiming", 3) and await r.ev("__td.app.game.towers[0].rally.dist") == where)
     await c.close()
     r.page = p
 

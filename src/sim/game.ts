@@ -464,7 +464,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, phase: 0, revived, wave, dead: false,
     };
     this.place(e);
     this.enemies.push(e);

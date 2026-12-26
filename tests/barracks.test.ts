@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BRANCHES, ENEMIES, FORMS, SKILLS, SQUAD, TOWERS, statsOf, type Branch, type EnemyId } from '../src/sim/config';
 import { Game, type Enemy, type GameEvent, type GameOptions, type Tower } from '../src/sim/game';
 import { LEVELS, LEVEL_IDS } from '../src/sim/levels';
-import { LOOT } from '../src/sim/loot';
+import { LOOT, tune } from '../src/sim/loot';
 
 const run = (g: Game, seconds: number) => { const all: GameEvent[] = []; for (let i = 0; i < Math.round(seconds * 60); i++) { g.advance(1 / 60 + 1e-9); all.push(...g.takeEvents()); } return all; };
 const board = (o: Partial<GameOptions> = {}) => { const g = new Game(o); g.gold = 1e6; g.phase = 'playing'; g.wave = 1; (g as any).queue = [{ t: 1e9, enemy: 'minion1', wave: 0 }]; return g; };
@@ -108,6 +108,108 @@ describe('the fight', () => {
     run(g, 7);
     for (const e of [fourth, ghost, lord]) expect(e.dist, e.def.id).toBeGreaterThan(at + 1);
     expect(three.every((e) => e.dist < at)).toBe(true);
+  });
+  it('nobody stands there forever: a holy knight beats whoever a cannon has pushed back, on every map and bend', () => {
+    // a real one: minion2 waited beside the bend, out of reach, and the wave never ended
+    for (const [level, pad, dist, gun] of [[3, 2, 18, 8], [1, 4, 22.5, 6]] as const) {
+      const g = new Game({ level, seed: 1 });
+      g.gold = 5000; g.lives = 1e6;
+      const t = g.build(pad, 'barracks')!;
+      g.upgrade(t, 'a'); g.upgrade(t, 'a');
+      const p = g.level.path.at(dist);
+      g.rally(t, p.x, p.z);
+      g.build(gun, 'cannon');
+      g.callWave();
+      for (let i = 0; i < 60 * 1200 && g.phase === 'playing'; i++) { if (g.offer) g.take(g.offer[0]); g.advance(1 / 60 + 1e-9); }
+      expect(g.phase, `map ${level}`).toBe('won');
+    }
+    // and in general: whoever waits in front of a man is struck, wherever that is
+    for (const id of LEVEL_IDS) LEVELS[id].pads.forEach((_, pad) => {
+      const g = board({ level: id });
+      const t = camp(g, 'a', 3, pad);
+      const es = [-1, 0, 1].map((o) => walker(g, 'minion1', t.rally!.dist - 5, 1e6, o * 0.95));
+      run(g, 4);
+      for (const s of men(g)) if (s.foe) s.foe.dist = Math.min(s.foe.dist, (g.squads as any).line(s, s.foe));
+      const was = es.map((e) => e.hp);
+      run(g, 4);
+      es.forEach((e, i) => { if (men(g).some((s) => s.foes.includes(e))) expect(e.hp, `map ${id} pad ${pad} enemy ${i}`).toBeLessThan(was[i]); });
+    });
+  });
+  it('to send them to the same place again and again does not keep them from harm', () => {
+    const g = board();
+    const t = camp(g, 'b');
+    walker(g, 'warrior3', t.rally!.dist - 3);
+    const p = g.level.path.at(t.rally!.dist);
+    let struck = 0;
+    for (let i = 0; i < 16; i++) { struck += run(g, 0.47).filter((e) => e.type === 'struck').length; g.rally(t, p.x, p.z); }
+    expect(struck).toBeGreaterThan(2);
+  });
+  it('everybody gets one before anybody gets a second, also when all come along the same side', () => {
+    const g = board();
+    const t = camp(g, 'a');
+    for (let i = 0; i < 3; i++) walker(g, 'minion1', t.rally!.dist - 4 - i * 0.1);
+    run(g, 3);
+    expect(men(g).map((s) => s.foes.length)).toEqual([1, 1, 1]);
+  });
+  it('he strikes the one he stops, not whoever runs past closer to him', () => {
+    const g = board();
+    const t = camp(g, 'b');
+    const mine = walker(g, 'minion1', t.rally!.dist - 3);
+    for (const s of men(g).slice(1)) { s.state = 'down'; s.t = 1e9; }
+    run(g, 3);
+    const [man] = men(g);
+    expect(man.foe).toBe(mine);
+    const other = walker(g, 'minion1', t.rally!.dist - 0.2);
+    other.speed = 0;
+    const blows = run(g, 3).flatMap((e) => (e.type === 'blow' ? e.to : []));
+    expect(blows.length).toBeGreaterThan(1);
+    expect(blows.every((e) => e === mine)).toBe(true);
+  });
+  it('one who is thrown far back is let go; of two squads the first on the road gets them', () => {
+    const g = board();
+    const t = camp(g, 'a');
+    const e = walker(g, 'minion1', t.rally!.dist - 3);
+    run(g, 2.5);
+    expect(men(g).some((s) => s.foe === e)).toBe(true);
+    e.dist -= 6;
+    g.advance(1 / 60 + 1e-9);
+    expect(men(g).some((s) => s.foes.length)).toBe(false);
+    const two = board();
+    const [a, b] = [camp(two, 'a', 3, 1), camp(two, 'a', 3, 3)];
+    const q = two.level.path.at(a.rally!.dist + 1.2);
+    two.rally(b, q.x, q.z);
+    two.rally(a, two.level.path.at(a.rally!.dist).x, two.level.path.at(a.rally!.dist).z);
+    run(two, 6);
+    const [first, second] = [a, b].sort((x, y) => x.rally!.dist - y.rally!.dist);
+    expect(second.rally!.dist).toBeGreaterThan(first.rally!.dist);
+    for (let i = 0; i < 3; i++) walker(two, 'minion1', first.rally!.dist - 4 - i * 0.3, 1e6, i - 1);
+    run(two, 3);
+    expect(two.squads.of(first).map((s) => s.foes.length)).toEqual([1, 1, 1]);
+  });
+  it('on the way they fight nobody; the next one comes out of the gate, but not while the barracks are paralysed', () => {
+    const g = board();
+    const t = camp(g, 'a');
+    const [man] = men(g);
+    man.hp = 1; man.state = 'down'; man.t = 0.5;
+    t.disabledT = 3;
+    run(g, 2);
+    expect(man.state).toBe('down');
+    run(g, 1.6);
+    expect(man.state).toBe('walk');
+    expect(Math.hypot(man.x - t.x, man.z - t.z)).toBeLessThan(3);
+    run(g, 6);
+    const [here, there] = [g.level.path.at(t.rally!.dist), g.level.path.at(t.rally!.dist + 5)];
+    walker(g, 'minion1', t.rally!.dist).speed = 0;
+    g.rally(t, there.x, there.z);
+    for (const s of men(g)) Object.assign(s, { x: here.x, z: here.z, swing: 0 });
+    expect(run(g, 0.2).filter((e) => e.type === 'blow')).toHaveLength(0);
+  });
+  it('the banner and the twin mark help soldiers as they say', () => {
+    const s = TOWERS.barracks.paths.b[1];
+    const n = tune('barracks', s, 3, new Map([['banner', 1]]));
+    expect([n.damage / s.damage, n.hp! / s.hp!]).toEqual([expect.closeTo(1 + LOOT.banner.damage), expect.closeTo(1 + LOOT.banner.hp)]);
+    const blows = (twin: boolean) => { const g = board(); const t = camp(g, 'a'); if (twin) { g.offer = ['twin']; g.take('twin'); } walker(g, 'minion1', t.rally!.dist - 2).def = { ...ENEMIES.minion1, strike: 0.001 }; return run(g, 40).filter((e) => e.type === 'blow').length; };
+    expect(blows(true) / blows(false)).toBeGreaterThan(1.1);
   });
   it('both sides strike; a fallen man is replaced after the time that the description names', () => {
     const g = board();

@@ -383,7 +383,7 @@ export class Hud {
     this.on('aim', aiming ?? '', () => {
       el(this.root, '.aim').hidden = !aiming;
       const what = aiming === 'rally' ? '士兵要守的路段' : aiming === 'guard' ? '守衛要站的路段' : '要焚燒的地方';
-      el(this.root, '.aim-off').textContent = aiming === 'rally' ? '只能選圈內的路' : '再點一次技能鈕取消';
+      el(this.root, '.aim-off').textContent = aiming === 'rally' ? '點圈外取消' : '再點一次技能鈕取消';
       for (const s of this.root.querySelectorAll('.aim-what')) s.textContent = what;
     });
   }

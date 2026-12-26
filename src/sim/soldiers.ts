@@ -89,8 +89,11 @@ export class Squads {
     return best;
   }
 
+  /** The two stand face to face. Then both can strike, however wide the road or sharp the bend: were one out of reach of the other, they would stand there forever. */
+  private clash(s: Soldier, e: Enemy): boolean { return s.foes.includes(e) && e.dist >= this.line(s, e) - 0.35; }
+
   /** Somebody stands in its way, and it has come as far as it can. */
-  stops(e: Enemy): boolean { return this.all.some((s) => s.foes.includes(e) && e.dist >= this.line(s, e) - 0.35); }
+  stops(e: Enemy): boolean { return this.all.some((s) => this.clash(s, e)); }
 
   /** Where the enemy would be stopped on its way to there; does not change anything. */
   limit(e: Enemy, to: number): number {
@@ -102,7 +105,7 @@ export class Squads {
   hold(e: Enemy, to: number): number {
     const s = this.stopper(e, to);
     if (!s) return to;
-    if (!s.foes.includes(e)) { s.foes.push(e); s.foe ??= e; e.blow = 0.5; }
+    if (!s.foes.includes(e)) { s.foes.push(e); s.foe ??= e; }
     return Math.min(to, Math.max(e.dist, this.line(s, e)));
   }
 
@@ -141,7 +144,7 @@ export class Squads {
     s.swing -= dt;
     if (s.swing > 0) return;
     const reach = stats.reach!;
-    const near = this.g.enemies.map((e) => ({ e, d: Math.hypot(e.x - s.x, e.z - s.z) - e.def.radius })).filter(({ e, d }) => d <= reach && this.g.hittable(e));
+    const near = this.g.enemies.map((e) => ({ e, d: Math.hypot(e.x - s.x, e.z - s.z) - e.def.radius })).filter(({ e, d }) => (d <= reach || this.clash(s, e)) && this.g.hittable(e));
     if (!near.length) { s.swing = 0; return; }
     near.sort((a, b) => +(b.e === s.foe) - +(a.e === s.foe) || +s.foes.includes(b.e) - +s.foes.includes(a.e) || a.d - b.d);
     const hit = near.slice(0, stats.sweep ?? 1).map(({ e }) => e);
@@ -157,7 +160,7 @@ export class Squads {
   private struck(e: Enemy, dt: number): void {
     const near = e.def.boss
       ? this.all.filter((s) => s.state !== 'down' && Math.hypot(s.x - e.x, s.z - e.z) < SQUAD.bossReach)
-      : this.all.filter((s) => s.foes.includes(e) && e.dist >= this.line(s, e) - 0.35);
+      : this.all.filter((s) => this.clash(s, e));
     if (!near.length) return;
     e.blow -= dt;
     if (e.blow > 0) return;

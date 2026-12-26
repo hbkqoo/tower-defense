@@ -411,6 +411,8 @@ export class App {
     const p = this.ground();
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
     const at = this.aiming;
+    // well outside the circle: he has changed his mind
+    if (at && typeof at !== 'string' && p && Math.hypot(p.x - at.x, p.z - at.z) > at.stats.range + 1.5) { this.aim(null); return; }
     if (p && at) { const [x, z] = [c(p.x, BOUNDS.x), c(p.z, BOUNDS.z)]; if (typeof at === 'string' ? this.game.useSkill(at, x, z) : this.game.rally(at, x, z)) this.flush(); }
     this.aim(null);
   }
