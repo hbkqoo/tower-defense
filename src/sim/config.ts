@@ -399,7 +399,7 @@ export type SkillId = 'fire' | 'ice' | 'guard' | 'drum';
  */
 export const SKILLS = {
   fire: { name: '聖火爆發', aimed: true, desc: '聖火落在你指定的地方，燒傷並擊暈一群敵人。敵人快守不住時用來救急。', cooldown: 50, radius: 3.6, delay: 0.75, damage: 100, damagePerWave: 22, burnDps: 16, burnTime: 4, stun: 0.6 },
-  ice: { name: '寒冰禁錮', aimed: false, desc: '全場敵人冰凍 2 秒。魔王凍不住，但會減速 50%，持續 4 秒。', cooldown: 40, freeze: 2, slow: 0.5, slowTime: 4 },
+  ice: { name: '寒冰禁錮', aimed: false, desc: '全場敵人冰凍 2 秒。魔王凍不住，但會減速約 20%，持續 4 秒。', cooldown: 40, freeze: 2, slow: 0.5, slowTime: 4 },
   guard: { name: '聖殿守衛', aimed: true, desc: '守衛站在路上 10 秒，最多擋住 8 個敵人。擋不住幽靈，魔王會把他撞倒。', cooldown: 50, time: 10, holds: 8 },
   drum: { name: '戰鼓', aimed: false, desc: '所有塔的攻擊速度提高 40%，持續 8 秒。', cooldown: 50, haste: 0.4, time: 8 },
 } as const satisfies Record<SkillId, { name: string; desc: string; aimed: boolean; cooldown: number; [value: string]: string | number | boolean }>;

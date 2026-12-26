@@ -152,8 +152,55 @@ describe('skills', () => {
       expect(save.v).toBe(SAVE_VERSION);
     }
   });
+  it('stones land on those whom the guard holds up, and where they will be once he is gone', () => {
+    for (const id of ['minion1', 'rogue1', 'rogue3'] as const) {
+      const hit = (held: boolean) => {
+        const g = board(['guard', 'fire']);
+        const pad = g.level.pads.reduce((a, b) => (g.level.path.nearest(b.x, b.z).dist > 14 && Math.abs(g.level.path.nearest(b.x, b.z).dist - 20) < Math.abs(g.level.path.nearest(a.x, a.z).dist - 20) ? b : a));
+        const at = g.level.path.nearest(pad.x, pad.z).dist, p = g.level.path.at(at + 1.1);
+        const e = walker(g, id, at - 0.1);
+        if (held) { g.useSkill('guard', p.x, p.z); run(g, 0.5); expect(g.guards[0].held.has(e)).toBe(true); } else e.speed = 0;
+        g.build(g.level.pads.indexOf(pad), 'catapult');
+        run(g, 6);
+        return e.maxHp - e.hp;
+      };
+      expect(hit(false), id).toBeGreaterThan(0);
+      expect(hit(true), id).toBeCloseTo(hit(false), 0);
+    }
+    const g = board(['guard', 'fire']);
+    const p = g.level.path.at(20);
+    const e = walker(g, 'rogue1', 18.8);
+    g.useSkill('guard', p.x, p.z);
+    run(g, SKILLS.guard.time - 0.5);
+    const guess = (g as any).ahead(e, 1.5);
+    run(g, 1.5);
+    expect(e.dist).toBeCloseTo(guess, 0);
+    expect(guess).toBeGreaterThan(19.5);
+  });
+  it('a boss that cannot move does not knock him over', () => {
+    const g = board(['guard', 'fire']);
+    const p = g.level.path.at(20);
+    const e = walker(g, 'boss1', 18.8);
+    e.freezeT = 1;
+    g.useSkill('guard', p.x, p.z);
+    run(g, 0.9);
+    expect(g.guards).toHaveLength(1);
+    run(g, 0.3);
+    expect(g.guards).toHaveLength(0);
+  });
+  it('the holy light warms up faster to the drums as well', () => {
+    const hurt = (drums: boolean) => { const g = board(['drum', 'fire']); const t = g.build(0, 'holy')!; const e = walker(g, 'warrior1', g.level.path.nearest(t.x, t.z).dist); e.speed = 0; if (drums) g.useSkill('drum'); run(g, 4); return e.maxHp - e.hp; };
+    expect(hurt(true) / hurt(false)).toBeGreaterThan(1.25);
+  });
+  it('the README and the ice tell the truth', async () => {
+    const readme = (await import('../README.md?raw')).default as string;
+    for (const id of SKILL_IDS) { const row = readme.split('\n').find((l) => l.startsWith(`| ${SKILLS[id].name} |`))!; expect(row.trim().endsWith(`| ${SKILLS[id].cooldown} 秒 |`), row).toBe(true); }
+    for (const b of Object.values(ENEMIES).filter((e) => e.boss)) expect(Math.abs(b.slowEffect * SKILLS.ice.slow - 0.2), b.id).toBeLessThanOrEqual(0.051);
+    expect(SKILLS.ice.desc).toContain('約 20%');
+    expect(readme).toContain('減速約 20%');
+  });
   it('the descriptions quote the numbers the rules use', () => {
-    const quotes: [SkillId, (string | number)[]][] = [['ice', [`${SKILLS.ice.freeze} 秒`, `${SKILLS.ice.slow * 100}%`, `${SKILLS.ice.slowTime} 秒`]], ['guard', [`${SKILLS.guard.time} 秒`, `${SKILLS.guard.holds} 個`]], ['drum', [`${SKILLS.drum.haste * 100}%`, `${SKILLS.drum.time} 秒`]]];
+    const quotes: [SkillId, (string | number)[]][] = [['ice', [`${SKILLS.ice.freeze} 秒`, `${SKILLS.ice.slowTime} 秒`]], ['guard', [`${SKILLS.guard.time} 秒`, `${SKILLS.guard.holds} 個`]], ['drum', [`${SKILLS.drum.haste * 100}%`, `${SKILLS.drum.time} 秒`]]];
     for (const [id, texts] of quotes) for (const text of texts) expect(SKILLS[id].desc).toContain(text);
   });
 });

@@ -388,6 +388,7 @@ export class App {
 
   /** Some skills work everywhere at once. For the others the player first says where; the same button again calls that off. */
   skill(id: SkillId): void {
+    if (this.aiming !== id && !this.usable(id)) return; // the wrong key does not end the aiming for the other one
     if (SKILLS[id].aimed) { this.aim(this.aiming === id ? null : id); return; }
     this.aim(null);
     if (this.usable(id) && this.game.useSkill(id)) this.flush();
