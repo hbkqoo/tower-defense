@@ -89,6 +89,14 @@ describe('when there is something to choose', () => {
     const who = (pick: number) => { const g = new Game({ seed: 77 }); g.gold = 1e5; for (let i = 0; i < 8; i++) g.build(i, 'catapult'); g.callWave(); const out: string[] = []; for (let i = 0; i < 60 * 150; i++) { if (g.offer) g.take(g.offer[pick]); g.advance(1 / 60 + 1e-9); for (const e of g.takeEvents()) if (e.type === 'spawn' && !e.revived) out.push(e.enemy.def.id); } return out.slice(0, 40).join(); };
     expect(who(0)).toBe(who(2));
   });
+  it('drawing the finds leaves the dice of the battle alone: everybody comes out where he would have anyway', () => {
+    const g = new Game({ seed: 77 });
+    g.phase = 'playing';
+    const dice = () => (g as any).seed as number;
+    const was = dice();
+    for (const w of [2, 4]) { beat(g, w); expect(g.offer).not.toBeNull(); g.take(g.offer![1]); }
+    expect(dice()).toBe(was);
+  });
 });
 
 describe('what it does', () => {
@@ -214,6 +222,61 @@ describe('what it does', () => {
     const { ice } = g.waits;
     hurt(g, e, 1e9);
     expect(ice - g.waits.ice).toBeCloseTo(LOOT.rift.seconds);
+  });
+  it('the rift helps both skills', () => {
+    const g = board({ skills: ['ice', 'drum'] });
+    give(g, 'rift');
+    g.useSkill('ice');
+    g.useSkill('drum');
+    const { ice, drum } = g.waits;
+    hurt(g, dummy(g, 'minion1', 10, 1), 10);
+    expect([ice - g.waits.ice, drum - g.waits.drum].map((n) => +n.toFixed(6))).toEqual([LOOT.rift.seconds, LOOT.rift.seconds]);
+  });
+  it('the relic makes the sacred fire hit harder, burn hotter and longer', () => {
+    const fire = (...ids: LootId[]) => { const g = board({ skills: ['fire', 'ice'] }); const e = dummy(g, 'minion1', 10); give(g, ...ids); e.speed = 0; expect(g.useSkill('fire', e.x, e.z)).toBe(true); let first = 0; for (let i = 0; i < 90 && !first; i++) { g.advance(1 / 60 + 1e-9); first = e.maxHp - e.hp; } return { first, dps: e.burnDps, burn: e.burnT, stun: e.stunT }; };
+    const [plain, blessed] = [fire(), fire('saint')];
+    expect(plain.first).toBeGreaterThan(0);
+    for (const k of ['first', 'dps', 'burn', 'stun'] as const) expect(blessed[k] / plain[k], k).toBeCloseTo(1 + LOOT.saint.more, 1);
+  });
+  it('the fallen hurt those around by a share of the health they had', () => {
+    const g = board();
+    const [a, b] = [dummy(g, 'minion1', 10, 1000), dummy(g, 'minion1', 10.5)];
+    give(g, 'corpse');
+    const plain = hurt(g, b, 1000 * LOOT.corpse.share);
+    const was = b.hp;
+    hurt(g, a, 1e6);
+    expect(plain).toBeGreaterThan(0);
+    expect(was - b.hp).toBeCloseTo(plain);
+  });
+  it('beams, which do not strike, get more damage from the twin mark instead; the oath counts for fire and poison', () => {
+    const holy = TOWERS.holy.paths.a[1];
+    expect(holy.attack).toBe('beam');
+    expect(tune('holy', holy, 3, new Map([['twin', 1]])).damage).toBeCloseTo(holy.damage * (1 + LOOT.twin.beam));
+    const m = TOWERS.musket.paths.a[1];
+    expect(tune('musket', m, 3, new Map([['twin', 1]])).damage).toBe(m.damage);
+    const [c, p] = [TOWERS.catapult.paths.a[1], TOWERS.poison.paths.a[1]];
+    expect(tune('catapult', c, 3, new Map([['wrath', 1]])).burnDps! / c.burnDps!).toBeCloseTo(1 + LOOT.wrath.damage);
+    expect(tune('poison', p, 3, new Map([['wrath', 1]])).poisonDps! / p.poisonDps!).toBeCloseTo(1 + LOOT.wrath.damage);
+  });
+  it('the powder is for the blast, not for the fire afterwards', () => {
+    const c = TOWERS.catapult.paths.a[1];
+    const t = tune('catapult', c, 3, new Map([['powder', 1]]));
+    expect([t.damage / c.damage, t.burnDps]).toEqual([expect.closeTo(1 + LOOT.powder.damage), c.burnDps]);
+  });
+  it('the crystal doubles the burst of the ice', () => {
+    const burst = (frozen: boolean, ...ids: LootId[]) => {
+      const g = board();
+      const t = g.build(0, 'cannon')!;
+      t.disabledT = 1e9;
+      const [a, b] = [dummy(g, 'minion1', 10), dummy(g, 'minion1', 11)];
+      give(g, ...ids);
+      if (frozen) a.freezeT = 1;
+      (g as any).stepProjectile({ id: 0, tower: t, target: a, stats: t.stats, freeze: false, slot: 0, x0: a.x, z0: a.z, x: a.x, z: a.z, tx: a.x, tz: a.z, t: 0, duration: 0.01, struck: null, back: false }, 0.02);
+      return b.maxHp - b.hp;
+    };
+    const plain = burst(true) - burst(false);
+    expect(plain).toBeGreaterThan(0);
+    expect((burst(true, 'resonance') - burst(false, 'resonance')) / plain).toBeCloseTo(1 + LOOT.resonance.more);
   });
   it('combos do twice as much with the crystal', () => {
     const zap = (...ids: LootId[]) => { const g = board(); const t = g.build(0, 'storm')!; give(g, ...ids); const all = Array.from({ length: 9 }, (_, i) => dummy(g, 'minion1', 10 + i)); all[0].slow = 0.4; all[0].slowT = 5; (g as any).chain(t, all[0]); return all.filter((e) => e.hp < e.maxHp).length; };

@@ -19,11 +19,11 @@ export const LOOT = {
   oil: { name: '聖油', desc: '聖火恢復 6 點生命，並得到 80 金幣。', rarity: 'common', again: true, lives: 6, gold: 80 },
   hourglass: { name: '沙漏', desc: '兩個主動技能的冷卻時間 −30%。', rarity: 'common', cooldown: 0.3 },
   mason: { name: '石匠契約', desc: '蓋塔與升級便宜 7%。', rarity: 'common', discount: 0.07 },
-  gravedigger: { name: '掘墓鏟', desc: '每擊倒一個敵人，多得 1 金。', rarity: 'common', gold: 1 },
+  gravedigger: { name: '掘墓鏟', desc: '每擊倒一個敵人，多得 1 金。被復活的敵人不算。', rarity: 'common', gold: 1 },
   chains: { name: '沉重鎖鏈', desc: '所有敵人的移動速度 −5%。', rarity: 'common', slow: 0.05 },
 
   quiver: { name: '獵人箭袋', desc: '弩砲與火槍的傷害 +32%。', rarity: 'rare', kinds: ['ballista', 'musket'], damage: 0.32 },
-  powder: { name: '火藥桶', desc: '火砲與投石的傷害 +18%，爆炸範圍 +15%。', rarity: 'rare', kinds: ['cannon', 'catapult'], damage: 0.18, splash: 0.15 },
+  powder: { name: '火藥桶', desc: '火砲與投石的爆炸傷害 +18%，爆炸範圍 +15%。燃燒傷害不變。', rarity: 'rare', kinds: ['cannon', 'catapult'], damage: 0.18, splash: 0.15 },
   whirl: { name: '染血磨輪', desc: '飛斧的傷害 +25%，砍得更寬。', rarity: 'rare', kinds: ['axe'], damage: 0.25, width: 0.3 },
   frostheart: { name: '冰河之心', desc: '冰霜塔的傷害 +30%，減速再多 5%，冰凍時間 +15%。', rarity: 'rare', kinds: ['frost'], damage: 0.3, slow: 0.05, freeze: 0.15 },
   gland: { name: '沼蛇毒腺', desc: '毒霧塔的毒傷 +20%，毒性多維持 1 秒。', rarity: 'rare', kinds: ['poison'], damage: 0.2, time: 1 },
