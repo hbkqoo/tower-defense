@@ -19,7 +19,7 @@ export class Hero {
   wait: number; act = 0; private tick = 0;
   dealt = 0; kills = 0;
   /** stones that are still in the air */
-  private stones: { x: number; z: number; t: number }[] = [];
+  stones: { x: number; z: number; t: number }[] = [];
   private bursting = 0;
 
   constructor(private readonly g: Game, readonly id: HeroId) {
@@ -93,7 +93,7 @@ export class Hero {
     }
     this.calm += dt;
     this.hp = Math.min(this.maxHp, this.hp + this.maxHp * dt * (this.def.mend + (this.calm > HERO.calm ? HERO.rest : 0)));
-    this.foes = this.foes.filter((e) => !e.dead && e.dist >= this.line(e) - HERO.grasp - 0.4 && e.dist < this.dist);
+    this.foes = this.foes.filter((e) => !e.dead && e.dist >= this.line(e) - HERO.grasp - 0.4 && e.dist < this.dist).slice(0, this.holds); // after a great blow he may have to let some go
     this.foe = this.foes[0] ?? null;
     if (this.state === 'walk') this.walk(dt);
     if (this.id === 'crusader') for (const s of g.squads.all) if (s.state !== 'down' && Math.hypot(s.x - this.x, s.z - this.z) <= TRAITS.crusader.radius) s.hp = Math.min(s.tower.stats.hp!, s.hp + s.tower.stats.hp! * TRAITS.crusader.mend * dt);
@@ -186,7 +186,9 @@ export class Hero {
     hit.forEach((e, i) => {
       // the bear roars first; the lightning is weaker than the javelin
       this.hurt(e, this.def.damage * (1 + HERO.damage * (this.level - 1)) * ult.power * (id === 'amazon' && i ? 0.4 : id === 'hunter' && e.def.boss ? 2 : 1));
-      if (!e.dead && ult.effects) g.applyEffects(e, ult.effects, null, true);
+      if (e.dead || !ult.effects) return;
+      if (ult.effects.knockback) e.firmT = 0; // whoever has just been thrown back is thrown again
+      g.applyEffects(e, ult.effects, null, true);
     });
   }
   private strongest(r: number): Enemy | null { return this.around(this.x, this.z, r).sort((a, b) => b.hp + b.shield - a.hp - a.shield || a.id - b.id)[0] ?? null; }

@@ -92,7 +92,7 @@ export class App {
   private readonly comboAt = new Map<ComboId, number>();
   private readonly pointer = new THREE.Vector2(-1, -1);
   private touch = false;
-  private downAt = { x: 0, y: 0, aimed: false };
+  private downAt = { x: 0, y: 0, aimed: false, far: 0 };
   /** counts the maps that were asked for: only the latest one is finished */
   private opening = 0;
   private loading = false;
@@ -123,11 +123,11 @@ export class App {
     }, { backend: stage.backendName, gpu, quality: qualityName, volume: this.audio.volume, muted: this.audio.muted }, this.progress);
     this.hud.setMuted(this.audio.muted);
     const at = (e: PointerEvent) => { this.pointer.set(e.clientX, e.clientY); this.touch = e.pointerType === 'touch'; };
-    canvas.addEventListener('pointermove', at);
+    canvas.addEventListener('pointermove', (e) => { at(e); this.downAt.far = Math.max(this.downAt.far, Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y)); });
     canvas.addEventListener('pointerleave', () => { if (!this.touch) this.pointer.set(-1, -1); });
-    canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY, aimed: !!this.aiming }; if (e.button === 2) this.aim(null); });
+    canvas.addEventListener('pointerdown', (e) => { at(e); this.downAt = { x: e.clientX, y: e.clientY, aimed: !!this.aiming, far: 0 }; if (e.button === 2) this.aim(null); });
     // the right button turns the camera; pressed without moving, it sends the hero there
-    canvas.addEventListener('pointerup', (e) => { if (e.button === 2 && !this.touch && !this.downAt.aimed && Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) <= 6) { at(e); this.sendHero(); } });
+    canvas.addEventListener('pointerup', (e) => { if (e.button === 2 && !this.touch && !this.downAt.aimed && this.downAt.far <= 6) { at(e); this.sendHero(); } });
     // aiming by touch: the finger drags the circle around and lets go where it is to happen
     canvas.addEventListener('pointerup', (e) => { if (this.touch && this.aiming && e.isPrimary && !this.camera.gesture) { at(e); this.strike(); this.downAt.x = Infinity; } }); // the click of the same tap is not meant for the board
     canvas.addEventListener('click', (e) => {
@@ -250,13 +250,14 @@ export class App {
     if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
     this.begin(new Game({ level: this.world.level.id, difficulty, mode, skills, hero, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
-    this.hud.toast(this.game.hero!.def.name, this.touch ? '點一下英雄，再拖到要守的路段。打倒敵人就會升級。' : '右鍵點路面，派英雄去那裡守著。打倒敵人就會升級。', this.hud.portrait(hero));
+    this.hud.toast(this.game.hero!.def.name, matchMedia('(pointer: coarse)').matches ? '點一下英雄，再點要守的路段。打倒敵人就會升級。' : '右鍵點路面，派英雄去那裡守著。打倒敵人就會升級。', this.hud.portrait(hero));
   }
 
   private begin(game: Game): void {
     this.clearBoard();
     this.game = game;
     this.started = true;
+    this.camera.show(null);
     if (game.mode === 'endless') this.enemies.prewarm(cast(game.level, 'endless', 20));
     this.hud.begin(game);
     this.hud.hideOverlay();
@@ -292,6 +293,7 @@ export class App {
     for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); announce(this.show, e, game.level); }
     for (const z of game.zones) this.fx.addZone(z);
     for (const p of game.projectiles) { const v = this.towers.view(p.tower); if (v) this.shots.resume(v, p); }
+    for (const s of game.hero?.stones ?? []) this.heroes.stone(s.x, s.z, s.t, this.show);
     this.paused = true;
     this.hud.showPause('歡迎回來', this.refused);
   }
@@ -414,8 +416,9 @@ export class App {
   rally(t: Tower): void { this.aim(this.aiming === t ? null : t); }
   /** Next the player says where the hero is to stand. Also while he is dead: that is where he will rise. */
   order(): void { this.aim(this.aiming === 'hero' ? null : 'hero'); }
-  private sendHero(): void { const p = this.ground(); if (p && this.usable('hero') && this.game.sendHero(p.x, p.z)) this.flush(); }
-  ult(): void { if (!this.started || this.paused) return; this.aim(null); if (this.game.useUlt()) this.flush(); }
+  private sendHero(): void { const p = this.onBoard(this.ground()); if (p && this.usable('hero') && this.game.sendHero(p.x, p.z)) this.flush(); }
+  private onBoard(p: { x: number; z: number } | null): { x: number; z: number } | null { const c = (v: number, m: number) => Math.max(-m, Math.min(m, v)); return p && { x: c(p.x, BOUNDS.x), z: c(p.z, BOUNDS.z) }; }
+  ult(): void { if (!this.started || this.paused || !this.game.hero?.canUlt) return; this.aim(null); if (this.game.useUlt()) this.flush(); }
   private usable(id: SkillId | 'hero' | Tower): boolean { return this.started && !this.paused && (id === 'hero' ? !this.over && !this.game.offer && !!this.game.hero : typeof id === 'string' ? this.game.canUse(id) : !this.over && !this.game.offer && this.game.towers.includes(id) && !!id.rally); }
   aim(id: SkillId | 'hero' | Tower | null): void {
     if (id && !this.usable(id)) id = null;
@@ -428,10 +431,9 @@ export class App {
   private outside(t: Tower, p: { x: number; z: number }): boolean { return Math.hypot(p.x - t.x, p.z - t.z) > t.stats.range + ROAD + 0.1; }
   private strike(): void {
     const p = this.ground();
-    const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
     const at = this.aiming;
     if (at && typeof at !== 'string' && p && this.outside(at, p)) { this.aim(null); return; }
-    if (p && at) { const [x, z] = [c(p.x, BOUNDS.x), c(p.z, BOUNDS.z)]; if (at === 'hero' ? this.game.sendHero(x, z) : typeof at === 'string' ? this.game.useSkill(at, x, z) : this.game.rally(at, x, z)) this.flush(); }
+    if (p && at) { const { x, z } = this.onBoard(p)!; if (at === 'hero' ? this.game.sendHero(x, z) : typeof at === 'string' ? this.game.useSkill(at, x, z) : this.game.rally(at, x, z)) this.flush(); }
     this.aim(null);
   }
 
@@ -448,6 +450,13 @@ export class App {
     if (!r || r.direction.y >= -0.01) return null;
     const t = -r.origin.y / r.direction.y;
     return { x: r.origin.x + r.direction.x * t, z: r.origin.z + r.direction.z * t };
+  }
+  /** The hero, if the pointer is on him and neither a tower before him nor a free place to build. */
+  private onHero(): boolean {
+    const r = this.ray();
+    if (!r || !this.heroes.hitBy(r)) return false;
+    const pad = this.pick(), t = this.game.towerAt(pad), h = this.heroes;
+    return !t ? pad < 0 : (t.x - h.x) * r.direction.x + (t.z - h.z) * r.direction.z > 0;
   }
   private pick(): number {
     const r = this.ray();
@@ -466,8 +475,7 @@ export class App {
   private clickBoard(): void {
     if (!this.started || this.paused || this.over || this.game.offer) return;
     if (this.aiming) { if (!this.touch) this.strike(); return; }
-    const r = this.ray();
-    if (r && this.heroes.hitBy(r)) { this.order(); return; }
+    if (this.onHero()) { this.order(); return; }
     const p = this.pick();
     this.select(p === this.selected ? -1 : p);
   }
@@ -633,7 +641,8 @@ export class App {
         for (const wait of [0, 0.14, 0.28]) fx.later(wait, () => fx.shock(e.enemy.x, 2.5, e.enemy.z, e.enemy.def.boss!.roarRange, 0.6, 0.8));
         for (const t of e.towers) fx.mark('hell', t.x, t.z, 2.1, COLORS.hell, { life: e.enemy.def.boss!.disableTime, left: () => (game.towers.includes(t) ? t.disabledT / e.enemy.def.boss!.disableTime : 0), end: COLORS.hellEnd, lines: 0.6, soot: 0.4, spin: -0.8, steady: true });
         audio.play('roar', e.enemy.x);
-        if (e.towers.length) this.hud.toast('戰吼', `${e.towers.length} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
+        const mute = e.towers.filter((t) => game.hero?.wakes(t) !== Infinity).length;
+        if (mute) this.hud.toast('戰吼', `${mute} 座塔被癱瘓 ${e.enemy.def.boss!.disableTime} 秒`, undefined, 'foe');
         break;
       }
       case 'build': this.towers.place(e.tower, 'new'); audio.play('build', e.tower.x); break;
@@ -779,6 +788,17 @@ export class App {
     if (!ghost) fx.mark('splash', x, z, strong ? 1 : 0.7, tone, { life: 0.5, last: 2.5, lines: 0.12, soot: 0.55, minor: true });
   }
 
+  /** The title: the chosen hero stands before the holy fire, where the sheet leaves room for him. */
+  private present(dt: number, now: number): void {
+    const s = this.hud.showcase(), { path } = this.game.level;
+    const at = path.at(path.length - 5), fire = path.at(path.length);
+    const yaw = Math.atan2(at.x - fire.x, at.z - fire.z) + 0.55;
+    this.heroes.exhibit(dt, now, s?.id ?? null, { x: at.x, z: at.z, yaw }, this.show);
+    if (!s) { this.camera.show(null); return; }
+    const { box } = s, tall = Math.min(box.height * (box.height < 400 ? 0.78 : 0.5), box.width * 0.75);
+    this.camera.show({ x: at.x, z: at.z, yaw, pitch: box.height < 400 ? 0.38 : 0.2, size: tall / innerHeight, at: [(box.left + box.width / 2) / innerWidth, (box.top + box.height / 2) / innerHeight] });
+  }
+
   // ---- frame -------------------------------------------------------------
   frame(dt: number, now: number): void {
     const { game, fx } = this;
@@ -792,8 +812,7 @@ export class App {
     if (this.aiming && !this.usable(this.aiming)) this.aim(null);
 
     const active = running && !this.over && !held;
-    const free = active && !this.aiming && !this.touch && !this.camera.dragging, ray = free ? this.ray() : null;
-    const him = !!ray && this.heroes.hitBy(ray);
+    const free = active && !this.aiming && !this.touch && !this.camera.dragging, him = free && this.onHero();
     this.hover = free && !him ? this.pick() : -1;
     this.stage.renderer.domElement.style.cursor = this.aiming ? 'crosshair' : him || this.hover >= 0 ? 'pointer' : '';
     this.towers.highlight(this.started ? this.hover : -1, this.selected, (i) => !!game.towerAt(i));
@@ -829,6 +848,7 @@ export class App {
     const { hero } = game;
     if (hero?.id === 'artificer') this.heroes.serve(hero.act > 0 ? game.towers.filter((t) => Math.hypot(t.x - hero.x, t.z - hero.z) <= hero.def.ult.reach) : []);
     this.heroes.update(sim, now, game, this.show, post, this.started);
+    if (!this.started) this.present(dt, now);
     this.shots.update(this.show, held ? 0 : fxDt, game.projectiles);
     this.camera.update(dt, this.paused ? 0 : fx.shake, now);
     fx.update(fxDt, this.stage.camera);

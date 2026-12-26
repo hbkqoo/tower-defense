@@ -100,8 +100,13 @@ h1{font-size:54px;line-height:1.1;margin:0 0 8px;letter-spacing:.08em;color:#ffe
 .row{display:flex;justify-content:space-between;align-items:center;margin:20px 0 6px}.seg{display:flex;border:1px solid var(--line);border-radius:3px}.seg button{padding:5px 18px}.seg .on{background:#7c2612}.seg button[aria-disabled=true]{color:#8d8073}.note{margin:4px 0;font-size:14px;color:var(--dim)}input[type=range]{width:190px;accent-color:#e5733a}
 .ghost.asked{border-color:var(--blood);color:#ffb3a0}.news{margin:0 0 8px;color:var(--gold);font-size:17px}
 .ghost{margin-top:12px;padding:9px 16px;border:1px solid var(--line);border-radius:3px;width:100%}.ghost:hover{background:#33241c}
+/* the chosen hero stands on the stage behind the sheet: there it is not darkened */
+.showcase{display:none}
 /* where there is room, the map on the left and the company on the right */
 @media (min-width:1100px),(max-height:480px) and (min-width:621px){.intro{background:linear-gradient(90deg,#050408f2 0,#050408c0 62%,#05040840)}.intro .sheet{width:min(1120px,100vw);display:grid;grid-template-columns:1fr 1fr;gap:20px 28px;align-items:start}}
+@media (min-width:1100px) and (min-height:620px){.side:first-child{align-self:stretch;display:flex;flex-direction:column}.showcase{display:block;flex:1;min-height:0;pointer-events:none}
+.intro{background:none}.intro::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#050408f2 0,#050408c0 62%,#05040840);mask:radial-gradient(270px 150px at var(--x,-999px) calc(var(--y,-999px) + 14px),#0003 35%,#000)}}
+@media (min-width:1500px) and (min-height:620px){.showcase{position:absolute;left:1210px;right:0;top:0;bottom:0}.intro::before{background:linear-gradient(90deg,#050408f2 0,#050408c0 56%,#05040800 74%);mask:none}}
 .stars{display:inline-flex;gap:2px;color:#5a4a46}.stars .on{color:var(--fire)}.end .stars{display:flex;justify-content:center;gap:12px;font-size:36px;margin-bottom:10px}.end .stars .on{filter:drop-shadow(0 0 10px #ff7a1f)}.end dl{font-size:17px;margin:16px 20px 22px}.lost h2{color:#ff8a78}.won h2{color:#ffd9a0}
 @media (max-width:1160px){.help{display:none}}@media (max-width:1060px){.toast{bottom:122px}}
 @media (max-width:900px){.help{display:none}.stat{min-width:70px;font-size:19px}.intro{background:#050408c0}.intro .sheet{margin-left:0}}
@@ -109,6 +114,8 @@ h1{font-size:54px;line-height:1.1;margin:0 0 8px;letter-spacing:.08em;color:#ffe
 .boss{top:124px;width:88vw}.next{width:min(220px,100vw - 162px);right:8px;bottom:8px}.skills{right:auto;left:8px;bottom:10px;display:grid;grid-template-columns:auto auto;gap:12px 6px}.skill-pair{display:contents}.skill,.hero{width:66px;height:66px}.hero-face{width:54px;height:54px}.toast{left:8px;right:8px;bottom:max(var(--next,160px) + 16px,172px);max-width:none}.aim{top:124px;width:88vw}.panel.build{width:calc(100vw - 16px)}.panel.tower{width:min(360px,100vw - 16px)}.card b{font-size:14px}.marks{font-size:13px}.intro .sheet{padding:18px 14px}h1{font-size:42px}}
 @media (max-width:400px){.stats{padding:8px 6px;gap:8px}.stat{min-width:0;font-size:16px;gap:4px}.tools{padding:3px;gap:0}}@media (max-width:350px){.stats{gap:4px}.tools button{width:36px}}
 @media (max-height:760px){h1{font-size:40px}.lead{margin-bottom:12px}.level{padding:5px 12px}.keys{margin-top:10px}}
+/* low windows: the hero above the skills, so that the panel of a tower finds room beside them */
+@media (min-width:901px) and (min-height:481px) and (max-height:700px){.skills{flex-direction:column;align-items:flex-end;gap:14px}}
 @media (max-height:480px){.corner{top:4px;right:6px}.top{top:8px;left:8px;right:8px}.wave{padding:2px 20px 4px}.next{right:8px;bottom:8px;width:230px;padding:8px}.next-list{gap:2px 8px;margin-bottom:6px}.foe{font-size:15px;gap:3px}.face{width:26px;height:26px}.toast .face{width:40px;height:40px}.skills{right:250px;bottom:8px;gap:8px}.skill-pair{gap:8px}.skill,.hero{width:60px;height:60px}.hero-face{width:49px;height:49px}.toast{left:8px;bottom:84px;padding:8px 12px}.boss{top:66px}.aim{top:66px;padding:4px 16px}.about{min-height:5.8em;margin-top:4px}.card{padding:4px 2px 3px}.card .ico{font-size:22px}.card b{font-size:15px}.cards{gap:4px}.card .cost{gap:3px}
 .panel.build{width:min(368px,50vw - 28px)}.panel.tower{width:min(360px,50vw - 28px);padding:8px 12px}
 .sheet{padding:14px 24px}.sheet.small h2{font-size:24px;margin-bottom:8px}.row{margin:8px 0 4px}.ghost{margin-top:8px;padding:7px 12px}

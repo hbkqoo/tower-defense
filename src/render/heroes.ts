@@ -15,6 +15,7 @@ import { marker } from './soldiers';
 const { holy, holyEnd, gold, fire, flame, flameEnd, fireEnd, soul, soulEnd, venom, venomEnd, dust, storm } = COLORS;
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const WOUND = C(2.4, 0.3, 0.12);
+const WARM = C(1, 0.8, 0.58);
 /** seconds that he lies there, and in which he then turns to light */
 const LIES = 1.6;
 const FADES = 1;
@@ -47,7 +48,7 @@ export class HeroView {
   private look: HeroLookId | null = null;
   private rig: Rig | null = null;
   private clip = '';
-  private x = 0; private z = 0; private yaw = 0; private spin = 0;
+  x = 0; z = 0; private yaw = 0; private spin = 0;
   /** seconds since he appeared; since he fell, or -1 */
   private age = 9; private fallen = -1;
   private striking = 0; private blows = 0; private flash = 0; private lunge = 0; private shining = 0;
@@ -409,7 +410,7 @@ export class HeroView {
     if (h !== this.hero) this.enter(h);
     for (const [id, m] of this.markers) if (id !== h?.id) m.removeFromParent();
     if (!h) { this.bars.end(); return; }
-    this.wear(h.bear ? 'bear' : h.id);
+    if (h.state !== 'down' || !this.look) this.wear(h.bear ? 'bear' : h.id); // who falls as a bear lies there as one
     const rig = this.rig!, look = HERO_LOOKS[this.look!], [tone, end] = TONE[h.id];
     const over = game.phase === 'won' || game.phase === 'lost';
     this.age += dt;
@@ -452,7 +453,7 @@ export class HeroView {
     const share = stroll ? Math.min(1, (6.5 * dt) / d) : k;
     this.x += dx * share;
     this.z += dz * share;
-    const whirl = h.id === 'barbarian' && h.act > 0;
+    const whirl = h.id === 'barbarian' && h.act > 0 && !over;
     this.spin = whirl ? this.spin + 17 * dt : 0;
     const turn = (stroll ? Math.atan2(dx, dz) : Math.atan2(h.dx, h.dz)) - this.yaw;
     this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-12 * dt));
@@ -460,7 +461,7 @@ export class HeroView {
     const walking = h.state === 'walk' || stroll;
     if (over && this.striking <= 0) this.play(game.phase === 'won' ? 'Cheer' : look.idle, {});
     else if (whirl) this.play('Idle_Combat', {});
-    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: 5.5 / (this.factory.stride.get(look.walk)! * look.scale) }); }
+    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: 5.5 / (this.factory.stride.get(look.walk)! * look.scale * (0.2 + 0.8 * (look.legs ?? 1))) }); }
     else if (h.id === 'sorceress' && h.act > 0 && this.striking <= 0) this.play('Spellcasting', {});
     else if (this.striking <= 0) this.play(h.calm < 2 ? look.ready : look.idle, {});
     rig.mixer.update(dt);
@@ -515,7 +516,55 @@ export class HeroView {
     });
   }
 
-  clear(): void { this.flights = []; this.enter(null); }
+  clear(): void { this.flights = []; this.shown = null; this.enter(null); }
+
+  /** On the title: the chosen one stands there, moves, and shows a blow now and then. */
+  exhibit(dt: number, now: number, id: HeroId | null, at: { x: number; z: number; yaw: number }, { fx }: Show): void {
+    if (this.hero) return;
+    if (!id) { if (this.rig) this.enter(null); this.shown = null; return; }
+    const look = HERO_LOOKS[id], [tone, end] = TONE[id], fresh = this.shown !== id;
+    this.wear(id);
+    const rig = this.rig!;
+    if (rig.root.parent !== this.group) this.group.add(rig.root);
+    if (fresh) {
+      if (this.shown) { // not when the title opens
+        fx.pillar(at.x, at.z, 1, 8, 0.7, tone, end, 0.45);
+        fx.embers(at.x, 0.3, at.z, 26, 1.1, tone, end, { life: 1.3, up: 4 });
+        this.shining = 1;
+      }
+      Object.assign(this, { shown: id, age: 0, turned: 0, blows: 0, showIn: 0.7 });
+      this.circleMat.color.set(HERO_COLOR[id]);
+    }
+    this.age += dt;
+    this.turned += dt;
+    this.striking -= dt;
+    this.showIn -= dt;
+    this.shining *= Math.exp(-2.2 * dt);
+    [this.x, this.z, this.yaw] = [at.x, at.z, at.yaw + Math.sin(this.turned * 0.55) * 0.55];
+    if (this.showIn <= 0) {
+      const time = Math.max(0.7, look.blow * 1.5);
+      this.play(look.strike[this.blows++ % look.strike.length], { once: true, fit: time });
+      this.striking = time;
+      this.showIn = 5.5;
+    } else if (this.striking <= 0) this.play(this.showIn > 3.2 ? look.ready : look.idle, {});
+    rig.mixer.update(dt);
+    rig.head.scale.setScalar(rig.headScale);
+    const out = Math.min(1, this.age / 0.4);
+    rig.root.visible = this.circle.visible = true;
+    rig.root.position.set(this.x, 0, this.z);
+    rig.root.rotation.y = this.yaw + (look.yaw ?? 0);
+    rig.doom.set(tone.r, tone.g, tone.b, 0);
+    rig.fx.set(this.shining * 0.3, 0, 0, out < 1 ? 1 - out : 0);
+    this.circle.position.set(this.x, 0.1, this.z);
+    this.circle.rotation.y = now * 0.35;
+    this.circle.scale.setScalar(1 + this.shining * 0.25);
+    if (Math.random() < dt * 7 * fx.density) { const a = Math.random() * 6.283; fx.glow.spawn({ x: this.x + Math.cos(a), y: between(0.1, 0.6), z: this.z + Math.sin(a), vy: between(0.6, 1.8), life: between(0.8, 1.4), size: 0.13, endSize: 0.03, color: tone, endColor: end, fadeIn: 0.1 }); }
+    // a light of his own from the front, so that his face can be seen
+    fx.flash(this.x + Math.sin(at.yaw + 0.5) * 3.4, 3.6, this.z + Math.cos(at.yaw + 0.5) * 3.4, WARM, 17, 0.12, 11, 2e6);
+  }
+  private shown: HeroId | null = null;
+  private turned = 0;
+  private showIn = 0;
 
   private enter(h: Hero | null): void {
     this.hero = h;

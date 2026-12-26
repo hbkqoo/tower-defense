@@ -601,7 +601,7 @@ async def lose(r: Run) -> None:
     await r.page.route("**/audio/*.mp3", late)
     await r.open()
     await r.start()
-    await r.ev("__td.app.callWave(), __td.app.speed = 4")
+    await r.ev("Object.assign(__td.app.game.hero, { state: 'down', t: 1e6 }), __td.app.callWave(), __td.app.speed = 4")  # nobody stops them
     r.check("play goes on while the sounds are still loading", await r.until("__td.app.game.time > 3", 6) and await r.ev("__td.app.audio.buffers.size") == 0)
     r.check("sounds are used once they arrive", await r.until(f"__td.app.audio.buffers.size === {SOUNDS - 1} && __td.app.audio.loops.size > 0", 15), await r.ev("__td.app.audio.buffers.size"))
     r.check("an enemy reaching the altar costs lives", await r.until("__td.app.game.lives < 20", 25))
@@ -936,7 +936,7 @@ async def skills(r: Run) -> None:
     await p.click(".pick.guard")
     r.check("a third one takes the place of one of the two, and a second click changes nothing", await r.ev(on) == "ice,guard" and await r.ev("localStorage['td.skills']") == "guard,ice", await r.ev("localStorage['td.skills']"))
     await r.start()
-    names = "[...document.querySelectorAll('.skills .skill')].map((b) => b.dataset.skill).join()"
+    names = "[...document.querySelectorAll('.skill-pair .skill')].map((b) => b.dataset.skill).join()"
     r.check("the buttons are those of the choice", await r.until(names + " === 'guard,ice'", 3), await r.ev(names))
     await r.ev("(() => { const a = __td.app, g = a.game; g.callWave(); for (let i = 0; i < 4000 && !g.enemies.some((e) => e.dist > 14); i++) g.advance(1 / 60); a.flush(); window.__post = g.level.path.at(Math.max(...g.enemies.map((e) => e.dist)) + 4); })()")
     await p.keyboard.press("g")
@@ -957,7 +957,7 @@ async def skills(r: Run) -> None:
     await r.shot("ice")
     # leaving in the middle of it: the guard and the choice are still there
     await p.keyboard.press("Escape")
-    menu = "[...document.querySelectorAll('.sheet .mine li')].map((l) => l.className).join()"
+    menu = "[...document.querySelectorAll('.sheet .mine li:not(.mine-hero)')].map((l) => l.className).join()"
     r.check("the pause says what the two do", await r.ev(menu) == "guard,ice", await r.ev(menu))
     before = await r.ev(STATE)
     await p.click('[data-a="title"]')

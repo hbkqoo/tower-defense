@@ -32,7 +32,7 @@ export const TRAITS = {
   hunter: { prey: 0.7 },
   /** assassin: whoever has less than this left dies at once, except lords */
   assassin: { finish: 0.22 },
-  /** monk: every third blow throws back; soldiers around him are healed by it */
+  /** monk: every third blow throws back */
   monk: { third: 3, knockback: 1.6, radius: 2.4 },
   /** artificer: towers this close to him work faster, and find their voice again twice as fast */
   artificer: { radius: 6.5, haste: 0.15, wake: 2, over: 0.6 },
@@ -87,7 +87,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
   artificer: {
     name: '戰爭工匠 葛芮塔', role: '強化塔', desc: '附近的塔攻速提高 15%，被癱瘓的塔恢復快一倍。自己用鉚釘槍射擊。',
     hp: 320, damage: 20, type: 'physical', cooldown: 1.1, reach: 6.5, targets: 1, holds: 1, guard: 0.1, mend: 0.012, pierce: 0.3,
-    ult: { name: '全面超載', desc: '立刻喚醒附近的塔。8 秒內牠們攻速提高 60%，也不會被癱瘓。', cooldown: 50, time: 8, every: 0, power: 0, reach: 9, targets: 0 },
+    ult: { name: '全面超載', desc: '立刻喚醒附近的塔。8 秒內它們攻速提高 60%，也不會被癱瘓。', cooldown: 50, time: 8, every: 0, power: 0, reach: 9, targets: 0 },
   },
 };
 export const HERO_IDS = Object.keys(HEROES) as HeroId[];

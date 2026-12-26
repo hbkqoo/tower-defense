@@ -548,7 +548,7 @@ export class Hud {
     this.overlay.hidden = false;
     this.overlay.className = 'overlay intro';
     this.overlay.innerHTML = `<div class="sheet"><div class="side"><h1>殘燭墓園</h1><p class="lead">亡者要撲滅最後的聖火。在道路兩旁築塔，守住它。</p>
-      <div class="resume-box"></div><div class="levels"></div><div class="options"></div></div><div class="side"><div class="party"></div><div class="kit"></div>
+      <div class="resume-box"></div><div class="levels"></div><div class="options"></div><div class="showcase"></div></div><div class="side"><div class="party"></div><div class="kit"></div>
       <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
       <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵</kbd>派英雄</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd><kbd>H</kbd>技能</li><li><kbd>C</kbd><kbd>V</kbd>英雄、大招</li></ul>
@@ -558,6 +558,14 @@ export class Hud {
     const note = el(this.overlay, '.gpu-note');
     note.textContent = `瀏覽器目前使用內建顯示卡（${this.info.gpu.name}）${this.info.quality === 'low' ? '，畫質為「低」' : ''}。電腦若有獨立顯示卡：到 Windows「設定 → 系統 → 顯示器 → 圖形」把 Chrome 設為「高效能」，再重新開啟 Chrome。`;
     note.hidden = false;
+  }
+  /** On the title: who is chosen, and the place on the screen that is left free for him. */
+  showcase(): { id: HeroId; box: DOMRect } | null {
+    const place = this.loaded && !this.overlay.hidden ? this.overlay.querySelector('.showcase') : null, box = place?.getBoundingClientRect();
+    if (!box || box.height < 150 || box.width < 200) return null;
+    this.overlay.style.setProperty('--x', `${box.left + box.width / 2}px`);
+    this.overlay.style.setProperty('--y', `${box.top + box.height / 2}px`);
+    return { id: this.hero, box };
   }
   choose(level: LevelId): void { this.level = level; this.renderTitle(); }
   private pick(id: SkillId): void {

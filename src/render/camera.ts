@@ -2,6 +2,9 @@ import * as THREE from 'three/webgpu';
 
 const HOME = { x: -0.7, z: 0.2, yaw: 0, pitch: 0.84, dist: 52 };
 
+/** x, z: where he stands; size: how much of the height of the screen 3.6 units of him fill; at: where on the screen his middle is, 0..1 */
+export interface Scene { x: number; z: number; yaw: number; pitch: number; size: number; at: [number, number] }
+
 /** Strategy camera: wheel = zoom, right drag = orbit, middle drag / WASD = pan; touch: one finger orbits, two zoom and pan. Everything is limited to the board. */
 export class CameraRig {
   private want = { ...HOME };
@@ -15,6 +18,10 @@ export class CameraRig {
   locked = false;
   /** The fingers that have just been lifted moved the camera: this was not a tap. */
   gesture = false;
+
+  /** On the title: somebody seen from nearby, in a certain part of the screen (0..1), while there is one. */
+  private scene: Scene | null = null;
+  private near = 0;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, dom: HTMLElement) {
     window.addEventListener('contextmenu', (e) => e.preventDefault()); // a right drag may end above the interface
@@ -66,6 +73,8 @@ export class CameraRig {
     this.limit();
   }
 
+  show(scene: Scene | null): void { if (scene) this.scene = scene; this.to = scene ? 1 : 0; }
+  private to = 0;
   get dragging(): boolean { return this.drag !== null; }
   reset(): void { this.want = { ...HOME }; }
   /** Test and cut-scene hook. */
@@ -75,6 +84,27 @@ export class CameraRig {
     const { yaw } = this.want;
     this.want.x += Math.cos(yaw) * right + Math.sin(yaw) * down;
     this.want.z += -Math.sin(yaw) * right + Math.cos(yaw) * down;
+  }
+  /** Between the board and the one who is shown. */
+  private approach(dt: number): void {
+    const { camera, scene } = this;
+    if (!scene) return;
+    this.near += (this.to - this.near) * (1 - Math.exp(-4.5 * dt));
+    if (!this.to && this.near < 0.002) { this.near = 0; this.scene = null; camera.clearViewOffset(); return; }
+    const k = this.near, middle = 1.7;
+    const dist = 3.6 / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * scene.size);
+    const place = new THREE.Vector3(scene.x + Math.sin(scene.yaw) * Math.cos(scene.pitch) * dist, middle + Math.sin(scene.pitch) * dist, scene.z + Math.cos(scene.yaw) * Math.cos(scene.pitch) * dist);
+    const turned = camera.quaternion.clone();
+    camera.position.lerp(place, k);
+    camera.up.set(0, 1, 0);
+    const from = camera.position.clone();
+    camera.position.copy(place);
+    camera.lookAt(scene.x, middle, scene.z);
+    const there = camera.quaternion.clone();
+    camera.position.copy(from);
+    camera.quaternion.slerpQuaternions(turned, there, k);
+    const w = innerWidth, h = innerHeight;
+    camera.setViewOffset(w, h, (0.5 - scene.at[0]) * w * k, (0.5 - scene.at[1]) * h * k, w, h);
   }
   private limit(): void {
     const w = this.want;
@@ -103,5 +133,6 @@ export class CameraRig {
     const jy = amp * Math.sin(now * 83 + 2);
     this.camera.position.set(x + Math.sin(yaw) * Math.cos(pitch) * dist + jx, Math.sin(pitch) * dist + jy, z + Math.cos(yaw) * Math.cos(pitch) * dist);
     this.camera.lookAt(x + jx, 0, z);
+    this.approach(dt);
   }
 }

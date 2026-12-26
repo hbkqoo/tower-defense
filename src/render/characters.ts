@@ -3,7 +3,7 @@ import {
   Fn, attribute, cos, float, mix, modelPosition, mx_noise_float, normalViewGeometry, normalWorldGeometry, positionGeometry, positionLocal, positionViewDirection, positionWorld, saturation, sin, smoothstep, step, texture, time, uniform, vec3,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { Kit } from './kit';
 import { weathered } from './looks/weather';
@@ -32,6 +32,8 @@ export interface Look {
   metal?: number;
   /** 0..1: grime, cracks and rust; and how much dried blood */
   wear?: number; gore?: number;
+  /** what is made in code gets round surfaces instead of facets wherever it bends by less than this (radians) */
+  smooth?: number;
   /** see-through, shining in its own colour */
   ghost?: boolean;
   /** the head becomes a black hole under its hood */
@@ -395,7 +397,7 @@ export function painted(s: Shape): THREE.BufferGeometry {
 
 /** The same, plus how far each vertex swings, and its age. */
 function cloth(s: Shape, look: Look): THREE.BufferGeometry {
-  const g = painted(s);
+  const g = look.smooth ? toCreasedNormals(painted(s), look.smooth) : painted(s);
   const bend = (s.geometry.index ? s.geometry.toNonIndexed() : s.geometry).attributes.bend;
   g.setAttribute('extra', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, (_, i) => [(bend ? bend.getX(i) : 1) * (s.wave ?? 0), ...((s.glow ?? 0) > 0.5 ? [0, 0] : [look.wear ?? 0, look.gore ?? 0])]).flat(), 3));
   return g;

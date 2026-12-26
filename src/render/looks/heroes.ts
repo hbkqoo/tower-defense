@@ -21,7 +21,7 @@ const EYES: [number, number, number] = [1, 1, 1];
 const RIGHT: Bone = 'handslotr';
 const LEFT: Bone = 'handslotl';
 /** The clothes take the dye, the face stays as it was painted. */
-const dressed: typeof body = (file, o = {}) => [...body(file, o).map((s) => ({ ...s, include: /_(Body|Arm.*|Leg.*)$/ })), { file, include: /_Head$/, look: { sat: 0.95 }, thick: o.thick }];
+const dressed: typeof body = (file, o = {}) => [...body(file, o).map((s) => ({ ...s, include: /_(Body|Arm.*|Leg.*)$/ })), { file, include: /_Head$/, look: { sat: 0.95, wear: 0.12 }, thick: o.thick }];
 const wave = (n: number) => ({ ...DYED, wave: n });
 
 /** Hair: a cap over the back of the head, and locks that fall down behind. `crown` leaves the forehead free. */
@@ -34,10 +34,10 @@ const mane = (color: number, o: { long: number; wide?: number; locks?: number; g
 ] });
 /** A long skirt from the hips to the ankles. */
 const robe = (color: number, hem: number, o: { long?: number; wide?: number; rag?: number; open?: number } = {}): Attachment => ({ bone: 'hips', shape: () => {
-  const { long = 0.74, wide = 0.66, rag = 0, open = 0 } = o;
+  const { wide = 0.66, rag = 0, open = 0 } = o, long = (o.long ?? 0.74) * 1.42; // down to the ankles of the long legs, see heroic()
   return [
-    ...of(color, wave(0.03), put(drape({ top: 0.38, bottom: wide, height: long, from: open, to: Math.PI * 2 - open, cols: 14, rows: 4, fold: 0.025, flare: 1.2, rag }), [0, 0.24, 0])),
-    ...(rag ? [] : of(hem, wave(0.03), put(drape({ top: wide + 0.004, bottom: wide + 0.03, height: 0.1, from: open, to: Math.PI * 2 - open, cols: 14, rows: 1, fold: 0.025 }), [0, 0.26 - long, 0]))),
+    ...of(color, wave(0.03), put(drape({ top: 0.38, bottom: wide, height: long, from: open, to: Math.PI * 2 - open, cols: 22, rows: 6, fold: 0.025, flare: 1.2, rag }), [0, 0.24, 0])),
+    ...(rag ? [] : of(hem, wave(0.03), put(drape({ top: wide + 0.004, bottom: wide + 0.03, height: 0.1, from: open, to: Math.PI * 2 - open, cols: 22, rows: 1, fold: 0.025 }), [0, 0.26 - long, 0]))),
   ];
 } });
 const sash = (color: number, buckle: number): Attachment => ({ bone: 'hips', shape: () => [...of(color, DYED, put(cyl(0.43, 0.42, 0.17, 12), [0, 0.2, 0], [0, 0, 0], [1, 1, 0.86])), ...of(buckle, GOLD, put(gem(0.1, 1.1), [0, 0.2, 0.38]))] });
@@ -237,7 +237,7 @@ const goggles: Attachment = { bone: 'head', shape: () => [
 const buns = (color: number): Attachment => ({ bone: 'head', shape: () => [
   ...of(color, { ...DYED, glow: 0.22 }, put(dome(0.6, 11, 4), [0, 0.5, -0.05], [-0.42, 0, 0], [1.03, 1.02, 1.04]), ...both(put(ball(0.27), [0.46, 0.98, -0.2])), ...both(put(ball(0.18), [0.52, 0.3, 0.12], [0, 0, 0], [0.5, 1.6, 0.8]))),
 ] });
-const apron: Attachment = { bone: 'hips', shape: () => [...of(0x8a5228, DYED, put(strip(0.62, 0.72, 0.72, { bow: 0.05 }), [0, 0.26, 0.4])), ...of(COPPER, GOLD, put(box(0.88, 0.12, 0.8), [0, 0.2, 0])), ...of(0xb8c0cc, STEEL, put(box(0.08, 0.42, 0.06), [0.4, 0.02, 0.26], [0, 0, 0.1]), put(ring(0.1, 0.04, 8, 4), [0.42, -0.2, 0.27]))] };
+const apron: Attachment = { bone: 'hips', shape: () => [...of(0x8a5228, DYED, put(strip(0.6, 0.7, 0.92, { bow: 0.05 }), [0, 0.26, 0.4])), ...of(COPPER, GOLD, put(box(0.88, 0.12, 0.8), [0, 0.2, 0])), ...of(0xb8c0cc, STEEL, put(box(0.08, 0.42, 0.06), [0.4, 0.02, 0.26], [0, 0, 0.1]), put(ring(0.1, 0.04, 8, 4), [0.42, -0.2, 0.27]))] };
 
 /** the light of each of them: on the ground, in the air and on the plate */
 export const HERO_COLOR: Record<HeroId, number> = { crusader: 0xffd070, barbarian: 0x6a9cff, sorceress: 0xff7030, amazon: 0xffe46a, druid: 0x8be04a, necromancer: 0x4ff0d0, hunter: 0xc48aff, assassin: 0x3ce0ff, monk: 0xffb030, artificer: 0xff9a50 };
@@ -251,7 +251,15 @@ const GUARD = { clip: 'Block_Hit', at: 0.1, bones: /(arm|wrist|hand|handslot)l$/
 const AIM = { clip: '2H_Ranged_Aiming', at: 0.2, bones: /(arm|wrist|hand|handslot)/ };
 const SHOOTER = { ...ONE_HAND, ready: 'Idle_Combat', strike: ['2H_Ranged_Shoot'], arrives: 0.12, lunge: 0, hand: 0.5, blow: 0.4, yaw: -0.3, hold: [AIM] };
 
-export const HERO_LOOKS: Record<HeroLookId, HeroLook> = {
+/** Tall and grown up instead of toy-like, with round surfaces, scratched steel and worn cloth. The bear keeps his own shape. */
+const heroic = (looks: Record<HeroLookId, HeroLook>): Record<HeroLookId, HeroLook> => Object.fromEntries(Object.entries(looks).map(([id, l]) => {
+  const surface = { wear: 0.42, smooth: 0.75, ...l.look };
+  if (id === 'bear') return [id, { ...l, look: surface }];
+  const legs = 1.55, tall = 1.08, scale = l.scale * 0.95;
+  return [id, { ...l, look: surface, scale, legs, tall, head: l.head * 0.8, height: ((l.height / l.scale) * 0.94 + (legs - 1) * 0.52) * scale * tall }];
+})) as Record<HeroLookId, HeroLook>;
+
+export const HERO_LOOKS: Record<HeroLookId, HeroLook> = heroic({
   crusader: {
     ...ONE_HAND, base: 'Knight', sources: dressed('Knight', { look: { tint: 0xe8e4e0, dye: 0xb0a8a0, sat: 0.35, metal: 0.45 }, thick: 1.2 }), look: look({ rim: 0xffd070, rimPower: 0.8 }), scale: 1.42, height: 3.35, spark: [4.4, 2.9, 0.9], hold: [GUARD],
     attach: [mace, sunShield, wingedHelm(0xd8dce4, BRIGHT, 0xffffff, 0xffd070), pauldrons(0xd8dce4, BRIGHT, 1.3), tabard(0xb0242c, BRIGHT), cloak(0xb0242c, 1.1)],
@@ -296,4 +304,4 @@ export const HERO_LOOKS: Record<HeroLookId, HeroLook> = {
     ...SHOOTER, base: 'Rogue', sources: dressed('Rogue', { look: { dye: 0x9a6a3a }, thick: 1.15 }), look: look({ rim: 0xffb060, rimPower: 0.8 }), scale: 1.28, wide: 1.08, height: 2.9, spark: [5, 2.4, 0.6],
     attach: [rivetGun, boiler, goggles, buns(0xe06a2c), apron, pauldrons(0x5a606c, COPPER, 0.95), ...bracers(0x6a4024, COPPER, WOOD)],
   },
-};
+});
