@@ -1009,6 +1009,10 @@ async def barracks(r: Run) -> None:
     await r.click_pad(5, 1)
     await p.keyboard.press("t")
     aiming = await r.ev("!!__td.app.aiming")
+    await p.mouse.move(*await r.pad(9))
+    gone = await r.until("!__td.app.soldiers.marker.visible", 3)
+    await p.mouse.move(*at)
+    r.check("the banner shows where they would go, and nothing where a click would call it off", gone and await r.until("__td.app.soldiers.marker.visible", 3))
     await p.keyboard.press("Escape")
     r.check("T asks as well, Esc leaves everything as it was", aiming and await r.ev("!__td.app.aiming && !__td.app.paused && Math.abs(__td.app.game.towers[0].rally.dist - __post.dist) < 1"))
     # the fight

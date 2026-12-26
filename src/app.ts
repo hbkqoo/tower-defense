@@ -23,7 +23,7 @@ import { setGround } from './render/vfx/ground';
 import type { World } from './render/world';
 import { COMBOS, ENEMIES, FIRST_SKILLS, SKILLS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
-import { BOUNDS, LEVELS, waveOf, type Level, type LevelId } from './sim/levels';
+import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId } from './sim/levels';
 import { LOOT, lootDef, type LootId } from './sim/loot';
 import { store } from './storage';
 import { Hud } from './ui/hud';
@@ -407,12 +407,13 @@ export class App {
     this.aiming = id;
     this.camera.locked = !!id; // the finger moves the circle now, not the camera
   }
+  /** Beyond the circle and the road at its edge: he has changed his mind. */
+  private outside(t: Tower, p: { x: number; z: number }): boolean { return Math.hypot(p.x - t.x, p.z - t.z) > t.stats.range + ROAD + 0.1; }
   private strike(): void {
     const p = this.ground();
     const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
     const at = this.aiming;
-    // well outside the circle: he has changed his mind
-    if (at && typeof at !== 'string' && p && Math.hypot(p.x - at.x, p.z - at.z) > at.stats.range + 1.5) { this.aim(null); return; }
+    if (at && typeof at !== 'string' && p && this.outside(at, p)) { this.aim(null); return; }
     if (p && at) { const [x, z] = [c(p.x, BOUNDS.x), c(p.z, BOUNDS.z)]; if (typeof at === 'string' ? this.game.useSkill(at, x, z) : this.game.rally(at, x, z)) this.flush(); }
     this.aim(null);
   }
@@ -730,7 +731,7 @@ export class App {
     const aim = this.aiming && this.ground();
     const squad = this.aiming && typeof this.aiming !== 'string' ? this.aiming : null;
     // the banner stands where they would go, or where they are
-    this.soldiers.mark(squad ? (aim && game.squads.postNear(squad, aim.x, aim.z)) || squad.rally : tower?.rally ?? null);
+    this.soldiers.mark(squad ? (aim ? (this.outside(squad, aim) ? null : game.squads.postNear(squad, aim.x, aim.z)) : squad.rally ?? null) : tower?.rally ?? null);
     if (squad) this.towers.showRange(squad, squad.stats.range, 0x8fb4ff);
     else if (this.aiming === 'guard') this.towers.showRange(aim && game.postOf(aim.x, aim.z), 1.9, 0xffd76a); // on the road, as near as possible
     else if (this.aiming) this.towers.showRange(aim, SKILLS.fire.radius, 0xff8a35);
