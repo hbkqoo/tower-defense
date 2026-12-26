@@ -221,7 +221,7 @@ export class Game {
     this.offer = null;
     this.loot.set(id, this.has(id) + 1);
     if (id === 'coffin') this.gold += this.coffin;
-    if (id === 'oil') this.lives = Math.min(this.maxLives, this.lives + LOOT.oil.lives);
+    if (id === 'oil') { this.lives = Math.min(this.maxLives, this.lives + LOOT.oil.lives); this.gold += LOOT.oil.gold; }
     for (const t of this.towers) t.stats = this.tuned(t.kind, t.level === 1 ? TOWERS[t.kind].base : TOWERS[t.kind].paths[t.branch!][t.level - 2], t.level);
     this.emit({ type: 'loot', id, towers });
     this.lay();

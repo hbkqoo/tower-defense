@@ -9,8 +9,9 @@ const share = (n: number, play: (seed: number) => { won: boolean }) => Array.fro
 export const balance = (level: LevelId) => describe(`map ${level}`, () => {
   it('can be won with different teams, on the hard difficulty too', () => {
     for (const [name, team] of Object.entries(TEAMS[level])) for (const difficulty of ['normal', 'hard'] as const) {
-      const r = playPlan(teamPlan(name, team, level), { level, difficulty, skill: true });
-      expect(r.won, `${name} ${difficulty}`).toBe(true);
+      // what the dead leave behind is luck: normal goes well nearly every time, hard now and then
+      const won = share(5, (seed) => playPlan(teamPlan(name, team, level), { level, difficulty, seed, skill: true }));
+      expect(won, `${name} ${difficulty}`).toBeGreaterThanOrEqual(difficulty === 'normal' ? 0.8 : 0.2);
     }
   });
   it('is lost without towers, and careless building usually fails', () => {

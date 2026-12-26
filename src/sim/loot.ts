@@ -16,7 +16,7 @@ export const LOOT = {
   hawkeye: { name: '鷹眼石', desc: '所有塔的射程 +9%。', rarity: 'common', range: 0.09 },
   clockwork: { name: '發條心臟', desc: '所有塔的攻擊速度 +7%。', rarity: 'common', again: true, haste: 0.07 },
   coffin: { name: '陪葬金', desc: '立刻得到金幣。越後面的波數越多。', rarity: 'common', again: true, gold: 110, perWave: 20 },
-  oil: { name: '聖油', desc: '聖火恢復 4 點生命。', rarity: 'common', again: true, lives: 4 },
+  oil: { name: '聖油', desc: '聖火恢復 6 點生命，並得到 80 金幣。', rarity: 'common', again: true, lives: 6, gold: 80 },
   hourglass: { name: '沙漏', desc: '兩個主動技能的冷卻時間 −30%。', rarity: 'common', cooldown: 0.3 },
   mason: { name: '石匠契約', desc: '蓋塔與升級便宜 7%。', rarity: 'common', discount: 0.07 },
   gravedigger: { name: '掘墓鏟', desc: '每擊倒一個敵人，多得 1 金。', rarity: 'common', gold: 1 },
@@ -25,7 +25,7 @@ export const LOOT = {
   quiver: { name: '獵人箭袋', desc: '弩砲與火槍的傷害 +32%。', rarity: 'rare', kinds: ['ballista', 'musket'], damage: 0.32 },
   powder: { name: '火藥桶', desc: '火砲與投石的傷害 +18%，爆炸範圍 +15%。', rarity: 'rare', kinds: ['cannon', 'catapult'], damage: 0.18, splash: 0.15 },
   whirl: { name: '染血磨輪', desc: '飛斧的傷害 +25%，砍得更寬。', rarity: 'rare', kinds: ['axe'], damage: 0.25, width: 0.3 },
-  frostheart: { name: '冰河之心', desc: '冰霜塔的傷害 +30%，減速再多 8%，冰凍時間 +30%。', rarity: 'rare', kinds: ['frost'], damage: 0.3, slow: 0.08, freeze: 0.3 },
+  frostheart: { name: '冰河之心', desc: '冰霜塔的傷害 +30%，減速再多 5%，冰凍時間 +15%。', rarity: 'rare', kinds: ['frost'], damage: 0.3, slow: 0.05, freeze: 0.15 },
   gland: { name: '沼蛇毒腺', desc: '毒霧塔的毒傷 +20%，毒性多維持 1 秒。', rarity: 'rare', kinds: ['poison'], damage: 0.2, time: 1 },
   thunderhead: { name: '雷雲瓶', desc: '雷電塔的傷害 +25%，連鎖多跳 1 個敵人，落雷範圍 +20%。', rarity: 'rare', kinds: ['storm'], damage: 0.25, jumps: 1, splash: 0.2 },
   scripture: { name: '禁書殘頁', desc: '秘法塔與聖光塔的傷害 +25%。', rarity: 'rare', kinds: ['arcane', 'holy'], damage: 0.25 },
@@ -36,7 +36,7 @@ export const LOOT = {
   twin: { name: '雙生印記', desc: '每座塔每攻擊 6 次，就立刻再攻擊一次。聖光塔改為傷害 +20%。', rarity: 'legend', every: 6, wait: 0.12, beam: 0.2 },
   crown: { name: '亡王之冠', desc: '第 3 級的塔傷害 +18%。', rarity: 'legend', damage: 0.18 },
   wrath: { name: '血誓', desc: '所有塔的傷害 +28%，但敵人的移動速度 +8%。', rarity: 'legend', damage: 0.28, speed: 0.08 },
-  rift: { name: '時間裂隙', desc: '每擊倒一個敵人，主動技能的冷卻減少 1.5 秒。', rarity: 'legend', seconds: 1.5 },
+  rift: { name: '時間裂隙', desc: '每擊倒一個敵人，主動技能的冷卻減少 2.5 秒。', rarity: 'legend', seconds: 2.5 },
   corpse: { name: '屍爆', desc: '敵人倒下時炸開，周圍的敵人受到它最大生命 18% 的傷害。', rarity: 'legend', share: 0.18, radius: 2.2 },
   phoenix: { name: '不滅餘燼', desc: '聖火第一次熄滅時重新燃起：恢復 5 點生命，並冰凍全場敵人 3 秒。', rarity: 'legend', lives: 5, freeze: 3 },
 } as const satisfies Record<string, LootDef>;
@@ -45,7 +45,7 @@ export const LOOT_IDS = Object.keys(LOOT) as LootId[];
 export const lootDef = (id: LootId): LootDef => LOOT[id];
 
 /** The spoils come after every so many waves; enemies grow by this much with each of them, or the later waves would be a walkover. */
-export const SPOILS = { choices: 3, every: { campaign: 2, endless: 3 } as Record<Mode, number>, hp: 0.1 };
+export const SPOILS = { choices: 3, every: { campaign: 2, endless: 3 } as Record<Mode, number>, hp: 0.095 };
 /** How many times the player has chosen when this wave (0 = the first) begins. */
 export const offersBefore = (wave: number, mode: Mode): number => Math.floor(wave / SPOILS.every[mode]);
 

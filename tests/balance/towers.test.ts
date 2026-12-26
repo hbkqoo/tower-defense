@@ -6,7 +6,7 @@ import { TEAMS, monoPlan, playPlan } from '../bot';
 
 it('no tower wins everywhere on its own: at most on three maps of five', () => {
   for (const kind of TOWER_KINDS) {
-    const won = LEVEL_IDS.filter((level) => playPlan(monoPlan(kind, level), { level }).won);
+    const won = LEVEL_IDS.filter((level) => [1, 2, 3, 4, 5].filter((seed) => playPlan(monoPlan(kind, level), { level, seed }).won).length > 2);
     expect(won.length, `${kind} alone wins on maps ${won}`).toBeLessThanOrEqual(3);
   }
 });

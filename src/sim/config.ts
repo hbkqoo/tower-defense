@@ -166,7 +166,7 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
       ],
       b: [
         { name: '寒冰塔', desc: '每第 7 發將目標周圍完全冰凍 0.8 秒，平時減速 40%。', cost: 100, range: 8.6, cooldown: 0.9, damage: 19, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.4, slow: 0.4, slowTime: 2.2, freezeEvery: 7, freezeTime: 0.8 },
-        { name: '永凍水晶', desc: '每第 5 發將目標周圍完全冰凍 1.2 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 27, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 5, freezeTime: 1.2 },
+        { name: '永凍水晶', desc: '每第 5 發將目標周圍完全冰凍 1 秒。', cost: 190, range: 9.2, cooldown: 0.8, damage: 27, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.6, slow: 0.45, slowTime: 2.2, freezeEvery: 5, freezeTime: 1 },
       ],
       c: [
         { name: '裂冰塔', desc: '被打中的敵人變脆，受到所有塔的傷害增加 12%。', cost: 100, range: 8.6, cooldown: 0.95, damage: 17, type: 'magic', attack: 'shot', shot: 'ice', speed: 17, splash: 1.5, slow: 0.35, slowTime: 2, brittle: 0.12, brittleTime: 3 },
@@ -332,7 +332,7 @@ export const MAGE = { corpseTime: 6, castTime: 1.1 };
 export type Difficulty = 'normal' | 'hard';
 export const DIFFICULTIES: Record<Difficulty, { name: string; desc: string; hp: number; speed: number; gold: number; lives: number }> = {
   normal: { name: '普通', desc: '標準的敵人強度，20 點生命。', hp: 1, speed: 1, gold: 1, lives: 20 },
-  hard: { name: '困難', desc: '敵人更耐打也更快，只有 12 點生命。', hp: 1.1, speed: 1.05, gold: 1, lives: 12 },
+  hard: { name: '困難', desc: '敵人更耐打也更快，只有 12 點生命。', hp: 1.13, speed: 1.05, gold: 1, lives: 12 },
 };
 /** campaign: ten waves and a boss; endless: the waves go on until the fire is out */
 export type Mode = 'campaign' | 'endless';

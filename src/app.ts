@@ -647,7 +647,7 @@ export class App {
       case 'loot':
         showLoot(show, e, altar);
         this.saveIn = 0;
-        if (e.id === 'coffin') this.hud.pulse('gold');
+        if (e.id === 'coffin' || e.id === 'oil') this.hud.pulse('gold');
         if (e.id === 'oil') this.hud.pulse('lives');
         this.popup(lootDef(e.id).name, altar.x, 6, altar.z, `combo ${lootDef(e.id).rarity}`);
         break;
