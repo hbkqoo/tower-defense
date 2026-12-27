@@ -11,7 +11,8 @@ GRAB='https://grab3d.com/dl'; MINT='https://mint.gg/free-3d-models/download'
 SLIM={'crusader':('armored-knight-rigged',16000,1024),'barbarian':('barbarian-rigged',16000,1024),'druid':('druid-rigged',16000,1024),'assassin':('ninja-rigged',16000,1024),'artificer':('steampunk-inventor-rigged',16000,1024),
   **{n:(n,2000 if n=='katana' else 2500,512) for n in ('battle-axe','mace','tower-shield','katana','wizard-staff')}}
 # weapons of the enemies: file, triangles, picture, how rusty
-ARMS={'rusty-sword':('medieval-longsword',500,256,.8)}
+ARMS={'rusty-sword':('medieval-longsword',500,256,.8),'spear':('medieval-spear',500,256,.3),'dagger':('medieval-dagger',400,256,.2),'legion-helmet':('roman-helmet',1200,256,.45),
+  'scythe':('garden-scythe',700,256,.2),'pumpkin':('carved-halloween-pumpkin',2500,512,0),'greatshield':('tower-shield',900,512,.35),'waraxe':('battle-axe',900,512,.3)}
 def source(n,url):
     f=f'{SRC}/{n}.glb'
     if not os.path.exists(f):
@@ -20,7 +21,9 @@ def source(n,url):
         assert d[:4]==b'glTF',url
         open(f,'wb').write(d)
     return f
+def chain(*p): p=[V(x) for x in p]; return list(zip(p,p[1:]))
 def two(a,b): return {'Right':a,'Left':b}
+SHAFT=chain((-.8,-.416,-.487),(-.4,-.406,-.258),(-.16,-.39,-.104),(.08,-.404,.051),(.16,-.407,.103),(.24,-.41,.18),(.37,-.41,.33),(.49,-.41,.44),(.69,-.41,.66))
 def sym(x,y,z): return {'Right':(-x,y,z),'Left':(x,y,z)}
 M={
 'female-sorceress':dict(out='sorceress',mid=[(0,-.05,.05),(0,-.04,.17),(0,-.04,.27),(0,-.05,.38),(0,-.07,.55),(0,-.09,.62),(0,-.09,.86)],
@@ -57,12 +60,104 @@ M={
   Arm=sym(.24,-.02,.58),ForeArm=sym(.33,-.1,.35),Hand=sym(.1,-.34,.33),End=sym(.0,-.42,.36),
   UpLeg=sym(.13,-.05,0),Leg=sym(.17,-.08,-.38),Foot=sym(.2,.03,-.78),Toe=sym(.23,-.1,-.84),
   line=((0,-.4,.27),(0,-.4,-.9)),r=.16),
+# drop: what is taken away; hold: which bone something belongs to (both ask for the place of a point)
+'anubis-warrior-character':dict(out='minion3',foe=(7500,512),cut=-.785,mid=[(0,.02,-.02),(0,.03,.08),(0,.03,.18),(0,.03,.28),(0,.0,.42),(0,-.03,.5),(0,-.05,.8)],
+  Arm=sym(.24,.02,.35),ForeArm=two((-.35,0,.12),(.35,.05,.13)),Hand=two((-.4,-.2,.13),(.4,.0,-.12)),End=two((-.44,-.32,.14),(.38,-.02,-.27)),
+  UpLeg=sym(.12,.03,-.1),Leg=sym(.18,.05,-.5),Foot=sym(.21,.1,-.72),Toe=sym(.23,-.05,-.77),line=((-.43,-.3,-.8),(-.45,-.33,.8)),r=.05,top=(.46,.2)),
+'skeleton-archer':dict(out='rogue1',foe=(7000,512),cut=-.82,mid=[(0,.05,.05),(0,.05,.15),(0,.05,.25),(0,.05,.36),(0,.0,.52),(0,-.04,.6),(0,-.07,.85)],
+  Arm=two((-.2,.03,.47),(.2,.02,.46)),ForeArm=two((-.46,.06,.4),(.33,-.14,.26)),Hand=two((-.27,-.14,.27),(.41,-.42,.09)),End=two((-.18,-.2,.24),(.43,-.52,.05)),
+  UpLeg=sym(.15,.03,.0),Leg=sym(.2,.03,-.33),Foot=sym(.24,.06,-.76),Toe=sym(.27,-.08,-.81),
+  crumbs=lambda p: p.x>.2 and p.y<.0 and near(p,V((.33,-.14,.26)),V((.43,-.5,.06)))>.03 or p.y<-.2,
+  drop=lambda p: min(near(p,a,b) for a,b in chain((.26,-.4,.95),(.3,-.42,.7),(.4,-.57,.35),(.43,-.55,.1),(.38,-.37,-.25),(.28,-.065,-.5),(.24,-.035,-.65)))<(.05 if p.z>-.4 else .036) and near(p,V((.4,-.4,.1)),V((.43,-.5,.06)))>.075 or near(p,V((-.14,-.25,.22)),V((.6,-.54,-.01)))<.03 and p.y<-.225 or p.y<-.59 or p.x>.47,
+  hold=lambda p: 'Spine02' if p.y>.09 and p.z>.13 and p.x<.02 else None),
+'hooded-rogue-assassin':dict(out='rogue2',foe=(7000,512),cut=-.86,mid=[(0,-.08,.08),(0,-.08,.2),(0,-.06,.33),(0,-.04,.47),(0,-.1,.66),(0,-.2,.74),(0,-.28,.95)],
+  Arm=sym(.25,-.02,.62),ForeArm=sym(.53,0,.42),Hand=sym(.74,-.05,.2),End=sym(.85,-.08,.05),
+  UpLeg=sym(.12,-.1,0),Leg=sym(.42,-.2,-.33),Foot=sym(.53,.05,-.74),Toe=sym(.6,-.15,-.84),
+  hold=lambda p: 'Spine' if p.y>.07 and -.02<p.z<.35 and .15<abs(p.x)<.6 else None),
+'dark-elf-warrior':dict(out='rogue3',foe=(8000,512),mid=[(0,.02,.05),(0,.02,.17),(0,.02,.3),(0,.03,.43),(0,.02,.64),(0,0,.72),(0,0,.95)],
+  Arm=sym(.22,.03,.58),ForeArm=two((-.3,.07,.32),(.36,.05,.33)),Hand=two((-.34,.0,.07),(.24,-.13,.2)),End=two((-.35,-.02,-.02),(.2,-.2,.17)),
+  UpLeg=sym(.11,0,0),Leg=sym(.2,0,-.42),Foot=sym(.28,.07,-.83),Toe=sym(.32,-.08,-.93),line=((-.35,.02,.0),(-.42,.08,-.05),(-.5,.16,-.17),(-.65,.29,-.32)),r=.035,
+  hold=lambda p: 'Hips' if min(near(p,a,b) for a,b in chain((.24,-.12,.13),(.3,-.04,.08),(.4,.055,-.05),(.52,.17,-.13),(.64,.27,-.15)))<.035 or near(p,V((.1,-.28,.27)),V((.16,-.25,.23)))<.03 else None),
+'skeleton-warrior':dict(out='warrior1',foe=(7500,512),cut=-.85,mid=[(0,.08,.08),(0,.09,.2),(0,.08,.32),(0,.06,.44),(0,.0,.62),(0,-.1,.69),(0,-.14,.95)],
+  Arm=sym(.23,.01,.56),ForeArm=two((-.34,.07,.33),(.3,.05,.38)),Hand=two((-.45,-.02,.13),(.42,-.13,.17)),End=two((-.52,-.12,.05),(.5,-.2,.1)),
+  UpLeg=sym(.17,.02,.02),Leg=sym(.26,.0,-.37),Foot=sym(.3,.13,-.77),Toe=sym(.35,0,-.84),
+  line=((-.47,.06,-.05),(-.56,-.17,.06),(-.8,-.6,.26)),r=.05,hold=lambda p: 'RightHand' if p.x<-.44 and near(p,V((-.6,-.24,-.05)),V((-.52,-.1,.2)))<.045 else None,
+  shield=((.533,-.225,.099),.48,(.702,-.674,.231)),part=True),
+'medieval-knight-armor':dict(out='warrior3',foe=(7500,512),mid=[(0,.03,.25),(0,.03,.37),(0,.03,.5),(0,.03,.64),(0,.04,.86),(0,.04,.93),(0,.04,1.15)],
+  Arm=sym(.27,.05,.8),ForeArm=sym(.36,.03,.42),Hand=sym(.37,-.08,.15),End=sym(.36,-.12,-.08),
+  UpLeg=sym(.13,0,.1),Leg=sym(.16,-.02,-.3),Foot=sym(.18,.07,-.82),Toe=sym(.2,-.1,-.92)),
+'skeleton-mage-character':dict(out='mage1',foe=(7000,512),cut=-.85,mid=[(0,0,0),(0,.01,.12),(0,.02,.25),(0,.02,.38),(0,-.02,.54),(0,-.06,.62),(0,-.09,.88)],
+  Arm=sym(.17,.02,.45),ForeArm=two((-.27,-.06,.28),(.3,0,.2)),Hand=two((-.4,-.33,.28),(.36,-.08,-.03)),End=two((-.46,-.42,.29),(.37,-.1,-.2)),
+  UpLeg=sym(.1,0,-.05),Leg=sym(.14,0,-.45),Foot=sym(.17,.03,-.8),Toe=sym(.2,-.08,-.84),line=((-.383,-.279,-.86),(-.385,-.29,-.48),(-.408,-.31,-.24),(-.4,-.325,.1),(-.417,-.33,.36),(-.45,-.38,.6),(-.45,-.39,.95)),r=.045,top=(.5,.17)),
+'plague-doctor-character':dict(out='mage2',foe=(7000,512),mid=[(0,.05,.03),(0,.06,.16),(0,.06,.3),(0,.07,.44),(0,.06,.62),(0,.04,.7),(0,.03,.95)],
+  Arm=sym(.19,.07,.5),ForeArm=two((-.28,.02,.3),(.3,.05,.22)),Hand=two((-.3,-.17,.26),(.33,.03,.02)),End=two((-.32,-.27,.24),(.32,.02,-.12)),
+  UpLeg=sym(.1,.07,-.02),Leg=sym(.13,.08,-.45),Foot=sym(.15,.1,-.83),Toe=sym(.18,-.05,-.92),line=((-.3,-.26,.2),(-.3,-.26,-.96)),r=.045),
+'dark-angel-with-black-wings':dict(out='mage3',foe=(8000,512),mid=[(0,.02,.0),(0,.02,.12),(0,.03,.25),(0,.03,.38),(0,.01,.54),(0,-.02,.62),(0,-.04,.85)],
+  Arm=sym(.15,.02,.48),ForeArm=sym(.22,-.08,.25),Hand=sym(.08,-.28,.26),End=sym(.02,-.35,.27),
+  UpLeg=sym(.08,0,-.05),Leg=sym(.1,0,-.45),Foot=sym(.12,.02,-.78),Toe=sym(.12,-.12,-.82),line=((0,-.27,.1),(0,-.27,-.84)),r=.035,fists=(-.24,.19),
+  hold=lambda p: 'Spine02' if p.y>.085 and p.z>0 and (abs(p.x)>.22 or p.y>.15) else 'RightHand' if p.y<-.23 and -.03<p.z<.04 and abs(p.x)<.13 else None),
+'ghost-character':dict(out='wraith1',foe=(6000,512),mid=[(0,.05,.0),(0,.03,.13),(0,.0,.27),(0,.0,.42),(0,.0,.6),(0,-.02,.68),(0,-.02,.95)],
+  Arm=sym(.2,.02,.46),ForeArm=sym(.44,-.01,.43),Hand=sym(.66,-.05,.37),End=sym(.78,-.09,.2),UpLeg=sym(.06,.08,-.1),Leg=sym(.06,.1,-.45),Foot=sym(.04,.14,-.8),Toe=sym(.04,.1,-.88),
+  hold=lambda p: 'Hips' if p.z<-.05 else None),
+'ghost-woman-in-white-dress':dict(out='wraith2',foe=(6500,512),mid=[(0,0,.08),(0,0,.2),(0,0,.32),(0,0,.44),(0,0,.63),(0,-.03,.71),(0,-.03,.95)],
+  Arm=sym(.16,.01,.57),ForeArm=sym(.24,.0,.28),Hand=sym(.3,-.05,.05),End=sym(.33,-.08,-.12),UpLeg=sym(.08,0,.0),Leg=sym(.09,.0,-.45),Foot=sym(.09,.04,-.85),Toe=sym(.1,-.1,-.93)),
+'grim-reaper-character':dict(out='wraith3',foe=(7500,512),mid=[(0,-.03,-.05),(0,-.02,.1),(0,0,.24),(0,0,.38),(0,-.05,.58),(0,-.12,.67),(0,-.17,.95)],
+  Arm=sym(.24,-.03,.48),ForeArm=two((-.36,-.1,.15),(.37,-.12,.25)),Hand=two((-.32,-.32,-.12),(.39,-.36,.32)),End=two((-.29,-.42,-.15),(.4,-.45,.33)),
+  UpLeg=sym(.12,-.03,-.12),Leg=sym(.15,-.05,-.5),Foot=sym(.17,0,-.85),Toe=sym(.18,-.15,-.92),
+  # its scythe crosses the whole robe: gone, it gets another one that lies in one hand
+  drop=lambda p: p.x>.56 or p.x<-.42 and p.y<-.34 or min(near(p,a,b) for a,b in SHAFT)<.045 and not any((p-V(h)).length<.1 for h in ((-.31,-.39,-.19),(.39,-.4,.32))), crumbs=lambda p: True,
+  hold=lambda p: 'Hips' if p.z<-.25 and p.y>.1 else None),
+'goblin-shaman':dict(out='boss2',foe=(16000,1024),mid=[(.1,.2,-.22),(.1,.2,-.1),(.1,.2,.02),(.1,.18,.14),(.1,.03,.28),(.1,-.06,.36),(.1,-.1,.66)],
+  Arm=two((-.15,.15,.26),(.36,.15,.26)),ForeArm=two((-.3,.08,.02),(.55,.12,-.03)),Hand=two((-.44,-.2,0),(.62,.0,-.27)),End=two((-.48,-.3,.0),(.62,-.04,-.5)),
+  UpLeg=two((-.02,.18,-.35),(.24,.18,-.35)),Leg=two((-.1,.12,-.6),(.32,.12,-.6)),Foot=two((-.13,.17,-.82),(.36,.17,-.82)),Toe=two((-.22,-.05,-.92),(.42,-.05,-.92)),
+  line=((-.418,-.16,-.95),(-.416,-.165,-.65),(-.45,-.19,-.4),(-.44,-.195,-.24),(-.46,-.212,-.05),(-.46,-.226,.11),(-.476,-.245,.35),(-.488,-.28,.5),(-.55,-.3,.95)),r=.048,top=(.45,.2)),
+'scarecrow-character':dict(out='boss3',foe=(12000,1024),legs=True,drop=lambda p: p.z>.42 or p.z<-.42 or p.z<-.33 and abs(p.x)<.1 and abs(p.y+.02)<.1,
+  mid=[(0,-.03,-.25),(0,-.03,-.1),(0,-.03,.03),(0,-.03,.15),(0,-.03,.34),(0,-.03,.4),(0,-.03,.75)],
+  Arm=sym(.24,-.03,.23),ForeArm=sym(.42,-.03,.22),Hand=sym(.62,-.03,.21),End=sym(.8,-.03,.18),UpLeg=sym(.13,-.03,-.3),Leg=sym(.15,-.05,-.78),Foot=sym(.17,.0,-1.24),Toe=sym(.19,-.17,-1.3)),
+'minotaur-creature':dict(out='boss4',foe=(16000,1024),mid=[(0,.2,-.08),(0,.2,.08),(0,.2,.24),(0,.2,.4),(0,.08,.6),(0,-.1,.66),(0,-.25,.85)],
+  Arm=sym(.38,.2,.52),ForeArm=sym(.58,.3,.2),Hand=sym(.58,.13,-.08),End=sym(.55,.03,-.28),UpLeg=sym(.19,.2,-.12),Leg=sym(.29,.14,-.45),Foot=sym(.28,.32,-.72),Toe=sym(.3,.15,-.93),
+  line=((-.57,.84,-.2),(-.57,-.7,-.19)),r=.05,hold=lambda p: 'RightHand' if p.y<-.08 and -.72<p.x<-.44 and p.z<.08 else None),
+'lich-undead-sorcerer':dict(out='boss5',foe=(16000,1024),mid=[(0,.08,-.02),(0,.08,.1),(0,.08,.23),(0,.08,.36),(0,.04,.56),(0,-.02,.63),(0,-.03,.9)],
+  Arm=sym(.2,.05,.42),ForeArm=two((-.32,.0,.18),(.34,.05,.1)),Hand=two((-.41,-.3,.09),(.4,-.08,-.12)),End=two((-.43,-.4,.09),(.4,-.14,-.3)),
+  UpLeg=sym(.1,.08,-.08),Leg=sym(.13,.05,-.48),Foot=sym(.16,.08,-.85),Toe=sym(.18,-.08,-.93),
+  line=((-.368,.0,-.95),(-.367,-.03,-.75),(-.376,-.12,-.48),(-.39,-.215,-.23),(-.4,-.27,-.05),(-.423,-.33,.15),(-.437,-.4,.35),(-.45,-.44,.55),(-.47,-.5,.85)),r=.042,top=(.43,.23)),
 }
 MID=['Hips','Spine','Spine01','Spine02','neck','Head','top']
 def thin(o,tris):
     m=o.modifiers.new('d','DECIMATE'); m.ratio=min(1,tris/len(o.data.polygons)); bpy.ops.object.modifier_apply(modifier='d'); bpy.ops.object.shade_smooth()
 def near(p,a,b):
     d=b-a; t=max(0,min(1,(p-a).dot(d)/d.dot(d))); return (p-a-d*t).length
+def stilts(o,c):
+    """Legs for a scarecrow that stood on a pole: patched trousers, sticks and wooden feet, in the colours of his coat and his straw."""
+    bm=bmesh.new(); bm.from_mesh(o.data); uv=bm.loops.layers.uv.active; old=[v for v in bm.verts if v.link_loops]
+    colour=lambda *at: min(old,key=lambda v:(v.co-V(at)).length).link_loops[0][uv].uv.copy()
+    coat,straw=[colour(.25*math.cos(a),.2*math.sin(a),z) for a in (0,2,4) for z in (-.1,-.2)],colour(.78,-.03,.2)
+    def tube(rows,paint,rag=0,sides=10):
+        rings=[[bm.verts.new((x+math.cos(k/sides*math.tau)*r,y+math.sin(k/sides*math.tau)*r,z+(rag*(-1)**k if i==len(rows)-1 else 0))) for k in range(sides)] for i,(x,y,z,r) in enumerate(rows)]
+        for i,(p,q) in enumerate(zip(rings,rings[1:])):
+            for k in range(sides):
+                f=bm.faces.new((p[k],q[k],q[(k+1)%sides],p[(k+1)%sides])); f.smooth=True
+                for l in f.loops: l[uv].uv=paint[(i+k//4)%len(paint)] if isinstance(paint,list) else paint
+    wood=old[0].link_loops[0][uv].uv.copy() if 0 else colour(0,-.2,-.35)
+    for s in (-1,1):
+        tube([(s*.1,-.03,-.2,.13),(s*.13,-.03,-.4,.125),(s*.145,-.045,-.6,.1),(s*.15,-.05,-.78,.09),(s*.155,-.035,-.92,.105),(s*.158,-.03,-1.02,.12)],coat,.035)
+        for k in range(9):
+            a=k/9*math.tau; tube([(s*.157+math.cos(a)*.05,-.03+math.sin(a)*.05,-.95,.03),(s*.16+math.cos(a)*.11,-.02+math.sin(a)*.11,-1.13,.004)],straw,0,3)
+        tube([(s*.155,-.04,-.85,.035),(s*.17,.0,-1.24,.04),(s*.172,.0,-1.32,.05)],wood)
+        tube([(s*.17,.04,-1.29,.045),(s*.18,-.08,-1.29,.04),(s*.19,-.2,-1.3,.012)],wood)
+    bm.to_mesh(o.data); bm.free()
+def sweep(bm,few,where):
+    "deletes the splinters: loose parts of fewer vertices than this"
+    seen=set(); gone=[]
+    for v in bm.verts:
+        if v in seen: continue
+        part=[v]; seen.add(v)
+        for x in part:
+            for e in x.link_edges:
+                y=e.other_vert(x)
+                if y not in seen: seen.add(y); part.append(y)
+        if len(part)<few and all(where(x.co) for x in part): gone+=part
+    print('CRUMBS',len(gone)); bmesh.ops.delete(bm,geom=gone,context='VERTS')
 def run(f):
     c=M[f]; bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=source(f,f'{MINT}/{f}.glb'))
     o=[x for x in bpy.data.objects if x.type=='MESH' and len(x.data.polygons)>100][0]
@@ -76,7 +171,12 @@ def run(f):
             def off(p): return p.z<c['plate'] and min(near(p,a,b) for a,b in legs)>.115 and near(p,*map(V,c['line']))>.055
             bmesh.ops.delete(bm,geom=[x for x in bm.faces if any(off(v.co) for v in x.verts)],context='FACES')
         bm.to_mesh(o.data); bm.free()
+    if 'drop' in c:
+        bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm,geom=[v for v in bm.verts if c['drop'](v.co)],context='VERTS')
+        if 'crumbs' in c: sweep(bm,400,c['crumbs'])
+        bm.to_mesh(o.data); bm.free()
     if 'foe' in c: thin(o,c['foe'][0])
+    if 'legs' in c: stilts(o,c)
     arm=bpy.data.armatures.new('a'); A=bpy.data.objects.new('Armature',arm); bpy.context.scene.collection.objects.link(A)
     bpy.context.view_layer.objects.active=A; bpy.ops.object.mode_set(mode='EDIT'); E=arm.edit_bones
     def bone(n,h,t,p):
@@ -104,8 +204,9 @@ def run(f):
             s=V(c['shield'][0]); q=p-s
             if len(c['shield'])>2: # a flat one: middle, radius, which way it faces
                 deep=q.dot(V(c['shield'][2]))
-                if -.05<deep<.1 and (q-V(c['shield'][2])*deep).length<c['shield'][1]: held='LeftForeArm'
+                if -.09<deep<.1 and (q-V(c['shield'][2])*deep).length<c['shield'][1]: held='LeftForeArm'
             elif q.length<c['shield'][1] and p.x>.14 and (p.y<-.17 or p.x>.3): held='LeftForeArm'
+        if 'hold' in c: held=c['hold'](p) or held
         w={names[g.group]:g.weight for g in v.groups if g.weight>.01}
         if 'near' in c and w: # forearms and hands are only what lies around their own bones; the two palms belong to one side each
             lows=[s+n for s in ('Left','Right') for n in ('ForeArm','Hand')]; s='Left' if p.x>0 else 'Right'
@@ -130,8 +231,9 @@ def run(f):
     bm=bmesh.new(); bm.from_mesh(o.data); bad=[]
     for fc in bm.faces:
         m=[main[v.index] for v in fc.verts]; k={x[1] for x in m}; held={x[0] for x in m}
-        if (any(low(x) and side(x)=='L' for x in k) and any(low(x) and side(x)=='R' for x in k)) or (any(low(x) for x in k) and any(side(x)=='B' for x in k)) or (len(held)>1 and any(h for h in held) and any(side(x)=='B' for x in k)): bad.append(fc)
+        if (any(low(x) and side(x)=='L' for x in k) and any(low(x) and side(x)=='R' for x in k)) or (any(low(x) for x in k) and any(side(x)=='B' for x in k)) or (len(held)>1 and any(h and low(h) for h in held) and any(side(x)=='B' for x in k)) or ('foe' in c and any(x[0] and low(x[0]) for x in m) and any(not x[0] and not low(x[1]) or not x[0] and 'ForeArm' in x[1] and 'RightHand' in held for x in m)): bad.append(fc)
     n=len(bad); rims={e for fc in bad for e in fc.edges}; bmesh.ops.delete(bm,geom=bad,context='FACES')
+    if 'crumbs' in c: sweep(bm,80,c['crumbs'])
     if 'near' in c: # cloth where an arm was stuck to it
         uv=bm.loops.layers.uv.active; dl=bm.verts.layers.deform.active
         old=[v for v in bm.verts if v.link_loops and main[v.index][1] in ('Spine','Spine01','Spine02','Hips')]
@@ -156,8 +258,9 @@ def run(f):
     if c.get('part'):
         for v in o.data.vertices: v.select=False
         mark=o.data.attributes.get('held')
-        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='DESELECT'); bpy.ops.object.mode_set(mode='OBJECT')
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_mode(type='FACE'); bpy.ops.mesh.select_all(action='DESELECT'); bpy.ops.object.mode_set(mode='OBJECT')
         for p in o.data.polygons: p.select=all(mark.data[i].value for i in p.vertices)
+        print('MARK',sum(x.value for x in mark.data),sum(p.select for p in o.data.polygons))
         bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_mode(type='FACE'); bpy.ops.mesh.separate(type='SELECTED'); bpy.ops.object.mode_set(mode='OBJECT')
         other=[x for x in bpy.context.selected_objects if x is not o][0]; other.name='shield'; other.data.name='shield'
         print('PART',len(other.data.polygons),'of',len(o.data.polygons))
@@ -187,15 +290,17 @@ def slim(name):
     print('SLIM',name,n,len(o.data.polygons),[tuple(i.size) for i in bpy.data.images], o.dimensions)
 def arm(name):
     src,tris,size,rust=ARMS[name]
-    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=source(src,f'{MINT}/{src}.glb'))
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=source(src,f'{GRAB}/{src}/{src}.glb' if src in ('tower-shield','battle-axe') else f'{MINT}/{src}.glb'))
     o=[x for x in bpy.data.objects if x.type=='MESH' and len(x.data.polygons)>100][0]
     bpy.context.view_layer.objects.active=o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=.0002); bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=.00005); bpy.ops.object.mode_set(mode='OBJECT')
+    for x in list(bpy.data.objects):
+        if x.type=='MESH' and x is not o: bpy.data.objects.remove(x)
     thin(o,tris)
     colour=[l.from_node.image for m in bpy.data.materials if m.use_nodes for l in m.node_tree.links if l.to_socket.name=='Base Color' and l.from_node.type=='TEX_IMAGE']
     for i in bpy.data.images:
         if i.size[0]>size: i.scale(size,size)
-    for i in colour: # patches of rust
+    for i in colour if rust else (): # patches of rust
         w,h=i.size; p=np.array(i.pixels[:],dtype=np.float32).reshape(h,w,4); rng=np.random.default_rng(3); n=np.zeros((h,w))
         for k in (8,16,32,64): n+=np.kron(rng.random((k,k)),np.ones((h//k,w//k)))[:h,:w]
         a=np.clip((n/4-.36)*4,0,1)[...,None]*rust; p[...,:3]=p[...,:3]*(1-a)+p[...,:3].mean(-1,keepdims=True)*np.array([1.25,.58,.28])*a; i.pixels=p.ravel()

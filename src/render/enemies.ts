@@ -4,9 +4,10 @@ import { ENEMIES, FEATS, type BossId, type EnemyId } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import type { CharacterFactory, Rig } from './characters';
 import { fateOf, outburst, perish, wayOf, type Fate } from './deaths';
-import { FOES, Figures } from './figures';
+import { Figures } from './figures';
 import { COLORS, type Fx } from './fx';
 import { ENEMY_LOOKS } from './looks/enemies';
+import { FOES } from './looks/foes';
 import { BREAK, LORDS, presence, tread, type Lord, type Tread } from './lords';
 import type { Particles } from './particles';
 
