@@ -45,18 +45,18 @@ TOWER = """([kinds, right]) => { const { app } = __td, st = __studio, v = app.to
     m.root.rotation.y = right ? 2.5 : 0; if (m.parts.turret) m.parts.turret.rotation.y = 0.5; return { object: m.root, zoom: 1 }; });
   st.grid(things, 7, 3.9, 6.4, right ? 0.84 : 0.4, 1600, 900); }"""
 FACE = """async ([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; const hero = !__td.ENEMIES[id]; if (hero) await app.heroes.prepare(id); if (!hero) await app.enemies.fetch([id]); if (!hero) app.enemies.prewarm(new Map([[id, 1]])); const list = hero ? [app.heroes.rigOf(id)] : app.enemies.pool.get(id), rig = list[list.length - 1]; rig.mixer.stopAllAction(); rig.root.visible = true;
-  st.scene.background.set(backdrop); st.pose(rig, hero ? rig.recipe.idle : rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
-  const size = hero ? 1 : rig.recipe.scale, mid = rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, up * size, 0)), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
+  st.scene.background.set(backdrop); st.pose(rig, hero ? rig.recipe.idle : /rogue|wraith3/.test(id) ? 'Unarmed_Idle' : rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
+  const neck = rig.head.getWorldPosition(new THREE.Vector3()), size = hero ? 1 : neck.y / 2.6, mid = neck.add(new THREE.Vector3(0, up * size, 0)), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
   cam.position.copy(mid).add(new THREE.Vector3(0, rise * size, away * size)); cam.lookAt(mid); st.draw(cam, 256, 256); st.scene.remove(rig.root); }"""
 # portraits: height of the middle of the picture above the neck, distance, angle, height of the camera (lower looks under hats), a backdrop that contrasts with the figure
 FACES = {
-    "minion1": (0.3, 4.6, 0.3, 0.3, 0x3a5a78), "minion2": (0.4, 5.2, 0.35, -0.7, 0x6a4a28), "minion3": (0.5, 5.4, 0.45, -0.2, 0x4a2a6a),
-    "rogue1": (0.3, 4.9, 0.5, 0.2, 0x7a3a20), "rogue2": (0.28, 4.3, 0.3, 0.4, 0x2c2838), "rogue3": (0.34, 5.6, 0.9, 0.3, 0x7a68b0),
-    "warrior1": (0.36, 4.7, 0.25, 0.3, 0x2a5a5a), "warrior2": (0.3, 5.2, 0.6, 0.4, 0x5a2a34), "warrior3": (0.44, 5.7, 0.5, 0.2, 0xa09888),
-    "mage1": (0.46, 5.0, 0.35, -0.8, 0x4a2a5a), "mage2": (0.5, 6.4, 0.3, 0.4, 0x2a3a2a), "mage3": (0.94, 7.4, 0.3, 2.4, 0x3a4a8a),
-    "wraith1": (0.28, 4.3, 0.3, 0.4, 0x1e2a5a), "wraith2": (0.26, 4.7, 0.35, 0.4, 0x4a2058), "wraith3": (0.5, 5.8, 0.2, 0.4, 0x1c3a3a),
-    "boss1": (0.5, 5.6, 0.3, 0.2, 0x8a8f98), "boss2": (0.6, 6.6, 0.3, 0.6, 0x6a1a3a), "boss3": (0.5, 5.2, 0.25, 0.4, 0x2a2a6a),
-    "boss4": (0.4, 5.6, 0.25, 0.4, 0x5a88a0), "boss5": (0.7, 7.0, 0.25, 0.5, 0x6a1420),
+    "minion1": (0.12, 2.6, 0.3, 0, 0x3a5a78), "minion2": (0.22, 2.8, 0.3, 0, 0x6a4a28), "minion3": (0.2, 3.0, 0.3, 0, 0x4a2a6a),
+    "rogue1": (0.2, 3.0, 0.3, 0, 0x7a3a20), "rogue2": (0.2, 3.0, 0.3, 0, 0x2c2838), "rogue3": (0.2, 3.0, 0.3, 0, 0x7a68b0),
+    "warrior1": (0.2, 3.0, 0.3, 0, 0x2a5a5a), "warrior2": (0.14, 2.7, 0.3, 0, 0x5a2a34), "warrior3": (0.2, 3.0, 0.3, 0, 0xa09888),
+    "mage1": (0.2, 3.0, 0.3, 0, 0x4a2a5a), "mage2": (0.14, 2.6, 0.3, 0, 0x2a3a2a), "mage3": (0.14, 2.6, 0.3, 0, 0x3a4a8a),
+    "wraith1": (0.2, 3.0, 0.3, 0, 0x1e2a5a), "wraith2": (0.2, 3.0, 0.3, 0, 0x4a2058), "wraith3": (0.2, 3.0, 0.3, 0, 0x1c3a3a),
+    "boss1": (0.2, 3.0, 0.3, 0, 0x8a8f98), "boss2": (0.2, 3.0, 0.3, -0.3, 0x6a1a3a), "boss3": (0.2, 3.0, 0.3, 0, 0x2a2a6a),
+    "boss4": (0.2, 3.0, 0.3, -0.3, 0x5a88a0), "boss5": (0.2, 3.1, 0.3, 0, 0x6a1420),
     "crusader": (0.2, 2.75, 0.3, 0.1, 0x4a2a34),
     "barbarian": (0.2, 2.75, 0.3, 0.1, 0x5a3a24),
     "sorceress": (0.2, 2.75, 0.3, 0.1, 0x1e3a5a),

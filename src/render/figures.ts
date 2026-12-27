@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldGeometry, positionGeometry, positionViewDirection, positionWorld, smoothstep, step, texture, uniform, vec3, Fn } from 'three/tsl';
+import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldGeometry, positionGeometry, positionViewDirection, positionWorld, smoothstep, step, texture, uniform, uv, vec3, Fn } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { perObject, type Attachment, type CharacterFactory, type Recipe, type Rig } from './characters';
 import { fists, rivetGun, type HeroLookId } from './looks/heroes';
+import { weld, type Extra } from './weld';
 
 /**
  * People with the proportions of real ones, each from a file of his own. They have another skeleton than the figures of the kit,
@@ -59,7 +60,7 @@ const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
 const turned = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
 
 /** The surface as it was painted, with the light along the edges and the effects that the other characters have as well. */
-function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow, shine, ghost }: Paint): THREE.MeshStandardNodeMaterial {
+function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow, shine, ghost }: Paint, /** how much of the picture belongs to the body, from the left */ own = 1): THREE.MeshStandardNodeMaterial {
   const o = new THREE.MeshStandardNodeMaterial();
   const fx = perObject(new THREE.Vector4(), (v, d) => { if (d.fx) v.copy(d.fx); });
   const rim = perObject(new THREE.Color(), (v, d) => { if (d.rim) v.copy(d.rim); });
@@ -69,7 +70,7 @@ function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow, shine, g
   const of = (hex: number) => uniform(new THREE.Color(hex)) as any, bright = uniform(light) as any;
   const cool = smoothstep(1.05, 1.5, plain.z.div(plain.y.add(0.004)));
   const base = (dye === undefined ? plain : mix(plain, of(dye).mul(plain.dot(vec3(0.3, 0.4, 0.3))).mul(2.6).add(of(dye).mul(0.02)), cool)).mul(bright) as any;
-  const alike = shine ? smoothstep(0.975, 0.993, plain.normalize().dot((uniform(new THREE.Color(shine.of)) as any).normalize())).mul(smoothstep(uniform(shine.from ?? 0.05) as any, (uniform((shine.from ?? 0.05) + 0.14) as any), plain.r.max(plain.g).max(plain.b))) : null;
+  const alike = shine ? smoothstep(0.975, 0.993, plain.normalize().dot((uniform(new THREE.Color(shine.of)) as any).normalize())).mul(smoothstep(uniform(shine.from ?? 0.05) as any, (uniform((shine.from ?? 0.05) + 0.14) as any), plain.r.max(plain.g).max(plain.b))).mul(own < 1 ? step((uv() as any).x, uniform(own) as any) : 1) : null;
   const mr = m.metalnessMap ? (texture(m.metalnessMap) as any) : null;
   const n = (mx_noise_float as any)(positionWorld.mul(4.5)).mul(0.5).add(0.5);
   const fresnel = (normalViewGeometry as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(3);
@@ -100,6 +101,9 @@ function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow, shine, g
 /** Somebody ready to be copied: one per look, however many of him are on the field. */
 interface Model { body: THREE.Object3D; look: FigureLook; recipe: Recipe; clipOf: (name: string) => THREE.AnimationClip; pace: number; sphere: Map<string, THREE.Sphere> }
 
+/** the materials as they came from the files, by those that are drawn */
+const RAW = new WeakMap<THREE.Material, THREE.MeshStandardMaterial>();
+
 export class Figures {
   private readonly loader = new GLTFLoader();
   private readonly files = new Map<string, Promise<THREE.Object3D>>();
@@ -110,7 +114,7 @@ export class Figures {
     const key = JSON.stringify([name, paint.light, paint.dye, paint.glow, paint.shine, paint.ghost]);
     let f = this.files.get(key);
     if (!f) this.files.set(key, (f = this.loader.loadAsync(`./models/${name}.glb`).then((g) => {
-      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = surface(m.material as THREE.MeshStandardMaterial, paint); });
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const raw = m.material as THREE.MeshStandardMaterial; m.material = surface(raw, paint); RAW.set(m.material, raw); });
       return g.scene as THREE.Object3D;
     }).catch((e) => { this.files.delete(key); throw e; })));
     return f;
@@ -156,9 +160,11 @@ export class Figures {
       const now = frame(new THREE.Vector3(...look.held.way), at(hand).sub(at(arm))), then = new THREE.Quaternion().setFromAxisAngle(aim, look.held.roll ?? 0).multiply(frame(aim, at(kit.getObjectByName('handr')!).sub(at(kit.getObjectByName('lowerarmr')!))));
       align.set('handr', then.multiply(now.invert()).multiply(turned(hand)));
     }
+    const extras: Extra[] = [], loose: THREE.Object3D[] = [];
     (look.arms ?? []).forEach((arm, i) => {
       const hand = model.getObjectByName({ l: 'LeftHand', r: 'RightHand', head: 'Head', chest: 'Spine02', hips: 'Hips' }[arm.hand])!, slot = kit.getObjectByName(`handslot${arm.hand}`);
       const thing = arms[i] ? arms[i]!.clone() : this.factory.shape(arm.attach!, recipe);
+      if (arm.attach) thing.userData.airy = true; // cloth and flames cast no shadow of their own
       const palm = new THREE.Group();
       const unit = 1 / hand.getWorldScale(new THREE.Vector3()).x;
       palm.scale.setScalar(unit);
@@ -175,7 +181,23 @@ export class Figures {
       holder.add(thing);
       palm.add(holder);
       hand.add(palm);
+      if (arm.file && !arm.part && !look.ghost && arm.glow === undefined && arm.dye === undefined && !arm.shine) {
+        const meshes: THREE.Mesh[] = [];
+        thing.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+        extras.push({ meshes, bone: hand as THREE.Bone, light: (arm.light ?? 1) / (look.light ?? 1), of: (m) => RAW.get(m.material as THREE.Material)! });
+        loose.push(palm);
+      }
     });
+    let skin: THREE.SkinnedMesh | null = null;
+    model.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && !o.userData.part) skin ??= o as THREE.SkinnedMesh; });
+    if (extras.length && skin) {
+      const mesh = skin as THREE.SkinnedMesh;
+      root.updateMatrixWorld(true);
+      const { geometry, material, own } = weld(mesh, RAW.get(mesh.material as THREE.Material)!, extras);
+      mesh.geometry = geometry;
+      mesh.material = surface(material, look, own);
+      for (const p of loose) p.removeFromParent();
+    }
 
     // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame; roomy enough for one who lies down or swings something long
     const sphere = new Map<string, THREE.Sphere>();
@@ -211,10 +233,12 @@ export class Figures {
     let shared: THREE.Skeleton | null = null;
     own.traverse((o) => {
       if (o.userData.part) parts[o.userData.part] = o;
+      const airy = !!o.userData.airy;
       o.userData = { fx, doom, rim, seed };
       const m = o as THREE.SkinnedMesh;
       if (!m.isMesh) return;
-      m.castShadow = m.receiveShadow = !(m.material as THREE.Material).transparent;
+      m.receiveShadow = !(m.material as THREE.Material).transparent;
+      m.castShadow = m.receiveShadow && !airy;
       if (!m.isSkinnedMesh) return;
       if (shared && shared.bones.length === m.skeleton.bones.length && shared.bones.every((b, i) => b === m.skeleton.bones[i])) m.skeleton = shared;
       shared ??= m.skeleton;
