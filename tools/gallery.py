@@ -34,7 +34,7 @@ STUDIO = """() => { const { app, stage, THREE } = __td, r = stage.renderer; r.se
       const right = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
       things.forEach(({ object, zoom }, i) => { object.scale.setScalar(zoom); object.position.copy(right).multiplyScalar((i % cols - (cols - 1) / 2) * cellW).addScaledVector(up, ((rows - 1) / 2 - Math.floor(i / cols)) * cellH - cellH * 0.4); s.add(object); });
       this.draw(cam, w, h); } }; }"""
-ENEMIES = """([ids, right]) => { const { app } = __td, st = __studio; app.enemies.prewarm(new Map(ids.map((id) => [id, 1])));
+ENEMIES = """async ([ids, right]) => { const { app } = __td, st = __studio; await app.enemies.fetch(ids); app.enemies.prewarm(new Map(ids.map((id) => [id, 1])));
   const things = ids.map((id) => { const list = app.enemies.pool.get(id), rig = list[list.length - 1], l = rig.recipe; st.pose(rig, l.walk, 0.3); rig.root.rotation.y = right ? -0.75 : 0.4; return { object: rig.root, zoom: id.startsWith('boss') ? 0.55 : 1 }; });
   st.grid(things, Math.min(5, ids.length), 5, 3.25, right ? 0.84 : 0.25, 1600, 900); }"""
 HERO = """async ([ids, right]) => { const { app } = __td, st = __studio; await Promise.all(ids.map((id) => app.heroes.prepare(id)));
@@ -44,7 +44,7 @@ TOWER = """([kinds, right]) => { const { app } = __td, st = __studio, v = app.to
   const things = __studio.made.map((m) => { for (const c of m.crew) { app.enemies.factory.action(c.rig, c.seat.idle).stop(); app.enemies.factory.action(c.rig, right ? c.seat.fire : c.seat.idle).reset().play(); c.rig.mixer.setTime(right ? 0.45 : 0.3); }
     m.root.rotation.y = right ? 2.5 : 0; if (m.parts.turret) m.parts.turret.rotation.y = 0.5; return { object: m.root, zoom: 1 }; });
   st.grid(things, 7, 3.9, 6.4, right ? 0.84 : 0.4, 1600, 900); }"""
-FACE = """async ([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; const hero = !__td.ENEMIES[id]; if (hero) await app.heroes.prepare(id); if (!hero) app.enemies.prewarm(new Map([[id, 1]])); const list = hero ? [app.heroes.rigOf(id)] : app.enemies.pool.get(id), rig = list[list.length - 1]; rig.mixer.stopAllAction(); rig.root.visible = true;
+FACE = """async ([id, up, away, yaw, rise, backdrop]) => { const { app, THREE } = __td, st = __studio; const hero = !__td.ENEMIES[id]; if (hero) await app.heroes.prepare(id); if (!hero) await app.enemies.fetch([id]); if (!hero) app.enemies.prewarm(new Map([[id, 1]])); const list = hero ? [app.heroes.rigOf(id)] : app.enemies.pool.get(id), rig = list[list.length - 1]; rig.mixer.stopAllAction(); rig.root.visible = true;
   st.scene.background.set(backdrop); st.pose(rig, hero ? rig.recipe.idle : rig.recipe.walk, 0.2); rig.root.rotation.set(0, yaw, 0); st.scene.add(rig.root); st.scene.updateMatrixWorld(true);
   const size = hero ? 1 : rig.recipe.scale, mid = rig.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, up * size, 0)), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 60);
   cam.position.copy(mid).add(new THREE.Vector3(0, rise * size, away * size)); cam.lookAt(mid); st.draw(cam, 256, 256); st.scene.remove(rig.root); }"""
@@ -68,7 +68,7 @@ FACES = {
     "monk": (0.2, 2.75, 0.3, 0.1, 0x24424a),
     "artificer": (0.2, 2.75, 0.3, 0.1, 0x2c3a5c),
 }
-FIELD = """(ids) => { const { app, world } = __td; app.start(); app.hud.root.style.display = 'none';
+FIELD = """async (ids) => { const { app, world } = __td; await app.enemies.fetch(ids); app.start(); app.hud.root.style.display = 'none';
   let n = 0; const put = (id, x, z) => { const def = __td.ENEMIES[id]; app.enemies.spawn({ id: 90000 + n++, def, hp: 1, maxHp: 1, shield: def.shield ? 1 : 0, maxShield: def.shield ? 1 : 0, speed: def.speed, x, z, dx: 0.35, dz: 0.94, emerge: 0, emergeTotal: 1,
     slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnT: 0, poison: [], castT: 0 }, false); };
   const boss = ids.filter((i) => i.startsWith('boss')), rest = ids.filter((i) => !i.startsWith('boss'));

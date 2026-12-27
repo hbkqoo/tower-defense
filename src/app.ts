@@ -187,6 +187,8 @@ export class App {
       this.towers.setPads(this.world.level.pads);
       this.game = new Game({ level: id });
       const enemies = cast(this.world.level, 'campaign', 10);
+      await this.enemies.fetch(enemies.keys());
+      if (!latest()) return false;
       this.enemies.prewarm(enemies);
       await this.warm([...more(), ...this.enemies.samples(enemies.keys())], latest);
       if (latest()) this.warmed = id;
@@ -258,7 +260,10 @@ export class App {
     this.game = game;
     this.started = true;
     this.camera.show(null);
-    if (game.mode === 'endless') this.enemies.prewarm(cast(game.level, 'endless', 20));
+    if (game.mode === 'endless') {
+      const enemies = cast(game.level, 'endless', 20);
+      void this.enemies.fetch(enemies.keys()).then(() => { if (this.game === game) this.enemies.prewarm(enemies); });
+    }
     this.hud.begin(game);
     this.hud.hideOverlay();
     this.audio.suspend(false);

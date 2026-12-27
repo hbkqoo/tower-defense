@@ -3,6 +3,7 @@ import { float, mix, mx_noise_float, normalMap, normalViewGeometry, normalWorldG
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { perObject, type Attachment, type CharacterFactory, type Recipe, type Rig } from './characters';
+import type { EnemyId } from '../sim/config';
 import { fists, rivetGun, type HeroLookId } from './looks/heroes';
 
 /**
@@ -11,26 +12,34 @@ import { fists, rivetGun, type HeroLookId } from './looks/heroes';
  */
 interface Paint { /** makes dark cloth lighter */ light?: number; /** blue and purple cloth gets this colour */ dye?: number; /** shines by itself along the edges and on bright metal */ glow?: number }
 export interface FigureLook extends Paint {
-  file: string;
+  /** below public/models */ file: string;
   /** height in units */ tall: number;
   /** what he holds: files, or shapes made in code; placed in the hand as with the kit */
   arms?: (Paint & { file?: string; attach?: Attachment; hand: 'l' | 'r'; at?: [number, number, number]; turn?: [number, number, number]; scale?: number })[];
   /** what is grown together with his right hand: which way it points in the file, and along which axis the kit holds such things */
   held?: { way: [number, number, number]; as: 'y' | 'z'; /** turned about itself */ roll?: number };
+  /** walks upright and swings its arms, without the posture that the figure of the kit has */ free?: boolean;
 }
 
 export const FIGURES: Partial<Record<HeroLookId, FigureLook>> = {
-  crusader: { file: 'crusader', tall: 3.4, light: 1.2, arms: [{ file: 'mace', hand: 'r', at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0xffb040 }, { file: 'tower-shield', hand: 'l', at: [-0.7, 0, -0.2], turn: [Math.PI, 0, -Math.PI / 2], scale: 1.1, glow: 0xffb040 }] },
-  barbarian: { file: 'barbarian', tall: 3.2, light: 1.5, arms: (['r', 'l'] as const).map((hand) => ({ file: 'battle-axe', hand, at: [0, 0.4, 0], turn: [0, 0, Math.PI / 2], scale: 2.7, glow: 0x4ab0ff })) },
-  sorceress: { file: 'sorceress', tall: 3.15, light: 1.5, dye: 0xd8301c, held: { way: [-0.08, 0.99, 0.08], as: 'y' } },
-  amazon: { file: 'amazon', tall: 3.6, light: 1.15, held: { way: [0, 1, 0], as: 'y' } },
-  druid: { file: 'druid', tall: 3.4, light: 1.25, arms: [{ file: 'wizard-staff', hand: 'r', at: [0, 0.2, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0x7cff3a }] },
-  bear: { file: 'bear', tall: 4.1, light: 1.25 },
-  necromancer: { file: 'necromancer', tall: 3.4, light: 2, held: { way: [-0.07, 0.99, 0.07], as: 'y' } },
-  hunter: { file: 'hunter', tall: 3.25, light: 2.1, held: { way: [-0.27, -0.38, 0.88], as: 'z', roll: Math.PI / 2 } },
-  assassin: { file: 'assassin', tall: 3, light: 1.9, arms: (['r', 'l'] as const).map((hand) => ({ file: 'katana', hand, at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 1.6, glow: 0x3ce0ff })) },
-  monk: { file: 'monk', tall: 3.15, light: 0.95, arms: fists.map((f, i) => ({ attach: { ...f, bone: 'chest' as const }, hand: i ? 'l' as const : 'r' as const, turn: [0, 0, Math.PI / 2] as [number, number, number], scale: 0.55 })) },
-  artificer: { file: 'artificer', tall: 3.1, light: 1.25, arms: [{ attach: rivetGun, hand: 'r' }] },
+  crusader: { file: 'heroes/crusader', tall: 3.4, light: 1.2, arms: [{ file: 'heroes/mace', hand: 'r', at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0xffb040 }, { file: 'heroes/tower-shield', hand: 'l', at: [-0.7, 0, -0.2], turn: [Math.PI, 0, -Math.PI / 2], scale: 1.1, glow: 0xffb040 }] },
+  barbarian: { file: 'heroes/barbarian', tall: 3.2, light: 1.5, arms: (['r', 'l'] as const).map((hand) => ({ file: 'heroes/battle-axe', hand, at: [0, 0.4, 0], turn: [0, 0, Math.PI / 2], scale: 2.7, glow: 0x4ab0ff })) },
+  sorceress: { file: 'heroes/sorceress', tall: 3.15, light: 1.5, dye: 0xd8301c, held: { way: [-0.08, 0.99, 0.08], as: 'y' } },
+  amazon: { file: 'heroes/amazon', tall: 3.6, light: 1.15, held: { way: [0, 1, 0], as: 'y' } },
+  druid: { file: 'heroes/druid', tall: 3.4, light: 1.25, arms: [{ file: 'heroes/wizard-staff', hand: 'r', at: [0, 0.2, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0x7cff3a }] },
+  bear: { file: 'heroes/bear', tall: 4.1, light: 1.25 },
+  necromancer: { file: 'heroes/necromancer', tall: 3.4, light: 2, held: { way: [-0.07, 0.99, 0.07], as: 'y' } },
+  hunter: { file: 'heroes/hunter', tall: 3.25, light: 2.1, held: { way: [-0.27, -0.38, 0.88], as: 'z', roll: Math.PI / 2 } },
+  assassin: { file: 'heroes/assassin', tall: 3, light: 1.9, arms: (['r', 'l'] as const).map((hand) => ({ file: 'heroes/katana', hand, at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 1.6, glow: 0x3ce0ff })) },
+  monk: { file: 'heroes/monk', tall: 3.15, light: 0.95, arms: fists.map((f, i) => ({ attach: { ...f, bone: 'chest' as const }, hand: i ? 'l' as const : 'r' as const, turn: [0, 0, Math.PI / 2] as [number, number, number], scale: 0.55 })) },
+  artificer: { file: 'heroes/artificer', tall: 3.1, light: 1.25, arms: [{ attach: rivetGun, hand: 'r' }] },
+};
+
+/** The enemies that have such a body already; the others still come from the kit. */
+export const FOES: Partial<Record<EnemyId, FigureLook>> = {
+  minion1: { file: 'foes/minion1', tall: 2.9, light: 1.1, free: true, arms: [{ file: 'foes/rusty-sword', hand: 'r', at: [0, 0.42, 0], scale: 0.62 }] },
+  warrior2: { file: 'foes/warrior2', tall: 3.7, light: 1.15, free: true, held: { way: [-0.4, -0.65, 0.65], as: 'y' } },
+  boss1: { file: 'foes/boss1', tall: 6.9, light: 1.9, free: true, held: { way: [0, -1, 0], as: 'y' } },
 };
 
 /** bone of the kit -> bone of the figure */
@@ -67,32 +76,52 @@ function surface(m: THREE.MeshStandardMaterial, { light = 1, dye, glow }: Paint)
   const fresnel = (normalViewGeometry as any).dot(positionViewDirection).clamp(0, 1).oneMinus().pow(3);
   const upper = smoothstep(-0.5, 0.7, (normalWorldGeometry as any).y);
   const edge = smoothstep(fx.w.add(0.13), fx.w, n).mul(step(0.001, fx.w));
-  o.colorNode = (mix as any)(base, vec3(0.022, 0.018, 0.017), doom.w);
-  o.roughnessNode = mr ? mr.g.clamp(0.28, 1) : float(0.75);
+  // ice, fire and poison as on the figures of the kit
+  const burn = fx.z.max(0), poison = fx.z.negate().max(0);
+  const hue = mix(mix(mix(base, vec3(0.42, 0.72, 0.95), fx.y.mul(0.8)), base.mul(vec3(0.45, 0.28, 0.2)), burn.mul(0.45)), base.mul(vec3(0.42, 1.1, 0.25)), poison.mul(0.7)) as any;
+  o.colorNode = (mix as any)(hue, vec3(0.022, 0.018, 0.017), doom.w);
+  o.roughnessNode = mix(mr ? mr.g.clamp(0.28, 1) : float(0.75), float(0.18), fx.y);
   o.metalnessNode = mr ? mr.b.mul(0.85) : float(0);
   if (m.normalMap) o.normalNode = (normalMap as any)(texture(m.normalMap));
-  o.emissiveNode = fresnel.mul(upper).mul(rim).add(base.mul(0.2)).add(base.add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)).add(doom.xyz.mul(edge)).add(glow === undefined ? vec3(0) : of(glow).mul(fresnel.mul(0.7).add(plain.dot(vec3(0.33)).mul(0.1)))) as any;
+  o.emissiveNode = fresnel.mul(upper).mul(rim).add(base.mul(0.2)).add(base.add(vec3(1.5, 1.25, 1).mul(fresnel.mul(1.6).add(0.1))).mul(fx.x)).add(doom.xyz.mul(edge))
+    .add(vec3(0.1, 0.35, 0.6).mul(fx.y).mul(fresnel.add(0.12)))
+    .add(vec3(1.5, 0.32, 0.03).mul(burn).mul(smoothstep(0.62, 0.95, n)))
+    .add(vec3(0.12, 0.62, 0.04).mul(poison).mul(fresnel.mul(0.8).add(0.06)))
+    .add(glow === undefined ? vec3(0) : of(glow).mul(fresnel.mul(0.7).add(plain.dot(vec3(0.33)).mul(0.1)))) as any;
   o.maskNode = (Fn(() => n.greaterThan(fx.w.mul(1.05)).or(fx.w.lessThan(0.001))) as any)();
   return o;
 }
 
+/** Somebody ready to be copied: one per look, however many of him are on the field. */
+interface Model { body: THREE.Object3D; look: FigureLook; recipe: Recipe; clipOf: (name: string) => THREE.AnimationClip; pace: number; sphere: Map<string, THREE.Sphere> }
+
 export class Figures {
   private readonly loader = new GLTFLoader();
   private readonly files = new Map<string, Promise<THREE.Object3D>>();
+  private readonly models = new Map<FigureLook, Promise<Model>>();
   constructor(private readonly factory: CharacterFactory) {}
 
   private file(name: string, paint: Paint = {}): Promise<THREE.Object3D> {
     let f = this.files.get(name);
-    if (!f) this.files.set(name, (f = this.loader.loadAsync(`./models/heroes/${name}.glb`).then((g) => {
+    if (!f) this.files.set(name, (f = this.loader.loadAsync(`./models/${name}.glb`).then((g) => {
       g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = surface(m.material as THREE.MeshStandardMaterial, paint); });
       return g.scene as THREE.Object3D;
     }).catch((e) => { this.files.delete(name); throw e; })));
     return f;
   }
 
-  async create(look: FigureLook, recipe: Recipe): Promise<Rig> {
+  async create(look: FigureLook, recipe: Recipe): Promise<Rig> { return this.copy(await this.model(look, recipe)); }
+
+  model(look: FigureLook, recipe: Recipe): Promise<Model> {
+    let m = this.models.get(look);
+    if (!m) this.models.set(look, (m = this.build(look, recipe).catch((e) => { this.models.delete(look); throw e; })));
+    return m;
+  }
+
+  private async build(look: FigureLook, recipe: Recipe): Promise<Model> {
     const [body, ...arms] = await Promise.all([this.file(look.file, look), ...(look.arms ?? []).map((a) => (a.file ? this.file(a.file, a) : null))]);
     const model = SkeletonUtils.clone(body!);
+    model.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.name.startsWith('shield')) o.userData.part = 'shield'; });
     const root = new THREE.Group();
     root.add(model);
     root.updateMatrixWorld(true);
@@ -138,25 +167,50 @@ export class Figures {
       hand.add(palm);
     });
 
-    const fx = new THREE.Vector4(), doom = new THREE.Vector4(6, 1.6, 0.25, 0);
-    const rim = new THREE.Color(recipe.look.rim).multiplyScalar(recipe.look.rimPower * 1.2);
+    // fixed bounds: exact ones would mean skinning every vertex on the CPU each frame; roomy enough for one who lies down or swings something long
+    const sphere = new Map<string, THREE.Sphere>();
     model.traverse((o) => {
-      o.userData = { fx, doom, rim, seed: 1 };
       const m = o as THREE.SkinnedMesh;
-      if (!m.isMesh) return;
-      m.castShadow = m.receiveShadow = true;
-      m.frustumCulled = false;
+      if (!m.isSkinnedMesh) return;
+      const inside = m.matrixWorld.clone().invert(), middle = new THREE.Vector3(0, look.tall / 2, 0).applyMatrix4(inside);
+      sphere.set(m.name, new THREE.Sphere(middle, look.tall * 1.4 * inside.getMaxScaleOnAxis()));
     });
     const head = new THREE.Object3D(); // marks the place only; the head keeps its size
+    head.name = 'crown';
     model.getObjectByName('Head')!.add(head);
     const clips = new Map<string, THREE.AnimationClip>();
     const rest = { hips: model.getObjectByName('Hips')!.position.clone() };
     const clipOf = (name: string): THREE.AnimationClip => {
       let c = clips.get(name);
-      if (!c) clips.set(name, (c = this.learn(this.factory.clipFor({ ...recipe, legs: 1 }, name), kit, model, align, rest.hips)));
+      if (!c) clips.set(name, (c = this.learn(this.factory.clipFor({ ...recipe, legs: 1, ...(look.free ? { hold: undefined, bend: undefined } : {}) }, name), kit, model, align, rest.hips)));
       return c;
     };
-    return { root, model, mixer: new THREE.AnimationMixer(model), actions: new Map(), fx, doom, head, headScale: 1, recipe, parts: {}, clipOf, pace: at(model.getObjectByName('LeftUpLeg')!).y / at(kit.getObjectByName('upperlegl')!).y };
+    const pace = at(model.getObjectByName('LeftUpLeg')!).y / at(kit.getObjectByName('upperlegl')!).y;
+    root.remove(model);
+    return { body: model, look, recipe, clipOf, pace, sphere };
+  }
+
+  /** One of them, who shares the shapes and what they have learnt with all others of his kind. */
+  copy({ body, recipe, clipOf, pace, sphere }: Model): Rig {
+    const own = SkeletonUtils.clone(body), model = new THREE.Group(), root = new THREE.Group();
+    model.add(own); // a frame of its own, so that whoever moves the model does not undo the size
+    root.add(model);
+    const fx = new THREE.Vector4(), doom = new THREE.Vector4(6, 1.6, 0.25, 0), seed = Math.random() * 7;
+    const rim = new THREE.Color(recipe.look.rim).multiplyScalar(recipe.look.rimPower * 1.2);
+    const parts: Record<string, THREE.Object3D> = {};
+    let shared: THREE.Skeleton | null = null;
+    own.traverse((o) => {
+      if (o.userData.part) parts[o.userData.part] = o;
+      o.userData = { fx, doom, rim, seed };
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isMesh) return;
+      m.castShadow = m.receiveShadow = true;
+      if (!m.isSkinnedMesh) return;
+      if (shared && shared.bones.length === m.skeleton.bones.length && shared.bones.every((b, i) => b === m.skeleton.bones[i])) m.skeleton = shared;
+      shared ??= m.skeleton;
+      m.boundingSphere = sphere.get(m.name)!.clone();
+    });
+    return { root, model, mixer: new THREE.AnimationMixer(own), actions: new Map(), fx, doom, head: own.getObjectByName('crown')!, headScale: 1, recipe, parts, clipOf, pace };
   }
 
   /** The same movement for another body. */

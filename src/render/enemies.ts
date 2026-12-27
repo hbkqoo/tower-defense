@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraProjectionMatrix, float, mix, modelViewMatrix, positionGeometry, smoothstep, step, uv, vec3, vec4 } from 'three/tsl';
-import { FEATS, type BossId, type EnemyId } from '../sim/config';
+import { ENEMIES, FEATS, type BossId, type EnemyId } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import type { CharacterFactory, Rig } from './characters';
 import { fateOf, outburst, perish, wayOf, type Fate } from './deaths';
+import { FOES, Figures } from './figures';
 import { COLORS, type Fx } from './fx';
 import { ENEMY_LOOKS } from './looks/enemies';
 import { BREAK, LORDS, presence, tread, type Lord, type Tread } from './lords';
@@ -32,15 +33,41 @@ export class EnemyViews {
   private readonly views = new Map<number, View>();
   private readonly pool = new Map<EnemyId, Rig[]>();
 
-  constructor(private readonly factory: CharacterFactory, private readonly fx: Fx) { this.group.add(this.bars.mesh); }
+  constructor(private readonly factory: CharacterFactory, private readonly fx: Fx) { this.figures = new Figures(factory); this.group.add(this.bars.mesh); }
 
   get count(): number { return this.views.size; }
+
+  private readonly figures: Figures;
+  private readonly models = new Map<EnemyId, Parameters<Figures['copy']>[0]>();
+  /** Loads the bodies of these kinds. Whoever cannot be loaded is played by the figure of the kit. */
+  async fetch(ids: Iterable<EnemyId>): Promise<void> {
+    await Promise.all([...ids].map(async (id) => {
+      const look = FOES[id];
+      if (!look || this.models.has(id)) return;
+      try {
+        const m = await this.figures.model(look, ENEMY_LOOKS[id]);
+        for (const c of this.clips(id)) m.clipOf(c); // learnt now and not in the middle of a fight
+        this.models.set(id, m);
+        this.pool.delete(id);
+      } catch (e) { console.error(e); }
+    }));
+  }
+  private clips(id: EnemyId): string[] {
+    const boss = id.startsWith('boss');
+    const always = [ENEMY_LOOKS[id].walk, 'Idle_Combat', '1H_Melee_Attack_Chop'];
+    if (boss) return [...always, 'Taunt_Longer', 'Taunt', 'Death_A', 'Hit_B', ...{ slash: ['2H_Melee_Attack_Chop'], mire: ['Spellcast_Raise'], split: [], charge: ['Running_B'], throne: ['Spellcasting'] }[ENEMIES[id].boss!.feat]];
+    return [...always, ...(id.startsWith('wraith') ? ['Death_B'] : ['Spawn_Ground_Skeletons', 'Death_C_Skeletons']), 'Death_C_Skeletons_Resurrect', 'Spellcast_Summon'];
+  }
+  private make(id: EnemyId): Rig {
+    const m = this.models.get(id);
+    return m ? this.figures.copy(m) : this.factory.create(ENEMY_LOOKS[id]);
+  }
 
   /** Creates rigs ahead of time so that the first wave does not stutter while shaders compile. */
   prewarm(counts: ReadonlyMap<EnemyId, number>): void {
     for (const [id, n] of counts) {
       const list = this.pool.get(id) ?? [];
-      while (list.length < n) list.push(this.factory.create(ENEMY_LOOKS[id]));
+      while (list.length < n) list.push(this.make(id));
       this.pool.set(id, list);
     }
   }
@@ -51,7 +78,7 @@ export class EnemyViews {
   spawn(enemy: Enemy, revived: boolean): void {
     if (enemy.def.id === 'totem') return; // see render/feats.ts
     const look = ENEMY_LOOKS[enemy.def.id];
-    const rig = this.pool.get(enemy.def.id)?.pop() ?? this.factory.create(look);
+    const rig = this.pool.get(enemy.def.id)?.pop() ?? this.make(enemy.def.id);
     rig.fx.set(0, 0, 0, 0);
     const lord = enemy.def.boss ? LORDS[enemy.def.id as BossId] : null;
     if (lord) rig.doom.set(lord.hot.r, lord.hot.g, lord.hot.b, 0);
@@ -145,6 +172,7 @@ export class EnemyViews {
     const v = this.views.get(id)!;
     this.views.delete(id);
     this.group.remove(v.rig.root);
+    if (this.models.has(v.enemy.def.id) && !v.rig.clipOf) return; // his better body has come meanwhile
     const list = this.pool.get(v.enemy.def.id) ?? [];
     list.push(v.rig);
     this.pool.set(v.enemy.def.id, list);
@@ -205,16 +233,17 @@ export class EnemyViews {
       v.held = over ? 0 : Math.max(0, v.held - dt);
       if (!rising && !v.casting && !v.held) {
         const clip = look.walk;
-        const natural = this.factory.stride.get(clip)! * look.scale * (look.wide ?? 1) * (0.2 + 0.8 * (look.legs ?? 1));
+        const size = rig.pace ?? look.scale; // whoever has legs of his own takes steps of their length
+        const natural = this.factory.stride.get(clip)! * (rig.pace ?? look.scale * (look.wide ?? 1) * (0.2 + 0.8 * (look.legs ?? 1)));
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
-        else if (game.feats.charging(e)) this.play(v, 'Running_B', { speed: FEATS.charge.speed / (this.factory.stride.get('Running_B')! * look.scale), fade: 0.12 });
+        else if (game.feats.charging(e)) this.play(v, 'Running_B', { speed: FEATS.charge.speed / (this.factory.stride.get('Running_B')! * size), fade: 0.12 });
         else if (e.feat?.id === 'throne') this.play(v, 'Spellcasting', { speed: 0.8, fade: 0.25 });
         else if ((game.squads.stops(e) || !!game.hero?.stops(e)) || game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at whoever bars the way
         else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;
       rig.mixer.update(halted && !v.held ? 0 : dt); // whoever reels is stunned, but not stiff
-      if (!halted) for (const s of look.spin ?? []) rig.parts[s.part].rotation[s.axis] += s.speed * dt;
+      if (!halted) for (const s of look.spin ?? []) if (rig.parts[s.part]) rig.parts[s.part].rotation[s.axis] += s.speed * dt;
       rig.head.scale.setScalar(rig.headScale);
       // a blow throws it back; it swings upright again
       for (let left = dt; left > 0; left -= 1 / 60) { // in small steps: with a long one (3x speed, few frames) it would swing ever wider

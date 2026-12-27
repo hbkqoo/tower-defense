@@ -65,7 +65,7 @@ export function arrive(fx: Fx, l: Lord, x: number, z: number): void {
 
 /** Per walking lord: what his feet did in the last frame. */
 export interface Tread { reach: [number, number]; ahead: [boolean, boolean]; feet: [THREE.Object3D, THREE.Object3D] }
-export const tread = (rig: Rig): Tread => ({ reach: [0, 0], ahead: [false, false], feet: [rig.model.getObjectByName('footl')!, rig.model.getObjectByName('footr')!] });
+export const tread = (rig: Rig): Tread => ({ reach: [0, 0], ahead: [false, false], feet: [(rig.model.getObjectByName('footl') ?? rig.model.getObjectByName('LeftFoot'))!, (rig.model.getObjectByName('footr') ?? rig.model.getObjectByName('RightFoot'))!] });
 
 /** Every frame while he is on the road. rage: 0..1, how much of his life is gone. */
 export function presence(fx: Fx, l: Lord, t: Tread, id: number, x: number, z: number, dx: number, dz: number, size: number, rage: number, dt: number): void {
