@@ -1237,6 +1237,7 @@ async def lords(r: Run) -> None:
     p = r.page
     await r.open("q=low", {"td.skills": "fire,ice"})
     await r.start()
+    await r.ev("__td.app.enemies.fetch(['boss1', 'boss2', 'boss3', 'boss4', 'boss5', 'jack'])")  # this map brings only its own lord
     await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; [0, 1, 2, 3, 4, 5].forEach((i) => { const t = g.build(i, 'frost'); t.stats = { ...t.stats, range: 0 }; }); g.callWave(); g.queue = [{ t: 1e9, enemy: 'minion1', wave: 0 }];
       window.__saw = []; const own = a.handle.bind(a); a.handle = (e) => { if (e.type === 'feat') __saw.push(e.state); own(e); };
       window.__lord = (id, dist) => { for (const e of g.enemies) e.dead = true; a.enemies.clear?.(); __saw.length = 0; const b = g.spawn(__td.ENEMIES[id], 0, dist, 0, 0); b.hp = b.maxHp = 9000; b.phase = 9; b.featCd = 0.5; window.__b = b; a.camera.set({ x: b.x, z: b.z, dist: 30 }, true);
