@@ -27,14 +27,14 @@ describe('putting up a barricade', () => {
     expect(wall.dist).toBeCloseTo(20, 1);
     expect(g.walls.at(wall.x, wall.z)).toBe(wall);
   });
-  it('only on the road, not on the graves nor on the altar, and only with enough gold', () => {
+  it('only on the road, at its ends as close as possible, and only with enough gold', () => {
     const { g } = setUp();
     const { path, pads } = g.level;
     const p = path.at(40);
     expect(g.walls.spot(p.x - p.dz * 4, p.z + p.dx * 4)).toBeNull();
     expect(g.buildWall(pads[0].x, pads[0].z)).toBeNull();
-    expect(put(g, 0)).toBeNull();
-    expect(put(g, path.length)).toBeNull();
+    expect(put(g, 0)!.dist).toBeGreaterThan(4);
+    expect(put(g, path.length)!.dist).toBeLessThan(path.length - 3);
     expect(g.buildWall(NaN, 0)).toBeNull();
     g.gold = WALLS.base.cost - 1;
     expect(put(g, 40)).toBeNull();
@@ -102,6 +102,40 @@ describe('enemies at a barricade', () => {
     run(g, 4);
     expect(e.dist).toBeGreaterThan(wall.dist);
     expect(wall.hp).toBe(wall.stats.hp);
+  });
+  it('whoever is thrown back does not strike it before he is there again', () => {
+    const { g, wall } = setUp();
+    const e = add(g, 'warrior1', 16);
+    e.hp = e.maxHp = 1e6;
+    run(g, 5);
+    expect(g.walls.role(e)).toBe('strikes');
+    const post = e.dist;
+    e.dist -= 5;
+    let hits = 0;
+    while (e.dist < post - 0.05 && g.time < 60) hits += of(run(g, 1 / 60), 'wallHit').length;
+    expect(hits).toBe(0);
+    expect(of(run(g, 3), 'wallHit').length).toBeGreaterThan(1);
+    expect(wall.hp).toBeGreaterThan(0);
+  });
+  it('those who are called by a lord do not appear behind it', () => {
+    const { g } = setUp();
+    const e = add(g, 'boss1', 16.5);
+    (g as unknown as { finishCast(e: Enemy): void }).finishCast(e);
+    const called = g.enemies.filter((q) => q !== e);
+    expect(called.length).toBeGreaterThan(1);
+    expect(Math.max(...called.map((q) => q.dist))).toBeLessThan(19);
+    expect(Math.max(...called.map((q) => q.dist))).toBeGreaterThan(e.dist);
+  });
+  it('a lord gets used to them: every further one holds him for a shorter time', () => {
+    const { g } = setUp();
+    put(g, 27); put(g, 34);
+    const e = add(g, 'boss1', 16), reels: number[] = [];
+    e.hp = e.maxHp = 1e9;
+    e.castCd = 1e9;
+    while (g.walls.all.length && g.time < 90) if (of(run(g, 1 / 60), 'wallDown').length) reels.push(e.stunT);
+    expect(reels).toHaveLength(3);
+    expect(reels[1]).toBeLessThan(reels[0] - 0.1);
+    expect(reels[2]).toBeLessThan(reels[1] - 0.1);
   });
   it('those who are already past it are not held', () => {
     const { g, wall } = setUp();
@@ -231,6 +265,15 @@ describe('upgrades', () => {
     e.hp = e.maxHp = 1e5;
     e.poison.push({ dps: 20, t: 20, by: null, plague: 0, acid: 0 });
     expect(of(run(g, 3), 'combo').map((c) => c.id)).toContain('burst');
+  });
+  it('selling one that is under attack does not get around the wait for the next one', () => {
+    const { g, wall } = setUp();
+    wall.calm = 0;
+    g.sellWall(wall);
+    expect(g.walls.left).toBe(WALL.max - 1);
+    const other = put(g, 20)!;
+    g.sellWall(other); // nobody has touched this one
+    expect(g.walls.left).toBe(WALL.max - 1);
   });
   it('oil that is sold does not blow up', () => {
     const { g, wall } = setUp();

@@ -25,13 +25,12 @@ export class Walls {
   /** seconds until there can be another one */
   get wait(): number { return this.left > 0 || !this.missing.length ? 0 : Math.min(...this.missing); }
 
-  /** The place on the road that is meant by a click here; null: not on the road. */
+  /** The place on the road that is meant by a click here, the closest one possible at either end; null: not on the road. */
   spot(x: number, z: number): { post: PathSample & { dist: number }; trouble: WallTrouble | null } | null {
     const { path } = this.g.level;
     const { dist: at, away } = path.nearest(x, z);
     if (away > ROAD) return null;
     const dist = Math.min(path.length - SQUAD.before, Math.max(SQUAD.from, at));
-    if (Math.abs(dist - at) > 1.5) return null;
     return { post: { dist, ...path.at(dist) }, trouble: this.all.some((w) => Math.abs(w.dist - dist) < WALL.gap) ? 'near' : this.left <= 0 ? 'full' : null };
   }
   at(x: number, z: number): Barricade | undefined {
@@ -56,7 +55,9 @@ export class Walls {
   upgrade(w: Barricade, o: { branch: Branch; stats: WallStats }): void {
     Object.assign(w, { level: w.level + 1, branch: o.branch, stats: o.stats, hp: o.stats.hp, spent: w.spent + o.stats.cost });
   }
-  remove(w: Barricade): void { this.all = this.all.filter((q) => q !== w); }
+  private remove(w: Barricade): void { this.all = this.all.filter((q) => q !== w); }
+  /** In the middle of a fight its wood is lost as well: nobody gets out of the wait by selling it just before it breaks. */
+  sell(w: Barricade): void { this.remove(w); if (w.calm < WALL.calm) this.missing.push(WALL.rest); }
 
   /** What is broken of it has to be paid for; nobody can work on it in the middle of a fight. */
   repairCost(w: Barricade): number { return Math.ceil(w.spent * WALL.repair * (1 - w.hp / w.stats.hp) - 1e-6); }
@@ -88,18 +89,20 @@ export class Walls {
     return to;
   }
 
-  /** A lord goes right through. It costs him a moment, the longer the stronger it was, unless he is on his charge. */
+  /** A lord goes right through. It costs him a moment, the longer the stronger it was, but less with every further one, unless he is on his charge. */
   private smash(w: Barricade, e: Enemy): void {
     w.hp = 0;
     this.fall(w, e);
-    if (!this.g.feats.charging(e)) e.stunT = Math.max(e.stunT, WALL.stagger * w.level);
+    if (!this.g.feats.charging(e)) e.stunT = Math.max(e.stunT, WALL.stagger * w.level * WALL.used ** e.broke++);
   }
 
+  /** Has the n-th arrived where he has to wait? */
+  private there(w: Barricade, e: Enemy, n: number): boolean { return e.dist >= this.line(w, e, n) - 0.02; }
   /** What somebody does who has been stopped by one: only the first ones reach it. For the drawing. */
   role(e: Enemy): 'strikes' | 'waits' | null {
     for (const w of this.all) {
       const n = w.held.indexOf(e);
-      if (n >= 0 && e.dist >= this.line(w, e, n) - 0.02) return n < WALL.strikers ? 'strikes' : 'waits';
+      if (n >= 0 && this.there(w, e, n)) return n < WALL.strikers ? 'strikes' : 'waits';
     }
     return null;
   }
@@ -111,9 +114,9 @@ export class Walls {
       if (w.stats.mend && w.calm > WALL.calm) w.hp = Math.min(w.stats.hp, w.hp + w.stats.hp * w.stats.mend * dt);
       // those in front go first; whoever has been thrown back has to come again
       w.held = w.held.filter((e) => !e.dead && this.bars(w, e) && e.dist >= w.dist - WALL.reach).sort((a, b) => b.dist - a.dist || a.id - b.id);
-      for (const e of w.held.slice(0, WALL.strikers)) {
+      for (const [n, e] of w.held.slice(0, WALL.strikers).entries()) {
         if (w.hp <= 0) break;
-        if (this.g.ableToFight(e) && !this.g.squads.stops(e) && !this.g.hero?.meets(e)) this.struck(w, e, dt);
+        if (this.there(w, e, n) && this.g.ableToFight(e) && !this.g.squads.stops(e) && !this.g.hero?.meets(e)) this.struck(w, e, dt);
       }
     }
   }

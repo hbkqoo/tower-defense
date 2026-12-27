@@ -19,7 +19,7 @@ export interface Enemy {
   slow: number; slowT: number; freezeT: number; stunT: number; burnDps: number; burnT: number; burnBy: Tower | null;
   poison: Dose[];
   /** seconds during which it cannot be stunned again */
-  dazeT: number; daze: number;
+  dazeT: number; daze: number; /** barricades that this lord has broken */ broke: number;
   /** extra damage it takes, and extra gold it is worth, for so long */
   brittle: number; brittleT: number; bounty: number; bountyT: number;
   /** distance still to be thrown back, and seconds of standing firm afterwards */
@@ -385,7 +385,7 @@ export class Game {
     this.log.push([this.steps, 'wallSell', wall.id]);
     const refund = this.wallValue(wall);
     this.gold += refund;
-    this.walls.remove(wall);
+    this.walls.sell(wall);
     this.emit({ type: 'wallSold', wall, refund });
     return true;
   }
@@ -562,7 +562,7 @@ export class Game {
     const shield = (def.shield ?? 0) * scale;
     const e: Enemy = {
       id: this.nextId++, def, hp: def.hp * scale * hpFraction, maxHp: def.hp * scale, shield: revived ? 0 : shield, maxShield: shield, speed: def.speed * d.speed, dist, offset, x: 0, z: 0, dx: 1, dz: 0, emerge, emergeTotal: emerge,
-      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, low: 1, phase: 0, revived, wave, dead: false, feat: null, featCd: def.boss ? FEATS[def.boss.feat].first : 0, lord: null, life: Infinity,
+      slow: 0, slowT: 0, freezeT: 0, stunT: 0, burnDps: 0, burnT: 0, burnBy: null, poison: [], dazeT: 0, daze: 0, broke: 0, brittle: 0, brittleT: 0, bounty: 0, bountyT: 0, push: 0, firmT: 0, rest: {}, blow: 0.5, castT: 0, castCd: (def.raise?.interval ?? 0) * 0.6, low: 1, phase: 0, revived, wave, dead: false, feat: null, featCd: def.boss ? FEATS[def.boss.feat].first : 0, lord: null, life: Infinity,
     };
     this.place(e);
     this.enemies.push(e);
@@ -691,6 +691,9 @@ export class Game {
     return this.corpses.filter((c) => Math.hypot(c.x - mage.x, c.z - mage.z) <= range).slice(0, count);
   }
 
+  /** As far as somebody can appear on the road: not behind a guard or a barricade. */
+  barAhead(dist: number): number { return Math.min(...[...this.guards.filter((q) => q.t > 0), ...this.walls.all].filter((q) => q.dist > dist).map((q) => q.dist - 1.2)); }
+
   private finishCast(e: Enemy): void {
     const { raise, boss } = e.def;
     if (raise) {
@@ -701,9 +704,10 @@ export class Game {
       return;
     }
     if (!boss) return;
+    const bar = Math.max(e.dist, this.barAhead(e.dist));
     boss.summon.forEach((id, i) => {
       const at = Math.max(0, e.dist + (i % 2 ? 2.4 : -2.4) * (1 + Math.floor(i / 2) * 0.8));
-      this.spawn(ENEMIES[id], e.wave, Math.min(at, this.level.path.length - 8), (i % 3 - 1) * 0.9, 1.1);
+      this.spawn(ENEMIES[id], e.wave, Math.min(at, bar, this.level.path.length - 8), (i % 3 - 1) * 0.9, 1.1);
     });
     const hit = this.towers.filter((t) => Math.hypot(t.x - e.x, t.z - e.z) <= boss.roarRange);
     for (const t of hit) { t.disabledT = Math.max(t.disabledT, boss.disableTime); t.beams = []; }

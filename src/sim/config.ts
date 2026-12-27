@@ -384,10 +384,10 @@ export interface WallStats {
 /**
  * How barricades work. max, gap: how many at once, and how far apart; rest: seconds until one that was torn down can be replaced; repair: share of the
  * price for a whole life; calm: seconds without a blow until it can be repaired; room, row, depth: where those wait who are stopped; body: whoever is
- * this close to the middle is past it; reach: how far back they still belong to it; strikers: so many strike at once; smash, stagger: lords;
+ * this close to the middle is past it; reach: how far back they still belong to it; strikers: so many strike at once; smash, stagger, used: lords, and how much of the stagger each further one keeps;
  * pierce: thorns find their way through half of the armour.
  */
-export const WALL = { max: 3, gap: 5, rest: 14, repair: 0.6, calm: 2.5, room: 0.75, row: 3, depth: 0.95, body: 0.4, reach: 7, strikers: 6, smash: 1.7, stagger: 1, pierce: 0.5 };
+export const WALL = { max: 3, gap: 5, rest: 14, repair: 0.6, calm: 2.5, room: 0.75, row: 3, depth: 0.95, body: 0.4, reach: 7, strikers: 6, smash: 1.7, stagger: 1, used: 0.75, pierce: 0.5 };
 export const WALL_PATHS: Record<Branch, string> = { a: '鐵壁', b: '尖刺', c: '火油' };
 /** The higher the level the more it can take, on every path. */
 export const WALLS: { base: WallStats; paths: Record<Branch, [WallStats, WallStats]> } = {
