@@ -61,7 +61,7 @@ M={
 'black-armored-knight':dict(out='boss1',foe=(16000,1024),cut=-.845,plate=-.78,fists=(-.3,.26),mid=[(0,-.05,.08),(0,-.05,.2),(0,-.05,.32),(0,-.04,.44),(0,-.03,.62),(0,-.07,.7),(0,-.09,.9)],
   Arm=sym(.24,-.02,.58),ForeArm=sym(.33,-.1,.35),Hand=sym(.1,-.34,.33),End=sym(.0,-.42,.36),
   UpLeg=sym(.13,-.05,0),Leg=sym(.17,-.08,-.38),Foot=sym(.2,.03,-.78),Toe=sym(.23,-.1,-.84),
-  line=((0,-.4,.27),(0,-.4,-.9)),r=.16),
+  line=((0,-.4,.27),(0,-.4,-.9)),r=.16,wrist=(.24,.15,.1)),
 # drop: what is taken away; hold: which bone something belongs to (both ask for the place of a point)
 'anubis-warrior-character':dict(out='minion3',foe=(7500,512),cut=-.785,mid=[(0,.02,-.02),(0,.03,.08),(0,.03,.18),(0,.03,.28),(0,.0,.42),(0,-.03,.5),(0,-.05,.8)],
   Arm=sym(.24,.02,.35),ForeArm=two((-.35,0,.12),(.35,.05,.13)),Hand=two((-.4,-.2,.13),(.4,.0,-.12)),End=two((-.44,-.32,.14),(.38,-.02,-.27)),
@@ -77,9 +77,9 @@ M={
   UpLeg=sym(.12,-.1,0),Leg=sym(.42,-.2,-.33),Foot=sym(.53,.05,-.74),Toe=sym(.6,-.15,-.84),
   hold=lambda p: 'Spine' if p.y>.07 and -.02<p.z<.35 and .15<abs(p.x)<.6 else None),
 'dark-elf-warrior':dict(out='rogue3',foe=(8000,512),mid=[(0,.02,.05),(0,.02,.17),(0,.02,.3),(0,.03,.43),(0,.02,.64),(0,0,.72),(0,0,.95)],
-  Arm=sym(.22,.03,.58),ForeArm=two((-.3,.07,.32),(.36,.05,.33)),Hand=two((-.34,.0,.07),(.24,-.13,.2)),End=two((-.35,-.02,-.02),(.2,-.2,.17)),
-  UpLeg=sym(.11,0,0),Leg=sym(.2,0,-.42),Foot=sym(.28,.07,-.83),Toe=sym(.32,-.08,-.93),snug=.07,crumbs=lambda p: True,line=((-.35,.02,.0),(-.42,.08,-.05),(-.5,.16,-.17),(-.65,.29,-.32)),r=.035,
-  hold=lambda p: 'LeftHand' if min(near(p,a,b) for a,b in chain((.24,-.12,.13),(.3,-.04,.08),(.4,.055,-.05),(.52,.17,-.13),(.64,.27,-.15)))<(.035 if p.x<.33 else .07) or near(p,V((.1,-.28,.27)),V((.16,-.25,.23)))<.03 else None),
+  Arm=sym(.22,.03,.58),ForeArm=two((-.3,.07,.32),(.38,.09,.34)),Hand=two((-.34,.0,.07),(.25,-.15,.21)),End=two((-.35,-.02,-.02),(.2,-.2,.17)),
+  UpLeg=sym(.11,0,0),Leg=sym(.2,0,-.42),Foot=sym(.28,.07,-.83),Toe=sym(.32,-.08,-.93),snug=.09,crumbs=lambda p: True,line=((-.35,.02,.0),(-.42,.08,-.05),(-.5,.16,-.17),(-.65,.29,-.32)),r=.035,
+  hold=lambda p: 'Hips' if .05<p.x<.22 and .06<p.z<.17 and p.y>-.17 else 'LeftHand' if min(near(p,a,b) for a,b in chain((.24,-.12,.13),(.3,-.04,.08),(.4,.055,-.05),(.52,.17,-.13),(.64,.27,-.15)))<(.035 if p.x<.33 else .07) or near(p,V((.22,-.18,.09)),V((.32,-.05,.01)))<.035 or near(p,V((.1,-.28,.27)),V((.16,-.25,.23)))<.03 else None),
 'skeleton-warrior':dict(out='warrior1',foe=(7500,512),cut=-.85,mid=[(0,.08,.08),(0,.09,.2),(0,.08,.32),(0,.06,.44),(0,.0,.62),(0,-.1,.69),(0,-.14,.95)],
   Arm=sym(.23,.01,.56),ForeArm=two((-.34,.07,.33),(.3,.05,.38)),Hand=two((-.45,-.02,.13),(.42,-.13,.17)),End=two((-.52,-.12,.05),(.5,-.2,.1)),
   UpLeg=sym(.17,.02,.02),Leg=sym(.26,.0,-.37),Foot=sym(.3,.13,-.77),Toe=sym(.35,0,-.84),
@@ -117,7 +117,8 @@ M={
   line=((-.418,-.16,-.95),(-.416,-.165,-.65),(-.45,-.19,-.4),(-.44,-.195,-.24),(-.46,-.212,-.05),(-.46,-.226,.11),(-.476,-.245,.35),(-.488,-.28,.5),(-.55,-.3,.95)),r=.048,top=(.45,.2)),
 'scarecrow-character':dict(out='boss3',foe=(12000,1024),legs=True,drop=lambda p: p.z>.42 or p.z<-.42 or p.z<-.33 and abs(p.x)<.1 and abs(p.y+.02)<.1,
   mid=[(0,-.03,-.25),(0,-.03,-.1),(0,-.03,.03),(0,-.03,.15),(0,-.03,.34),(0,-.03,.4),(0,-.03,.75)],
-  Arm=sym(.24,-.03,.23),ForeArm=sym(.42,-.03,.22),Hand=sym(.62,-.03,.21),End=sym(.8,-.03,.18),UpLeg=sym(.13,-.03,-.3),Leg=sym(.15,-.05,-.78),Foot=sym(.17,.0,-1.24),Toe=sym(.19,-.17,-1.3)),
+  Arm=sym(.24,-.03,.23),ForeArm=sym(.42,-.03,.22),Hand=sym(.62,-.03,.21),End=sym(.8,-.03,.18),UpLeg=sym(.13,-.03,-.3),Leg=sym(.15,-.05,-.78),Foot=sym(.17,.0,-1.24),Toe=sym(.19,-.17,-1.3),
+  hold=lambda p: ('Left' if p.x>0 else 'Right')+('Leg' if p.z>-1.18 else 'Foot') if p.z<-.85 else None), # the straw belongs to the trousers
 'minotaur-creature':dict(out='boss4',foe=(16000,1024),mid=[(0,.2,-.08),(0,.2,.08),(0,.2,.24),(0,.2,.4),(0,.08,.6),(0,-.1,.66),(0,-.25,.85)],
   Arm=sym(.38,.2,.52),ForeArm=sym(.58,.3,.2),Hand=sym(.58,.13,-.08),End=sym(.55,.03,-.28),UpLeg=sym(.19,.2,-.12),Leg=sym(.29,.14,-.45),Foot=sym(.28,.32,-.72),Toe=sym(.3,.15,-.93),
   line=((-.545,.86,-.2),(-.548,-.7,-.195)),r=.062,hold=lambda p: 'RightHand' if p.y<-.08 and -.72<p.x<-.44 and p.z<.08 else None),
@@ -226,6 +227,8 @@ def run(f):
         if 'snug' in c and p.x>0 and not held and any(n.endswith(('ForeArm','Hand')) for n in w): # what only lies close to an arm
             far=min(near(p,*seg[s+n]) for s in ('Left','Right') for n in ('ForeArm','Hand'))
             if far>c['snug']: w={n:x for n,x in w.items() if not n.endswith(('ForeArm','Hand'))} or {min((k for k in seg if not k.endswith(('ForeArm','Hand'))),key=lambda k:near(p,*seg[k])):1}
+        if 'wrist' in c and p.x<-.02 and p.z>.2 and p.y<-.12 and (held=='RightHand' or w.get('RightForeArm',0)+w.get('RightHand',0)>.5) and min(near(p,*seg['RightForeArm']),near(p,*seg['RightHand']))<c['wrist'][2]: # all around it: from the hand to the forearm little by little
+            t=max(0,min(1,(c['wrist'][0]+p.x)/(c['wrist'][0]-c['wrist'][1]))); held=None; w={n:x for n,x in (('RightHand',t),('RightForeArm',1-t)) if x>0}
         if held: w={held:1}
         elif not w:
             bare+=1; n=min(seg,key=lambda k:near(p,*seg[k])); w={n:1}

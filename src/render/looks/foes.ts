@@ -20,7 +20,7 @@ const jackOf = (fire: number): FigureLook => ({
   file: 'foes/boss3', tall: 5.7, light: 1.1,
   arms: [
     { file: 'foes/pumpkin', hand: 'head', at: [0, 0.8, 0.1], turn: [0.12, 0, 0.08], light: 0.95, shine: { of: 0xe47a30, as: fire, much: 4, from: 0.56 } },
-    { file: 'foes/scythe', hand: 'r', at: [0, 0.5, 0.2], turn: [Math.PI, 0, 0], scale: 2 },
+    { file: 'foes/scythe', hand: 'r', at: [0, 0.14, -0.76], turn: [Math.PI, 0, 0], scale: 2 },
   ],
 });
 
