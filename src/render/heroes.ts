@@ -1,7 +1,7 @@
 import { FIGURES, Figures } from './figures';
 import * as THREE from 'three/webgpu';
 import { float, normalView, positionViewDirection, uniform } from 'three/tsl';
-import { HERO_IDS, TRAITS, type HeroId } from '../sim/heroes';
+import { HERO, HERO_IDS, TRAITS, type HeroId } from '../sim/heroes';
 import type { Hero } from '../sim/hero';
 import type { Enemy, Game } from '../sim/game';
 import type { Vec2 } from '../sim/path';
@@ -463,7 +463,7 @@ export class HeroView {
     // before the first wave the rules put him there at once: here one sees him walk
     const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);
     const stroll = !this.away && d > 0.3 && game.phase === 'ready';
-    const share = stroll ? Math.min(1, (6.5 * dt) / d) : k;
+    const share = stroll ? Math.min(1, (HERO.speed * 1.15 * dt) / d) : k;
     this.x += dx * share;
     this.z += dz * share;
     const whirl = h.id === 'barbarian' && h.act > 0 && !over;
@@ -474,7 +474,7 @@ export class HeroView {
     const walking = h.state === 'walk' || stroll;
     if (over && this.striking <= 0) this.play(game.phase === 'won' ? 'Cheer' : look.idle, {});
     else if (whirl) this.play('Idle_Combat', {});
-    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: 5.5 / (this.factory.stride.get(look.walk)! * (rig.pace ?? look.scale * (0.2 + 0.8 * (look.legs ?? 1)))) }); }
+    else if (walking && !(h.id === 'crusader' && this.striking > 0)) { this.striking = 0; this.play(look.walk, { speed: HERO.speed / (this.factory.stride.get(look.walk)! * (rig.pace ?? look.scale * (0.2 + 0.8 * (look.legs ?? 1)))) }); }
     else if (h.id === 'sorceress' && h.act > 0 && this.striking <= 0) this.play('Spellcasting', {});
     else if (this.striking <= 0) this.play(h.calm < 2 ? look.ready : look.idle, {});
     rig.mixer.update(dt);

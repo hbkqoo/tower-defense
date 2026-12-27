@@ -97,7 +97,7 @@ export const isHero = (v: unknown): v is HeroId => HERO_IDS.includes(v as HeroId
 export const HERO = {
   /** where along the road he waits for his first order; how close to the graves and to the altar he may go */
   start: 0.45, from: 5, before: 4,
-  speed: 5.5, respawn: 20, gap: 1.3, grasp: 1.5,
+  speed: 8, respawn: 20, gap: 1.3, grasp: 1.5,
   /** seconds without a fight until he rests, and what he then gets back in addition every second */
   calm: 4, rest: 0.05,
   /** what it takes to reach the second level, the third …: the gold that fallen enemies are worth, if they fall this close to him */
