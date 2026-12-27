@@ -20,6 +20,8 @@ interface View {
   lord: Lord | null; tread: Tread | null;
 }
 
+/** milliseconds until a figure that does not arrive is replaced by the one of the kit */
+const PATIENCE = 20000;
 const FROST = new THREE.Color(0.5, 1.4, 2.2);
 const FIRE = new THREE.Color(4.5, 1.5, 0.25);
 const EMBER = new THREE.Color(2.2, 0.7, 0.1);
@@ -46,7 +48,7 @@ export class EnemyViews {
       const look = FOES[id];
       if (!look || this.models.has(id)) return;
       try {
-        const m = await this.figures.model(look, ENEMY_LOOKS[id]);
+        const m = await Promise.race([this.figures.model(look, ENEMY_LOOKS[id]), new Promise<never>((_, no) => setTimeout(() => no(new Error(`${id} takes too long`)), PATIENCE))]);
         for (const c of this.clips(id)) m.clipOf(c); // learnt now and not in the middle of a fight
         this.models.set(id, m);
         this.pool.delete(id);

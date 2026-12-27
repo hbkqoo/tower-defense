@@ -33,6 +33,8 @@ import { store } from './storage';
 import { Hud } from './ui/hud';
 
 const SPEEDS = [1, 2, 3];
+/** Waves after which every enemy of endless mode has been seen, the five lords in turn included. */
+const ENDLESS = 40;
 /** Seconds between two automatic saves. */
 const SAVE_EVERY = 10;
 
@@ -98,6 +100,8 @@ export class App {
   private loading = false;
   /** the map that is on the stage with everything drawn once */
   private warmed: LevelId | null = null;
+  /** the map for which the enemies of endless mode are ready as well */
+  private deep: LevelId | null = null;
   private refused = false;
 
   constructor(readonly stage: Stage, private readonly world: World, kit: Kit, factory: CharacterFactory, quality: Quality, qualityName: QualityName, gpu: Gpu) {
@@ -180,7 +184,7 @@ export class App {
       if (!there) { this.hud.loading('載入中…'); await this.nextFrame(); if (!latest()) return false; }
       if (!(await this.world.load(id)) || !latest()) return false; // asking for the present map calls off the one still being loaded
       if (there) return true;
-      this.warmed = null;
+      this.warmed = this.deep = null;
       setGround((x, z) => this.world.terrain.height(x, z));
       this.stage.setPalette(this.world.scenery.palette);
       this.blood = this.bloodTarget = 0;
@@ -196,6 +200,25 @@ export class App {
     } catch (e) {
       if (latest()) throw e;
       return false; // nobody waits for this map any more
+    } finally { if (latest()) this.loading = false; }
+  }
+
+  /** Endless mode brings everybody there is: they are loaded when it is wanted. False when another map was asked for meanwhile. */
+  private async deepen(): Promise<boolean> {
+    const { level } = this.world;
+    if (this.deep === level.id) return true;
+    const turn = ++this.opening;
+    const latest = () => turn === this.opening;
+    this.loading = true;
+    try {
+      this.hud.loading('載入中…');
+      const known = cast(level, 'campaign', 10), all = [...cast(level, 'endless', ENDLESS).keys()];
+      await this.enemies.fetch(all);
+      if (!latest()) return false;
+      this.enemies.prewarm(cast(level, 'endless', 20));
+      await this.warm(this.enemies.samples(all.filter((id) => !known.has(id))), latest);
+      if (latest()) this.deep = level.id;
+      return latest();
     } finally { if (latest()) this.loading = false; }
   }
 
@@ -248,6 +271,10 @@ export class App {
   // ---- beginning and ending ----------------------------------------------
   start(difficulty: Difficulty = 'normal', mode: Mode = 'campaign', skills: SkillPair = FIRST_SKILLS, hero: HeroId = FIRST_HERO): void {
     if (this.started || this.loading) return;
+    if (mode === 'endless' && this.deep !== this.world.level.id) {
+      void this.deepen().then((done) => { if (!done) return; this.hud.ready(); this.start(difficulty, mode, skills, hero); }).catch((e) => this.failed(e, '敵人載入失敗，請再試一次。'));
+      return;
+    }
     const left = unfinished.peek();
     if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
     this.begin(new Game({ level: this.world.level.id, difficulty, mode, skills, hero, seed: Date.now() >>> 0 }));
@@ -260,10 +287,6 @@ export class App {
     this.game = game;
     this.started = true;
     this.camera.show(null);
-    if (game.mode === 'endless') {
-      const enemies = cast(game.level, 'endless', 20);
-      void this.enemies.fetch(enemies.keys()).then(() => { if (this.game === game) this.enemies.prewarm(enemies); });
-    }
     this.hud.begin(game);
     this.hud.hideOverlay();
     this.audio.suspend(false);
@@ -282,7 +305,7 @@ export class App {
     this.hud.lock(true);
     this.hud.choose(saved.level);
     try {
-      if (!(await this.bring(saved.level))) { this.hud.lock(false); return; }
+      if (!(await this.bring(saved.level)) || (saved.mode === 'endless' && !(await this.deepen()))) { this.hud.lock(false); return; }
     } catch (e) {
       this.hud.lock(false);
       return this.failed(e, '地圖載入失敗，上次的進度還在，請再試一次。');

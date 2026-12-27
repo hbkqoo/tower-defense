@@ -77,9 +77,9 @@ class Run:
         await self.page.goto(f"{self.base}/?{query}")
         self.check("game loads", await self.until("window.__td?.ready()", 60))
 
-    async def start(self) -> None:
+    async def start(self, wait: float = 3) -> None:
         await self.page.click(START)
-        self.check("start button hides the title", await self.until("document.querySelector('.overlay').hidden && !document.querySelector('.hud').hidden", 3))
+        self.check("start button hides the title", await self.until("document.querySelector('.overlay').hidden && !document.querySelector('.hud').hidden", wait))
         self.check("the camera comes to rest over the board", await self.until("__td.app.camera.settled", 6))
 
     async def pad(self, i: int, y: float = 0.4) -> tuple[float, float]:
@@ -577,7 +577,26 @@ async def endless(r: Run) -> None:
     p = r.page
     await r.open("q=low", {"td.progress": CLEARED})
     await p.click("[data-mode=endless]")
-    await r.start()
+    # one figure never arrives: after a while the simple one takes its place
+    held = []
+    async def never(route):
+        held.append(route)
+    await p.route("**/models/foes/boss5.glb", never)
+    await p.click(START)
+    r.check("somebody else can be chosen while everybody is being loaded", await r.ev("(() => { __td.app.start('normal', 'endless'); return __td.app.loading && !__td.app.started; })()"))
+    r.check("endless mode begins although one figure never arrives", await r.until("__td.app.started && document.querySelector('.overlay').hidden", 60) and len(held) == 1, len(held))
+    await p.unroute("**/models/foes/boss5.glb", never)
+    foes = "(() => { const m = __td.app.enemies.models; return ['boss2', 'boss3', 'boss4', 'rogue3', 'wraith3'].filter((i) => !m.has(i)).join(); })()"
+    r.check("everybody who comes later is there from the start", await r.ev(foes) == "", await r.ev(foes))
+    await r.ev("__td.app.callWave()")
+    await r.until("__td.app.game.time > 1")
+    r.logs = [line for line in r.logs if "boss5" not in line]
+    r.left()
+    await p.reload()
+    await r.until("window.__td?.ready()", 60)
+    await p.click('[data-a="continue"]')
+    r.check("an endless game that is taken up again has them too", await r.until("__td.app.started", 60) and await r.ev(foes) == "" and await r.ev("__td.app.enemies.models.has('boss5')"), await r.ev(foes))
+    await r.ev("__td.app.togglePause()")
     await r.ev("(() => { const g = __td.app.game; g.gold = 1e6; g.level.pads.forEach((_, i) => { const k = ['storm','catapult','cannon','holy','poison'][i % 5]; __td.app.build(i, k); const t = g.towerAt(i); __td.app.upgrade(t, 'a'); __td.app.upgrade(t, 'a'); }); g.wave = 8; __td.app.callWave(); __td.app.speed = 12; })()")
     r.check("the waves go on after the tenth", await r.until("__td.app.game.wave >= 13", 90), await r.ev("__td.app.game.wave"))
     await r.shot("beyond")
@@ -897,7 +916,7 @@ async def combos(r: Run) -> None:
     # endless, or a battle in which one of them is late is over before it comes
     await r.open("q=medium", storage={"td.progress": CLEARED})
     await p.click("[data-mode=endless]")
-    await r.start()
+    await r.start(40)  # everybody there is gets loaded first
     await r.ev("""(() => { const a = __td.app, g = a.game; g.gold = 1e6; window.__words = {}; window.__most = 0;
       new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (['shatter', 'burst', 'conduct', 'weakpoint', 'scatter', 'radiance'].includes(n.classList[1])) __words[n.classList[1]] ??= n.textContent; __most = Math.max(__most, document.querySelectorAll('.floaters .combo').length); }).observe(document.querySelector('.floaters'), { childList: true });
       const mid = g.level.path.at(g.level.path.length * 0.45), near = [...g.level.pads.keys()].sort((i, j) => Math.hypot(g.level.pads[i].x - mid.x, g.level.pads[i].z - mid.z) - Math.hypot(g.level.pads[j].x - mid.x, g.level.pads[j].z - mid.z));

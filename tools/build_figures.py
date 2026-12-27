@@ -55,7 +55,9 @@ M={
 'armored-skeleton-knight':dict(out='warrior2',foe=(8000,512),mid=[(.07,.05,.05),(.07,.05,.17),(.07,.05,.3),(.07,.06,.43),(.07,.05,.65),(.07,.02,.72),(.07,.02,.94)],
   Arm=two((-.2,.05,.58),(.35,.05,.58)),ForeArm=two((-.27,.05,.27),(.42,.05,.3)),Hand=two((-.32,-.03,.02),(.46,-.08,.1)),End=two((-.34,-.06,-.13),(.48,-.16,.02)),
   UpLeg=two((-.05,.05,-.02),(.2,.05,-.02)),Leg=two((-.1,.0,-.42),(.27,.0,-.42)),Foot=two((-.15,.08,-.84),(.33,.08,-.84)),Toe=two((-.18,-.1,-.93),(.36,-.1,-.93)),
-  line=((-.27,.5,-.13),(-.33,0,-.06),(-.7,-.64,-.7)),r=.06,shield=((.516,-.145,.079),.36,(.859,-.417,.297)),part=True),
+  line=((-.31,.12,-.075),(-.33,0,-.06),(-.7,-.64,-.7)),r=.06,
+  # what sticks out behind the hand, through the cape
+  drop=lambda p: p.y>.12 and abs(p.y-.33)>.05 and near(p,V((-.27,.55,-.13)),V((-.33,0,-.06)))<.065,crumbs=lambda p: p.x<-.1 and p.y>.05 and p.z<.1,shield=((.516,-.145,.079),.36,(.859,-.417,.297)),part=True),
 'black-armored-knight':dict(out='boss1',foe=(16000,1024),cut=-.845,plate=-.78,fists=(-.3,.26),mid=[(0,-.05,.08),(0,-.05,.2),(0,-.05,.32),(0,-.04,.44),(0,-.03,.62),(0,-.07,.7),(0,-.09,.9)],
   Arm=sym(.24,-.02,.58),ForeArm=sym(.33,-.1,.35),Hand=sym(.1,-.34,.33),End=sym(.0,-.42,.36),
   UpLeg=sym(.13,-.05,0),Leg=sym(.17,-.08,-.38),Foot=sym(.2,.03,-.78),Toe=sym(.23,-.1,-.84),
@@ -76,8 +78,8 @@ M={
   hold=lambda p: 'Spine' if p.y>.07 and -.02<p.z<.35 and .15<abs(p.x)<.6 else None),
 'dark-elf-warrior':dict(out='rogue3',foe=(8000,512),mid=[(0,.02,.05),(0,.02,.17),(0,.02,.3),(0,.03,.43),(0,.02,.64),(0,0,.72),(0,0,.95)],
   Arm=sym(.22,.03,.58),ForeArm=two((-.3,.07,.32),(.36,.05,.33)),Hand=two((-.34,.0,.07),(.24,-.13,.2)),End=two((-.35,-.02,-.02),(.2,-.2,.17)),
-  UpLeg=sym(.11,0,0),Leg=sym(.2,0,-.42),Foot=sym(.28,.07,-.83),Toe=sym(.32,-.08,-.93),line=((-.35,.02,.0),(-.42,.08,-.05),(-.5,.16,-.17),(-.65,.29,-.32)),r=.035,
-  hold=lambda p: 'Hips' if min(near(p,a,b) for a,b in chain((.24,-.12,.13),(.3,-.04,.08),(.4,.055,-.05),(.52,.17,-.13),(.64,.27,-.15)))<.035 or near(p,V((.1,-.28,.27)),V((.16,-.25,.23)))<.03 else None),
+  UpLeg=sym(.11,0,0),Leg=sym(.2,0,-.42),Foot=sym(.28,.07,-.83),Toe=sym(.32,-.08,-.93),snug=.07,crumbs=lambda p: True,line=((-.35,.02,.0),(-.42,.08,-.05),(-.5,.16,-.17),(-.65,.29,-.32)),r=.035,
+  hold=lambda p: 'LeftHand' if min(near(p,a,b) for a,b in chain((.24,-.12,.13),(.3,-.04,.08),(.4,.055,-.05),(.52,.17,-.13),(.64,.27,-.15)))<(.035 if p.x<.33 else .07) or near(p,V((.1,-.28,.27)),V((.16,-.25,.23)))<.03 else None),
 'skeleton-warrior':dict(out='warrior1',foe=(7500,512),cut=-.85,mid=[(0,.08,.08),(0,.09,.2),(0,.08,.32),(0,.06,.44),(0,.0,.62),(0,-.1,.69),(0,-.14,.95)],
   Arm=sym(.23,.01,.56),ForeArm=two((-.34,.07,.33),(.3,.05,.38)),Hand=two((-.45,-.02,.13),(.42,-.13,.17)),End=two((-.52,-.12,.05),(.5,-.2,.1)),
   UpLeg=sym(.17,.02,.02),Leg=sym(.26,.0,-.37),Foot=sym(.3,.13,-.77),Toe=sym(.35,0,-.84),
@@ -85,7 +87,7 @@ M={
   shield=((.533,-.225,.099),.48,(.702,-.674,.231)),part=True),
 'medieval-knight-armor':dict(out='warrior3',foe=(7500,512),mid=[(0,.03,.25),(0,.03,.37),(0,.03,.5),(0,.03,.64),(0,.04,.86),(0,.04,.93),(0,.04,1.15)],
   Arm=sym(.27,.05,.8),ForeArm=sym(.36,.03,.42),Hand=sym(.37,-.08,.15),End=sym(.36,-.12,-.08),
-  UpLeg=sym(.13,0,.1),Leg=sym(.16,-.02,-.3),Foot=sym(.18,.07,-.82),Toe=sym(.2,-.1,-.92)),
+  UpLeg=sym(.13,0,.1),Leg=sym(.16,-.02,-.3),Foot=sym(.18,.07,-.82),Toe=sym(.2,-.1,-.92),crumbs=lambda p: True),
 'skeleton-mage-character':dict(out='mage1',foe=(7000,512),cut=-.85,mid=[(0,0,0),(0,.01,.12),(0,.02,.25),(0,.02,.38),(0,-.02,.54),(0,-.06,.62),(0,-.09,.88)],
   Arm=sym(.17,.02,.45),ForeArm=two((-.27,-.06,.28),(.3,0,.2)),Hand=two((-.4,-.33,.28),(.36,-.08,-.03)),End=two((-.46,-.42,.29),(.37,-.1,-.2)),
   UpLeg=sym(.1,0,-.05),Leg=sym(.14,0,-.45),Foot=sym(.17,.03,-.8),Toe=sym(.2,-.08,-.84),line=((-.383,-.279,-.86),(-.385,-.29,-.48),(-.408,-.31,-.24),(-.4,-.325,.1),(-.417,-.33,.36),(-.45,-.38,.6),(-.45,-.39,.95)),r=.045,top=(.5,.17)),
@@ -94,8 +96,10 @@ M={
   UpLeg=sym(.1,.07,-.02),Leg=sym(.13,.08,-.45),Foot=sym(.15,.1,-.83),Toe=sym(.18,-.05,-.92),line=((-.3,-.26,.2),(-.3,-.26,-.96)),r=.045),
 'dark-angel-with-black-wings':dict(out='mage3',foe=(8000,512),mid=[(0,.02,.0),(0,.02,.12),(0,.03,.25),(0,.03,.38),(0,.01,.54),(0,-.02,.62),(0,-.04,.85)],
   Arm=sym(.15,.02,.48),ForeArm=sym(.22,-.08,.25),Hand=sym(.08,-.28,.26),End=sym(.02,-.35,.27),
-  UpLeg=sym(.08,0,-.05),Leg=sym(.1,0,-.45),Foot=sym(.12,.02,-.78),Toe=sym(.12,-.12,-.82),line=((0,-.27,.1),(0,-.27,-.84)),r=.035,fists=(-.24,.19),
-  hold=lambda p: 'Spine02' if p.y>.085 and p.z>0 and (abs(p.x)>.22 or p.y>.15) else 'RightHand' if p.y<-.23 and -.03<p.z<.04 and abs(p.x)<.13 else None),
+  UpLeg=sym(.08,0,-.05),Leg=sym(.1,0,-.45),Foot=sym(.12,.02,-.78),Toe=sym(.12,-.12,-.82),line=((0,-.27,.27),(0,-.27,-.84)),r=.035,fists=(-.24,.19),
+  lined=(.02,((-.06,.17,.13),(.08,.155,.13),(.2,.145,.13),(.3,.14,.125),(.4,.14,.12),(.5,.13,.11))),
+  hold=lambda p: 'Spine02' if p.y>.085 and p.z>0 and (abs(p.x)>.22 or p.y>.15) else 'RightHand' if p.y<-.23 and -.03<p.z<.04 and abs(p.x)<.13
+    else ('LeftForeArm' if p.x>0 else 'RightForeArm') if p.y<-.155 and .04<=p.z<.37 and abs(p.x)>(.09 if p.y<-.24 and p.z>.19 else .055) else None),
 'ghost-character':dict(out='wraith1',foe=(6000,512),mid=[(0,.05,.0),(0,.03,.13),(0,.0,.27),(0,.0,.42),(0,.0,.6),(0,-.02,.68),(0,-.02,.95)],
   Arm=sym(.2,.02,.46),ForeArm=sym(.44,-.01,.43),Hand=sym(.66,-.05,.37),End=sym(.78,-.09,.2),UpLeg=sym(.06,.08,-.1),Leg=sym(.06,.1,-.45),Foot=sym(.04,.14,-.8),Toe=sym(.04,.1,-.88),
   hold=lambda p: 'Hips' if p.z<-.05 else None),
@@ -116,7 +120,7 @@ M={
   Arm=sym(.24,-.03,.23),ForeArm=sym(.42,-.03,.22),Hand=sym(.62,-.03,.21),End=sym(.8,-.03,.18),UpLeg=sym(.13,-.03,-.3),Leg=sym(.15,-.05,-.78),Foot=sym(.17,.0,-1.24),Toe=sym(.19,-.17,-1.3)),
 'minotaur-creature':dict(out='boss4',foe=(16000,1024),mid=[(0,.2,-.08),(0,.2,.08),(0,.2,.24),(0,.2,.4),(0,.08,.6),(0,-.1,.66),(0,-.25,.85)],
   Arm=sym(.38,.2,.52),ForeArm=sym(.58,.3,.2),Hand=sym(.58,.13,-.08),End=sym(.55,.03,-.28),UpLeg=sym(.19,.2,-.12),Leg=sym(.29,.14,-.45),Foot=sym(.28,.32,-.72),Toe=sym(.3,.15,-.93),
-  line=((-.57,.84,-.2),(-.57,-.7,-.19)),r=.05,hold=lambda p: 'RightHand' if p.y<-.08 and -.72<p.x<-.44 and p.z<.08 else None),
+  line=((-.545,.86,-.2),(-.548,-.7,-.195)),r=.062,hold=lambda p: 'RightHand' if p.y<-.08 and -.72<p.x<-.44 and p.z<.08 else None),
 'lich-undead-sorcerer':dict(out='boss5',foe=(16000,1024),mid=[(0,.08,-.02),(0,.08,.1),(0,.08,.23),(0,.08,.36),(0,.04,.56),(0,-.02,.63),(0,-.03,.9)],
   Arm=sym(.2,.05,.42),ForeArm=two((-.32,.0,.18),(.34,.05,.1)),Hand=two((-.41,-.3,.09),(.4,-.08,-.12)),End=two((-.43,-.4,.09),(.4,-.14,-.3)),
   UpLeg=sym(.1,.08,-.08),Leg=sym(.13,.05,-.48),Foot=sym(.16,.08,-.85),Toe=sym(.18,-.08,-.93),
@@ -166,6 +170,9 @@ def run(f):
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=.0002); bpy.ops.object.mode_set(mode='OBJECT')
     if 'cut' in c: # what it stands on
         bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=(0,0,c['cut']),plane_no=(0,0,1),clear_inner=True)
+        uv=bm.loops.layers.uv.active; new=bmesh.ops.holes_fill(bm,edges=[e for e in bm.edges if e.is_boundary and all(abs(v.co.z-c['cut'])<1e-4 for v in e.verts)],sides=0)['faces']
+        for fc in new: # soles
+            for l in fc.loops: l[uv].uv=next(x[uv].uv for x in l.vert.link_loops if x.face not in new).copy()
         if 'plate' in c: # what is left of it around his feet
             legs=[(V(c['Leg'][s]),V(c['Foot'][s])) for s in ('Left','Right')]+[(V(c['Foot'][s])+V((0,.05,0)),V(c['Toe'][s])) for s in ('Left','Right')]
             def off(p): return p.z<c['plate'] and min(near(p,a,b) for a,b in legs)>.115 and near(p,*map(V,c['line']))>.055
@@ -216,6 +223,9 @@ def run(f):
                 if p.y<-.1: w.pop(s+'Arm',None)
                 if not w: w={s+min(d,key=d.get):1}
             else: w={n:x for n,x in w.items() if n not in lows} or {min((k for k in seg if k not in lows),key=lambda k:near(p,*seg[k])):1}
+        if 'snug' in c and p.x>0 and not held and any(n.endswith(('ForeArm','Hand')) for n in w): # what only lies close to an arm
+            far=min(near(p,*seg[s+n]) for s in ('Left','Right') for n in ('ForeArm','Hand'))
+            if far>c['snug']: w={n:x for n,x in w.items() if not n.endswith(('ForeArm','Hand'))} or {min((k for k in seg if not k.endswith(('ForeArm','Hand'))),key=lambda k:near(p,*seg[k])):1}
         if held: w={held:1}
         elif not w:
             bare+=1; n=min(seg,key=lambda k:near(p,*seg[k])); w={n:1}
@@ -234,14 +244,15 @@ def run(f):
         if (any(low(x) and side(x)=='L' for x in k) and any(low(x) and side(x)=='R' for x in k)) or (any(low(x) for x in k) and any(side(x)=='B' for x in k)) or (len(held)>1 and any(h and low(h) for h in held) and any(side(x)=='B' for x in k)) or ('foe' in c and any(x[0] and low(x[0]) for x in m) and any(not x[0] and not low(x[1]) or not x[0] and 'ForeArm' in x[1] and 'RightHand' in held for x in m)): bad.append(fc)
     n=len(bad); rims={e for fc in bad for e in fc.edges}; bmesh.ops.delete(bm,geom=bad,context='FACES')
     if 'crumbs' in c: sweep(bm,80,c['crumbs'])
-    if 'near' in c: # cloth where an arm was stuck to it
+    if 'near' in c or 'lined' in c: # cloth where an arm was stuck to it
         uv=bm.loops.layers.uv.active; dl=bm.verts.layers.deform.active
         old=[v for v in bm.verts if v.link_loops and main[v.index][1] in ('Spine','Spine01','Spine02','Hips')]
-        cloth=min(old,key=lambda v:(v.co-V((.05,-.1,.2))).length).link_loops[0][uv].uv.copy(); rows=[]
-        for z,rx,ry in ((.12,.17,.12),(.25,.175,.125),(.36,.18,.13),(.46,.175,.125),(.54,.15,.1),(.6,.1,.07)):
+        deep,rings=c.get('lined',(.05,((.12,.17,.12),(.25,.175,.125),(.36,.18,.13),(.46,.175,.125),(.54,.15,.1),(.6,.1,.07))))
+        cloth=min(old,key=lambda v:(v.co-V((.05,-.1,.2) if 'near' in c else (.13,-.11,-.1))).length).link_loops[0][uv].uv.copy(); rows=[]
+        for z,rx,ry in rings:
             row=[]
             for k in range(20):
-                a=k/20*math.tau; v=bm.verts.new((math.cos(a)*rx,.05+math.sin(a)*ry,z)); q=min(old,key=lambda o:(o.co-v.co).length)
+                a=k/20*math.tau; v=bm.verts.new((math.cos(a)*rx,deep+math.sin(a)*ry,z)); q=min(old,key=lambda o:(o.co-v.co).length)
                 for g,x in q[dl].items():
                     if names[g] in MID: v[dl][g]=x
                 if not v[dl].items(): v[dl][G['Spine01'].index]=1

@@ -43,7 +43,7 @@ export const FOES: Partial<Record<EnemyId, FigureLook>> = {
   warrior3: {
     file: 'foes/warrior3', tall: 3.8, light: 1.3, free: true, arms: [
       { file: 'foes/waraxe', hand: 'r', at: [0, 0.4, 0], turn: [0, 0, Math.PI / 2], scale: 3, light: 0.8 },
-      { file: 'foes/greatshield', hand: 'l', at: [-0.7, 0, -0.2], turn: [Math.PI, 0, -Math.PI / 2], scale: 1.35, light: 0.7, part: 'shield' },
+      { file: 'foes/greatshield', hand: 'l', at: [-0.7, 0, 0.24], turn: [0, 0, -Math.PI / 2], scale: 1.35, light: 0.7, part: 'shield' },
       { attach: { shape: ghostFire, bone: 'head' }, hand: 'head', at: [0, -0.1, 0] },
     ],
   },

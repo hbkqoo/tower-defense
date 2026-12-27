@@ -28,7 +28,7 @@ export interface FigureLook extends Paint {
 }
 
 export const FIGURES: Partial<Record<HeroLookId, FigureLook>> = {
-  crusader: { file: 'heroes/crusader', tall: 3.4, light: 1.2, arms: [{ file: 'heroes/mace', hand: 'r', at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0xffb040 }, { file: 'heroes/tower-shield', hand: 'l', at: [-0.7, 0, -0.2], turn: [Math.PI, 0, -Math.PI / 2], scale: 1.1, glow: 0xffb040 }] },
+  crusader: { file: 'heroes/crusader', tall: 3.4, light: 1.2, arms: [{ file: 'heroes/mace', hand: 'r', at: [0, 0.45, 0], turn: [0, 0, Math.PI / 2], scale: 2, glow: 0xffb040 }, { file: 'heroes/tower-shield', hand: 'l', at: [-0.7, 0, 0.2], turn: [0, 0, -Math.PI / 2], scale: 1.1, glow: 0xffb040 }] },
   barbarian: { file: 'heroes/barbarian', tall: 3.2, light: 1.5, arms: (['r', 'l'] as const).map((hand) => ({ file: 'heroes/battle-axe', hand, at: [0, 0.4, 0], turn: [0, 0, Math.PI / 2], scale: 2.7, glow: 0x4ab0ff })) },
   sorceress: { file: 'heroes/sorceress', tall: 3.15, light: 1.5, dye: 0xd8301c, held: { way: [-0.08, 0.99, 0.08], as: 'y' } },
   amazon: { file: 'heroes/amazon', tall: 3.6, light: 1.15, held: { way: [0, 1, 0], as: 'y' } },
