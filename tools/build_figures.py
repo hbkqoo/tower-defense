@@ -227,8 +227,9 @@ def run(f):
         if 'snug' in c and p.x>0 and not held and any(n.endswith(('ForeArm','Hand')) for n in w): # what only lies close to an arm
             far=min(near(p,*seg[s+n]) for s in ('Left','Right') for n in ('ForeArm','Hand'))
             if far>c['snug']: w={n:x for n,x in w.items() if not n.endswith(('ForeArm','Hand'))} or {min((k for k in seg if not k.endswith(('ForeArm','Hand'))),key=lambda k:near(p,*seg[k])):1}
-        if 'wrist' in c and p.x<-.02 and p.z>.2 and p.y<-.12 and (held=='RightHand' or w.get('RightForeArm',0)+w.get('RightHand',0)>.5) and min(near(p,*seg['RightForeArm']),near(p,*seg['RightHand']))<c['wrist'][2]: # all around it: from the hand to the forearm little by little
-            t=max(0,min(1,(c['wrist'][0]+p.x)/(c['wrist'][0]-c['wrist'][1]))); held=None; w={n:x for n,x in (('RightHand',t),('RightForeArm',1-t)) if x>0}
+        s='Left' if p.x>0 else 'Right'
+        if 'wrist' in c and abs(p.x)>.02 and p.z>.2 and p.y<-.12 and (held==s+'Hand' or w.get(s+'ForeArm',0)+w.get(s+'Hand',0)>.5) and min(near(p,*seg[s+'ForeArm']),near(p,*seg[s+'Hand']))<c['wrist'][2]: # all around it: from the hand to the forearm little by little
+            t=max(0,min(1,(c['wrist'][0]-abs(p.x))/(c['wrist'][0]-c['wrist'][1]))); held=None; w={n:x for n,x in ((s+'Hand',t),(s+'ForeArm',1-t)) if x>0}
         if held: w={held:1}
         elif not w:
             bare+=1; n=min(seg,key=lambda k:near(p,*seg[k])); w={n:1}
@@ -246,6 +247,17 @@ def run(f):
         m=[main[v.index] for v in fc.verts]; k={x[1] for x in m}; held={x[0] for x in m}
         if (any(low(x) and side(x)=='L' for x in k) and any(low(x) and side(x)=='R' for x in k)) or (any(low(x) for x in k) and any(side(x)=='B' for x in k)) or (len(held)>1 and any(h and low(h) for h in held) and any(side(x)=='B' for x in k)) or ('foe' in c and any(x[0] and low(x[0]) for x in m) and any(not x[0] and not low(x[1]) or not x[0] and 'ForeArm' in x[1] and 'RightHand' in held for x in m)): bad.append(fc)
     n=len(bad); rims={e for fc in bad for e in fc.edges}; bmesh.ops.delete(bm,geom=bad,context='FACES')
+    if 'fists' in c: # two hands that were one lump: what was cut apart gets a skin of its own
+        uv=bm.loops.layers.uv.active; k=[e for e in rims if e.is_valid and e.is_boundary and all(v.co.y<c['fists'][0]+.12 and v.co.z>c['fists'][1]-.08 for v in e.verts)]
+        new=set()
+        for left in (True,False): # each hand by itself
+            part=[e for e in k if (main[e.verts[0].index][1].startswith('Left'))==left]
+            new|=set(x for x in bmesh.ops.triangle_fill(bm,edges=part,use_beauty=True)['geom'] if isinstance(x,bmesh.types.BMFace))
+        mid=(V(c['ForeArm']['Left'])+V(c['Hand']['Left']))/2; dark=min((v for v in bm.verts if v.link_loops),key=lambda v:(v.co-mid).length).link_loops[0][uv].uv.copy() # the colour of his sleeve
+        for fc in new:
+            fc.smooth=True
+            for l in fc.loops: l[uv].uv=dark
+        bmesh.ops.recalc_face_normals(bm,faces=list(new)); print('FISTS',len(k),len(new))
     if 'crumbs' in c: sweep(bm,80,c['crumbs'])
     if 'near' in c or 'lined' in c: # cloth where an arm was stuck to it
         uv=bm.loops.layers.uv.active; dl=bm.verts.layers.deform.active

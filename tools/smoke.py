@@ -342,7 +342,8 @@ async def campaign(r: Run, level: int, team: str = "first") -> None:
     await r.ev("__td.app.speed = 16")
     r.check("the game is won", await r.until("__td.app.game.phase === 'won'", 120), await r.ev("[__td.app.game.phase, 'lives', __td.app.game.lives, 'minutes', +(__td.app.game.time / 60).toFixed(1), 'most enemies', __most]"))
     await r.ev("__td.app.speed = 1")
-    r.check("victory screen", await r.until("document.querySelector('.overlay.won') && !document.querySelector('.overlay').hidden", 8))
+    # it comes after four seconds of drawn time, which on a busy computer passes more slowly
+    r.check("victory screen", await r.until("document.querySelector('.overlay.won') && !document.querySelector('.overlay').hidden", 25), await r.ev("[__td.app.endDelay, __td.app.paused]"))
     await r.pause(500)
     await r.shot("victory")
     best = await r.ev(f"JSON.parse(localStorage['td.progress']).clears['{level}/normal']")

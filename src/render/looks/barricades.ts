@@ -99,8 +99,9 @@ function thorns(): WallModel {
     ];
   };
   const some = (k: number[]) => row(7, (x, i) => (k.includes(i) ? thorn(x, i, 1 + jitter(i + 5) * 0.25) : []), 1.5);
-  const vine = (y: number, s: number): Shape => ({ geometry: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => new THREE.Vector3(-1.85 + i * 0.46, y + Math.sin(i * 1.7 + s) * 0.2, Math.cos(i * 1.9 + s) * 0.3))), 40, 0.085, 6), color: 0x4a4152, ...IRON });
-  const barbs = (y: number, s: number): Shape[] => row(10, (x, i) => [rod([x, y + jitter(i + s) * 0.3, 0.2], [x + jitter(i + s + 3) * 0.3, y + 0.1 + jitter(i + s) * 0.3, 0.72], 0.06, 0.005, 0x9a8ca8, IRON, 5)], 1.6);
+  const way = (y: number, s: number) => new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => new THREE.Vector3(-1.85 + i * 0.46, y + Math.sin(i * 1.7 + s) * 0.2, Math.cos(i * 1.9 + s) * 0.3)));
+  const vine = (y: number, s: number): Shape => ({ geometry: new THREE.TubeGeometry(way(y, s), 40, 0.085, 6), color: 0x4a4152, ...IRON });
+  const barbs = (y: number, s: number): Shape[] => row(10, (_, i) => { const p = way(y, s).getPointAt(0.06 + i * 0.098); return [rod([p.x, p.y, p.z], [p.x + jitter(i + s + 3) * 0.3, p.y + 0.12, p.z + 0.56], 0.065, 0.005, 0x9a8ca8, IRON, 5)]; });
   return { stay: [...some([1, 3, 5]), vine(0.38, 0), ...barbs(0.38, 0)], first: some([0, 4]), second: [...some([2, 6]), vine(0.82, 2), ...barbs(0.85, 4)] };
 }
 
@@ -134,7 +135,7 @@ function wagon(): WallModel {
     stay: [
       box([3.3, 0.14, 1.05], [0, 0.62, 0], OAK), ...[-1.05, 1.05].flatMap((x) => [...wheel(x, 0.6), ...wheel(x, -0.6)]),
       { geometry: placed(new THREE.CapsuleGeometry(0.56, 1.75, 4, 14).rotateZ(Math.PI / 2), [0, 1.12, 0]), color: 0x5a3430, ...IRON }, band(-0.75), band(0.75),
-      ...stake([-1.95, 0.5, 0.1], [-1.75, 1.35, 0.55], 0.1, LOG), ...stake([1.95, 0.5, 0.1], [1.75, 1.35, 0.55], 0.1, LOG),
+      ...[-1.58, 1.58].flatMap((x) => stake([x, 0.56, 0.2], [x * 1.12, 1.35, 0.7], 0.1, LOG)),
     ],
     first: [...spike(-1.2), ...spike(0.42), { geometry: placed(new THREE.CylinderGeometry(0.16, 0.22, 0.5, 9), [1.15, 1.85, 0]), color: DARK, ...IRON }],
     second: [...spike(-0.42), ...spike(1.2)],
