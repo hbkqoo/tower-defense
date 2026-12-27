@@ -14,7 +14,7 @@ from shot import ARGS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOUNDS = len(list((ROOT / "public/audio").glob("*.mp3")))
-AT_ONCE = 4
+AT_ONCE = 2
 TOWERS = ["ballista", "musket", "cannon", "axe", "catapult", "frost", "poison", "storm", "arcane", "holy"]
 START = '.go[data-a="start"]'
 CLEARED = json.dumps({"clears": {f"{i}/normal": {"stars": 2, "lives": 12, "time": 900, "kills": 200} for i in range(1, 6)}, "endless": {}})
