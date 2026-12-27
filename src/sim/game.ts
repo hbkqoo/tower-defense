@@ -1,12 +1,13 @@
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, combosOf, hpScale, isSkillPair,
-  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type FeatId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, FIRST_SKILLS, MAGE, RULES, SKILLS, SKILL_IDS, STEP, TARGETINGS, TOWERS, WALLS, combosOf, hpScale, isSkillPair,
+  type Branch, type ComboId, type DamageType, type Difficulty, type EnemyDef, type EnemyId, type FeatId, type Mode, type ShotKind, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats, type WallStats,
 } from './config';
 import { LOOT, LOOT_IDS, RARITY, SPOILS, lootDef, offersBefore, tune, type LootId } from './loot';
 import { Feats, type Feat } from './feats';
 import { Hero } from './hero';
 import { HERO, isHero, type HeroId } from './heroes';
 import { Squads, type Post, type Soldier } from './soldiers';
+import { Walls, type Barricade } from './walls';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId, type Wave } from './levels';
 
 /** carried: an axe brought it here from somebody else, and will not take it any further */
@@ -53,7 +54,7 @@ export interface Projectile {
   /** line attacks: who has been hit on this leg, and whether it is on its way back */
   struck: Set<Enemy> | null; back: boolean;
 }
-export interface Zone { id: number; x: number; z: number; r: number; dps: number; t: number; total: number; tower: Tower;
+export interface Zone { id: number; x: number; z: number; r: number; dps: number; t: number; total: number; /** null: left by a barricade */ tower: Tower | null;
   /** poisonous instead of burning: what a dose is made of, and seconds until the next one */
   poison: TowerStats | null; doseT: number;
 }
@@ -76,16 +77,18 @@ export type GameEvent =
   | { type: 'rally'; tower: Tower } | { type: 'blow'; soldier: Soldier; to: Enemy[] } | { type: 'struck'; enemy: Enemy; soldiers: Soldier[] } | { type: 'fallen'; soldier: Soldier; enemy: Enemy }
   | { type: 'hero'; state: 'sent' | 'fallen' | 'risen' | 'grown' | 'spent' } | { type: 'heroBlow'; to: Enemy[]; heavy: boolean } | { type: 'heroHurt'; enemy: Enemy } | { type: 'finish'; enemy: Enemy }
   | { type: 'ult'; to: Enemy[] } | { type: 'ultHit'; to: Enemy[] } | { type: 'stone'; x: number; z: number; t: number } | { type: 'crash'; x: number; z: number }
+  | { type: 'wall'; wall: Barricade; state: 'new' | 'upgraded' | 'repaired' } | { type: 'wallSold'; wall: Barricade; refund: number } | { type: 'wallHit'; wall: Barricade; enemy: Enemy } | { type: 'wallDown'; wall: Barricade; enemy: Enemy } | { type: 'blast'; x: number; z: number; r: number }
   | { type: 'offer'; loot: readonly LootId[] } | { type: 'loot'; id: LootId; towers: Tower[] } | { type: 'corpse'; x: number; z: number; r: number; to: { x: number; z: number }[] } | { type: 'phoenix'; lives: number };
 
 /** What the player did, and after how many steps. */
 type Action = [step: number, what: 'build', pad: number, kind: TowerKind] | [step: number, what: 'upgrade', pad: number, branch: Branch | null] | [step: number, what: 'sell', pad: number]
   | [step: number, what: 'target', pad: number, mode: Targeting] | [step: number, what: 'skill', id: SkillId, x: number, z: number] | [step: number, what: 'wave'] | [step: number, what: 'loot', id: LootId] | [step: number, what: 'rally', pad: number, x: number, z: number]
-  | [step: number, what: 'hero', x: number, z: number] | [step: number, what: 'ult'];
+  | [step: number, what: 'hero', x: number, z: number] | [step: number, what: 'ult']
+  | [step: number, what: 'wall', x: number, z: number] | [step: number, what: 'wallUp', id: number, branch: Branch] | [step: number, what: 'wallFix' | 'wallSell', id: number];
 export interface GameOptions { level: LevelId; difficulty: Difficulty; mode: Mode; seed: number; skills: SkillPair; /** null: nobody goes along */ hero: HeroId | null }
 /** The rules are deterministic, so a game is saved as what the player did; loading plays it again at full speed. */
 /** Raise it whenever the rules in this file change: a saved game is played again from its log. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 export interface SavedGame extends GameOptions { v: number; steps: number; log: Action[]; check: string }
 
 export class Game {
@@ -121,6 +124,7 @@ export class Game {
   enemies: Enemy[] = [];
   towers: Tower[] = [];
   readonly squads = new Squads(this);
+  readonly walls = new Walls(this);
   readonly feats = new Feats(this);
   readonly hero: Hero | null;
   projectiles: Projectile[] = [];
@@ -346,6 +350,61 @@ export class Game {
     return true;
   }
 
+  // ---- barricades --------------------------------------------------------
+  /** Bars the road at the place closest to this one. */
+  buildWall(x: number, z: number): Barricade | null {
+    if (this.over || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z) || this.gold < WALLS.base.cost) return null;
+    const wall = this.walls.place(x, z);
+    if (!wall) return null;
+    this.log.push([this.steps, 'wall', x, z]);
+    this.gold -= wall.stats.cost;
+    this.emit({ type: 'wall', wall, state: 'new' });
+    return wall;
+  }
+  upgradeWall(wall: Barricade, branch: Branch | null = wall.branch): boolean {
+    const option = this.walls.upgradesOf(wall).find((o) => o.branch === branch);
+    if (this.over || !this.walls.all.includes(wall) || !option || this.gold < option.stats.cost) return false;
+    this.log.push([this.steps, 'wallUp', wall.id, option.branch]);
+    this.gold -= option.stats.cost;
+    this.walls.upgrade(wall, option);
+    this.emit({ type: 'wall', wall, state: 'upgraded' });
+    return true;
+  }
+  repairWall(wall: Barricade): boolean {
+    const cost = this.walls.repairCost(wall);
+    if (this.over || !this.walls.all.includes(wall) || !this.walls.canRepair(wall) || this.gold < cost) return false;
+    this.log.push([this.steps, 'wallFix', wall.id]);
+    this.gold -= cost;
+    wall.hp = wall.stats.hp;
+    this.emit({ type: 'wall', wall, state: 'repaired' });
+    return true;
+  }
+  wallValue(wall: Barricade): number { return this.walls.refund(wall, RULES.sellRefund); }
+  sellWall(wall: Barricade): boolean {
+    if (this.over || !this.walls.all.includes(wall)) return false;
+    this.log.push([this.steps, 'wallSell', wall.id]);
+    const refund = this.wallValue(wall);
+    this.gold += refund;
+    this.walls.remove(wall);
+    this.emit({ type: 'wallSold', wall, refund });
+    return true;
+  }
+  /** Oil that goes up in flames. */
+  explode(x: number, z: number, s: WallStats): void {
+    const r = s.radius!;
+    this.emit({ type: 'blast', x, z, r });
+    for (const e of [...this.enemies]) {
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (!this.hittable(e) || d > r + e.def.radius * 0.5) continue;
+      this.damage(e, s.blast! * (1 - 0.4 * Math.min(1, d / r)), 'magic', null);
+      if (!e.dead) this.applyEffects(e, s, null);
+    }
+    if (!s.zoneTime) return;
+    const zone: Zone = { id: this.nextId++, x, z, r: r * 0.85, dps: s.burnDps!, t: s.zoneTime, total: s.zoneTime, tower: null, poison: null, doseT: 0 };
+    this.zones.push(zone);
+    this.emit({ type: 'zone', zone });
+  }
+
   /** x, z only matter for those that are aimed. */
   useSkill(id: SkillId, x = 0, z = 0): boolean {
     if (!this.canUse(id) || !(Math.abs(x) <= BOUNDS.x && Math.abs(z) <= BOUNDS.z)) return false;
@@ -418,6 +477,11 @@ export class Game {
     if (a[1] === 'hero') return this.sendHero(a[2], a[3]);
     if (a[1] === 'ult') return this.useUlt();
     if (a[1] === 'build') return !!this.build(a[2], a[3]);
+    if (a[1] === 'wall') return !!this.buildWall(a[2], a[3]);
+    if (a[1] === 'wallUp' || a[1] === 'wallFix' || a[1] === 'wallSell') {
+      const wall = this.walls.all.find((w) => w.id === a[2]);
+      return !!wall && (a[1] === 'wallUp' ? this.upgradeWall(wall, a[3]) : a[1] === 'wallFix' ? this.repairWall(wall) : this.sellWall(wall));
+    }
     const tower = this.towerAt(a[2]);
     if (!tower) return false;
     if (a[1] === 'rally') return this.rally(tower, a[3], a[4]);
@@ -426,7 +490,7 @@ export class Game {
 
   private check(): string {
     const sum = (f: (e: Enemy) => number) => Math.round(this.enemies.reduce((n, e) => n + f(e), 0) * 100);
-    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), Math.round(this.squads.all.reduce((n, s) => n + s.hp + s.x, 0) * 100), [...this.loot].join(), this.offer?.join(), this.hero && Math.round((this.hero.hp + this.hero.dist + this.hero.xp + this.hero.wait) * 100)].join('|');
+    return [this.gold, this.lives, this.wave, this.kills, this.seed, this.towers.length, this.enemies.length, sum((e) => e.hp + e.shield), sum((e) => e.dist), Math.round(this.squads.all.reduce((n, s) => n + s.hp + s.x, 0) * 100), [...this.loot].join(), this.offer?.join(), Math.round(this.walls.all.reduce((n, w) => n + w.hp + w.dist, 0) * 100), this.hero && Math.round((this.hero.hp + this.hero.dist + this.hero.xp + this.hero.wait) * 100)].join('|');
   }
 
   // ------------------------------------------------------------------ simulation
@@ -462,6 +526,7 @@ export class Game {
     this.strikes = this.strikes.filter((s) => s.t > 0);
     for (const t of this.towers) this.stepTower(t, dt);
     this.squads.step(dt);
+    this.walls.step(dt);
     this.hero?.step(dt);
     for (const p of this.projectiles) { if (p.struck) this.stepLine(p, dt); else this.stepProjectile(p, dt); }
     this.projectiles = this.projectiles.filter((p) => p.t < p.duration);
@@ -541,6 +606,7 @@ export class Game {
       e.dist = Math.max(0, e.dist - d);
       e.push -= d;
     } else e.dist = this.stopped(e, e.dist + this.speedOf(e) * dt);
+    if (e.dead) return; // a lord in the flames of the barricade that he broke
     this.place(e);
     if (this.feats.charging(e)) this.feats.charge(e);
     if (e.castT > 0 && e.freezeT <= 0 && e.stunT <= 0) { e.castT -= dt; if (e.castT <= 0) this.finishCast(e); }
@@ -590,7 +656,7 @@ export class Game {
       const wait = this.waitAt(g, e);
       if (wait !== null) to = Math.min(to, Math.max(e.dist, wait) + speed * Math.max(0, time - g.t));
     }
-    to = this.squads.limit(e, to);
+    to = this.walls.limit(e, this.squads.limit(e, to));
     return this.hero?.limit(e, to) ?? to;
   }
 
@@ -608,7 +674,7 @@ export class Game {
       if (!g.held.has(e)) { g.held.set(e, wait); this.emit({ type: 'guard', guard: g, state: 'hold', enemy: e }); }
       to = Math.max(e.dist, wait);
     }
-    to = this.squads.hold(e, to);
+    to = this.walls.hold(e, this.squads.hold(e, to));
     return this.hero?.hold(e, to) ?? to;
   }
 

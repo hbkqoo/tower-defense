@@ -3,12 +3,13 @@ import { starsOf, unfinished, type Progress } from '../progress';
 import { HERO_COLOR } from '../render/looks/heroes';
 import type { Gpu, QualityName } from '../render/quality';
 import {
-  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, SKILLS, SKILL_IDS, TARGETINGS, TOWERS, TOWER_KINDS, combosOf, isSkillPair, FIRST_SKILLS, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats,
+  BRANCHES, COMBOS, DIFFICULTIES, ENEMIES, FEATS, SKILLS, SKILL_IDS, TARGETINGS, TOWERS, TOWER_KINDS, WALL, WALLS, combosOf, isSkillPair, FIRST_SKILLS, type Branch, type ComboId, type Difficulty, type EnemyDef, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind, type TowerStats, type WallStats,
 } from '../sim/config';
 import type { Enemy, Game, Tower } from '../sim/game';
 import { FIRST_HERO, HERO, HEROES, HERO_IDS, isHero, type HeroId } from '../sim/heroes';
 import { LEVELS, LEVEL_IDS, type LevelId } from '../sim/levels';
 import type { LootId } from '../sim/loot';
+import type { Barricade } from '../sim/walls';
 import { store } from '../storage';
 import { ICON, SKILL_ICON, TOWER_ICON, face } from './icons';
 import { lootCards, lootList, lootRow } from './loot';
@@ -16,11 +17,14 @@ import { lootCards, lootList, lootRow } from './loot';
 export interface HudActions {
   choose(level: LevelId): void; start(difficulty: Difficulty, mode: Mode, skills: SkillPair, hero: HeroId): void; resume(): void; title(): void; next(): void;
   callWave(): void; build(pad: number, kind: TowerKind): void; upgrade(t: Tower, b: Branch): void; sell(t: Tower): void; target(t: Tower, m: Targeting): void; rally(t: Tower): void; /** says where the hero is to go */ order(): void; /** his great blow */ ult(): void; skill(id: SkillId): void; loot(id: LootId): void;
-  preview(kind: TowerKind | null): void; previewUpgrade(s: TowerStats | null): void;
+  preview(kind: TowerKind | null): void; /** how far it would reach */ previewUpgrade(range: number | null): void;
+  placeWall(): void; upgradeWall(w: Barricade, b: Branch): void; repairWall(w: Barricade): void; sellWall(w: Barricade): void;
   close(): void; pause(): void; speed(): void; mute(): void; restart(): void; quality(q: QualityName): void; volume(channel: Channel, v: number): void;
   /** the player has just been told about this combo */
   told(id: ComboId): void;
 }
+/** What a panel is open for: a place for a tower, a tower, a barricade, or a place on the road for one. */
+export interface Selection { pad: number; tower: Tower | null; wall?: Barricade; site?: { x: number; z: number } }
 export interface HudInfo { backend: string; gpu: Gpu; quality: QualityName; volume: Record<Channel, number>; muted: boolean }
 
 const el = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string): T => {
@@ -53,7 +57,7 @@ export class Hud {
   private toasts: { title: string; text: string; icon: string; tone: string; foe?: string; combo?: ComboId }[] = [];
   private last: Record<string, string> = {};
   private game: Game | null = null;
-  private selected: { pad: number; tower: Tower | null } | null = null;
+  private selected: Selection | null = null;
   /** the window width for which the description of the towers has its height */
   private aboutFor = 0;
   /** touch: the tower that was tapped once and is built with the next tap */
@@ -89,7 +93,7 @@ export class Hud {
         <div class="next-list"></div>
         <button class="call" data-a="call"><span class="call-title"></span><span class="call-sub"></span></button>
       </div>
-      <div class="help"><span class="fine">左鍵 選塔位　右鍵 派英雄　右鍵拖曳 旋轉　滾輪 縮放　WASD 移動</span><span class="coarse">點一下 選塔位　單指 旋轉　雙指 縮放</span></div>
+      <div class="help"><span class="fine">左鍵 選塔位、放路障　右鍵 派英雄　右鍵拖曳 旋轉　滾輪 縮放　WASD 移動</span><span class="coarse">點一下 選塔位、放路障　單指 旋轉　雙指 縮放</span></div>
       <div class="floaters"></div>
       <div class="panel" hidden></div>
       <div class="loot" hidden></div>
@@ -116,7 +120,7 @@ export class Hud {
 
   // ---- input -------------------------------------------------------------
   private onClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-rally],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick],[data-hero],[data-loot]');
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a],[data-build],[data-up],[data-sell],[data-q],[data-target],[data-rally],[data-level],[data-difficulty],[data-mode],[data-foe],[data-skill],[data-pick],[data-hero],[data-loot],[data-wall],[data-fix]');
     if (!b) return;
     const d = b.dataset;
     if (d.build && this.selected) {
@@ -128,7 +132,11 @@ export class Hud {
     if (b.getAttribute('aria-disabled') === 'true') return;
     // after an upgrade other buttons lie under the pointer: a double click must not buy a branch or sell the tower as well
     const again = e.detail > 1 || performance.now() - this.panelAt < 350;
-    const t = this.selected?.tower;
+    const t = this.selected?.tower, w = this.selected?.wall;
+    if (d.wall !== undefined) { if (!again) this.act.placeWall(); return; }
+    if (d.fix !== undefined && w) { if (!again) this.act.repairWall(w); return; }
+    if (d.up !== undefined && w) { if (!again) this.act.upgradeWall(w, d.up as Branch); return; }
+    if (d.sell !== undefined && w) { if (!again) this.act.sellWall(w); return; }
     if (d.up !== undefined && t) { if (!again) this.act.upgrade(t, d.up as Branch); return; }
     if (d.sell !== undefined && t) { if (!again) this.act.sell(t); return; }
     if (d.rally !== undefined && t) { this.act.rally(t); return; }
@@ -164,16 +172,19 @@ export class Hud {
     this.act.preview(kind);
     this.describe(kind);
     const t = this.selected?.tower;
-    const option = t && b?.dataset.up !== undefined ? this.game?.upgradesOf(t).find((o) => o.branch === b.dataset.up) : null;
-    this.act.previewUpgrade(option?.stats ?? null);
+    const w = this.selected?.wall, up = b?.dataset.up;
+    const reach = up === undefined ? null : t ? this.game?.upgradesOf(t).find((o) => o.branch === up)?.stats.range : w ? this.game?.walls.upgradesOf(w).find((o) => o.branch === up)?.stats.radius : null;
+    this.act.previewUpgrade(reach ?? null);
   }
 
   // ---- panels ------------------------------------------------------------
-  select(sel: { pad: number; tower: Tower | null } | null): void { this.selected = sel; this.panelKey = ''; this.armed = null; if (!sel) this.panel.hidden = true; }
+  select(sel: Selection | null): void { this.selected = sel; this.panelKey = ''; this.armed = null; if (!sel) this.panel.hidden = true; }
 
   private renderPanel(g: Game): void {
     const sel = this.selected;
     if (!sel) return;
+    if (sel.wall) { this.renderWall(g, sel.wall); return; }
+    if (sel.site) { this.renderSite(g, sel.site); return; }
     const t = sel.tower;
     const key = t ? `t${t.id}/${t.level}` : `p${sel.pad}`;
     if (key !== this.panelKey) {
@@ -194,6 +205,55 @@ export class Hud {
     if (h.textContent !== haste) h.textContent = haste;
     if (t.stats.soldiers) this.showMen(g, t);
     for (const b of this.panel.querySelectorAll<HTMLElement>('[data-target]')) { const on = b.dataset.target === t.targeting; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  }
+
+  /** A place on the road: what can stand there, or why nothing can. */
+  private renderSite(g: Game, { x, z }: { x: number; z: number }): void {
+    const s = WALLS.base;
+    if (this.panelKey !== 'site') {
+      this.panelKey = 'site';
+      this.panel.className = 'panel tower wall';
+      this.panel.innerHTML = `<header><span class="ico">${ICON.wall}</span><div><b>路障</b><small>最多同時 ${WALL.max} 個</small></div><button class="x" data-a="close" title="關閉">×</button></header>
+        <button class="up" data-wall><kbd>1</kbd><div><b>${s.name}</b><small>${s.desc}生命 ${s.hp}，放好後可以升級。</small></div><span class="cost">${ICON.gold}${s.cost}</span></button><p class="why" role="status"></p>`;
+      this.panel.hidden = false;
+    }
+    const spot = g.walls.spot(x, z), wait = Math.ceil(g.walls.wait);
+    const why = !spot || spot.trouble === 'near' ? '離另一個路障太近' : spot.trouble === 'full' ? (wait ? `備料中，再 ${wait} 秒` : `已經有 ${WALL.max} 個路障`) : g.gold < s.cost ? '金幣不夠' : '';
+    const p = el(this.panel, '.why'), off = String(!!why), b = el(this.panel, '[data-wall]');
+    if (p.textContent !== why) p.textContent = why;
+    if (b.getAttribute('aria-disabled') !== off) b.setAttribute('aria-disabled', off);
+  }
+
+  private renderWall(g: Game, w: Barricade): void {
+    const key = `w${w.id}/${w.level}`, s = w.stats, rebuilt = key !== this.panelKey;
+    if (rebuilt) {
+      if (this.panelKey.startsWith(`w${w.id}/`)) this.panelAt = performance.now(); // just upgraded
+      this.panelKey = key;
+      const options = g.walls.upgradesOf(w);
+      this.panel.className = 'panel tower wall';
+      this.panel.innerHTML = `<header><span class="ico">${ICON.wall}</span><div><b>${s.name}</b><small>路障　第 ${w.level} 級</small></div><button class="x" data-a="close" title="關閉">×</button></header>
+        <dl>${wallRows(s)}</dl>
+        <div class="target squad"><div class="men" role="img"><i><b></b></i></div><button class="rally" data-fix title="修好它（Z）">${ICON.mend}<span></span><kbd>Z</kbd></button></div>
+        ${options.length > 1 ? '<p class="choose">三條路線選一條，之後不能更換</p>' : ''}${options.map((o, i) => `<button class="up" data-up="${o.branch}" data-cost="${o.stats.cost}"><kbd>${i + 1}</kbd><div><b>${o.stats.name}${options.length > 1 ? `<i>→ ${WALLS.paths[o.branch][1].name}</i>` : ''}</b><small>生命 ${s.hp} → ${o.stats.hp}。${o.stats.desc}</small></div><span class="cost">${ICON.gold}${o.stats.cost}</span></button>`).join('') || '<p class="max">已達最高等級</p>'}
+        <button class="sell" data-sell><kbd>X</kbd><span class="wide"></span><span class="tight"></span></button>`;
+      this.panel.hidden = false;
+    }
+    for (const b of this.panel.querySelectorAll<HTMLElement>('[data-cost]')) {
+      const off = String(g.gold < Number(b.dataset.cost));
+      if (b.getAttribute('aria-disabled') !== off) b.setAttribute('aria-disabled', off);
+    }
+    const cost = g.walls.repairCost(w), whole = w.hp >= s.hp, value = g.wallValue(w), life = Math.max(1, Math.ceil(w.hp));
+    const now = [life, cost, value, g.walls.canRepair(w), g.gold >= cost].join();
+    if (rebuilt) this.panel.dataset.now = '';
+    if (this.panel.dataset.now === `${key} ${now}`) return;
+    this.panel.dataset.now = `${key} ${now}`;
+    el(this.panel, '.men').setAttribute('aria-label', `生命 ${life} / ${s.hp}`);
+    el(this.panel, '.men b').style.width = `${(w.hp / s.hp) * 100}%`;
+    el(this.panel, '.life').textContent = `${life} / ${s.hp}`;
+    el(this.panel, '[data-fix] span').textContent = whole ? '完好' : g.walls.canRepair(w) ? `修理 ${cost}` : '戰鬥中';
+    el(this.panel, '[data-fix]').setAttribute('aria-disabled', String(!g.walls.canRepair(w) || g.gold < cost));
+    el(this.panel, '.sell .wide').textContent = `拆除，取回 ${value} 金幣`;
+    el(this.panel, '.sell .tight').textContent = `拆除 +${value}`;
   }
 
   /** How the soldiers are: a bar for each, or how long until the next one comes. */
@@ -551,7 +611,7 @@ export class Hud {
       <div class="resume-box"></div><div class="levels"></div><div class="options"></div><div class="showcase"></div></div><div class="side"><div class="party"></div><div class="kit"></div>
       <button class="go" data-a="start" aria-disabled="true">載入中…</button><p class="note replace" hidden>開始新的一局，會取代上次的進度。</p>
       <p class="gpu-note" hidden></p>
-      <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔</li><li><kbd>右鍵</kbd>派英雄</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd><kbd>H</kbd>技能</li><li><kbd>C</kbd><kbd>V</kbd>英雄、大招</li></ul>
+      <ul class="keys fine"><li><kbd>左鍵</kbd>選塔位、蓋塔；點路面放路障</li><li><kbd>右鍵</kbd>派英雄</li><li><kbd>右鍵拖曳</kbd>旋轉</li><li><kbd>滾輪</kbd>縮放</li><li><kbd>W A S D</kbd>移動</li><li><kbd>空白鍵</kbd>暫停</li><li><kbd>F</kbd>加速</li><li><kbd>N</kbd>下一波</li><li><kbd>G</kbd><kbd>H</kbd>技能</li><li><kbd>C</kbd><kbd>V</kbd>英雄、大招</li></ul>
       <p class="keys coarse">點一下選塔位　單指旋轉　雙指縮放與移動</p></div></div><button class="corner" data-a="mute" title="靜音（M）">${this.info.muted ? ICON.mute : ICON.sound}</button>`;
     this.renderTitle();
     if (!this.info.gpu.integrated) return;
@@ -704,6 +764,15 @@ function gained(t: Tower, s: TowerStats): string {
   return combosOf(t.kind, s).filter((c) => !had.has(c.id)).map((c) => `<em class="${c.id}" title="${COMBOS[c.id].desc}">新連攜「${COMBOS[c.id].name}」</em>`).join('');
 }
 
+function wallRows(s: WallStats): string {
+  const rows: [string, string][] = [['生命', '']];
+  if (s.mend) rows.push(['沒被攻擊時修復', `每秒 ${pct(s.mend)}`]);
+  if (s.thorns) rows.push(['刺傷攻擊者', fmt(s.thorns)]);
+  if (s.slow) rows.push(['減速', `${pct(s.slow)}，${fmt(s.slowTime!)} 秒`]);
+  if (s.blast) rows.push(['爆炸傷害', fmt(s.blast)], ['爆炸範圍', fmt(s.radius!)], ['燃燒', `每秒 ${fmt(s.burnDps!)}，${fmt(s.burnTime!)} 秒`]);
+  if (s.zoneTime) rows.push(['燃燒地面', `${fmt(s.zoneTime)} 秒`]);
+  return rows.map(([k, v], i) => `<dt>${k}</dt><dd${i ? '' : ' class="life"'}>${v}</dd>`).join('');
+}
 function statRows(s: TowerStats): string {
   const kind = s.type === 'magic' ? '魔法' : '物理';
   const rows: [string, string][] = s.attack === 'beam'

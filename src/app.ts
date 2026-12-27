@@ -23,14 +23,17 @@ import { TOWER_LOOKS } from './render/towers';
 import { TowerViews } from './render/towers/views';
 import { Workshop } from './render/towers/workshop';
 import { setGround } from './render/vfx/ground';
+import { WallViews } from './render/walls';
 import type { World } from './render/world';
 import { COMBOS, ENEMIES, FEATS, FIRST_SKILLS, SKILLS, TOWER_KINDS, type BossId, type Branch, type ComboId, type Difficulty, type EnemyId, type Mode, type SkillId, type SkillPair, type Targeting, type TowerKind } from './sim/config';
 import { Game, type Enemy, type GameEvent, type Tower } from './sim/game';
 import { FIRST_HERO, HERO, type HeroId } from './sim/heroes';
 import { BOUNDS, LEVELS, ROAD, waveOf, type Level, type LevelId } from './sim/levels';
 import { LOOT, lootDef, type LootId } from './sim/loot';
+import type { Barricade } from './sim/walls';
 import { store } from './storage';
-import { Hud } from './ui/hud';
+import { Hud, type Selection } from './ui/hud';
+import { ICON } from './ui/icons';
 
 const SPEEDS = [1, 2, 3];
 /** Waves after which every enemy of endless mode has been seen, the five lords in turn included. */
@@ -66,6 +69,7 @@ export class App {
   readonly feats = new FeatViews();
   readonly soldiers: SoldierViews;
   readonly heroes: HeroView;
+  readonly walls: WallViews;
   readonly camera: CameraRig;
   readonly audio = new GameAudio();
   readonly hud: Hud;
@@ -77,6 +81,9 @@ export class App {
   started = false;
   private readonly show: Show;
   private selected = -1;
+  /** what else a panel can be open for: a barricade, or a place on the road for one */
+  private wall: Barricade | null = null;
+  private site: { x: number; z: number } | null = null;
   private hover = -1;
   private wantKind: TowerKind | null = null;
   private upgradeRange: number | null = null;
@@ -114,13 +121,14 @@ export class App {
     this.guards = new GuardViews(factory);
     this.soldiers = new SoldierViews(factory);
     this.heroes = new HeroView(factory);
-    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group, this.soldiers.group, this.heroes.group, this.feats.group);
+    this.walls = new WallViews(workshop);
+    stage.scene.add(this.fx.group, this.shots.group, this.towers.group, this.enemies.group, this.guards.group, this.soldiers.group, this.heroes.group, this.feats.group, this.walls.group);
     const canvas = stage.renderer.domElement;
     this.camera = new CameraRig(stage.camera, canvas);
     this.hud = new Hud(document.getElementById('ui')!, {
       choose: (level) => void this.open(level), start: (difficulty, mode, skills, hero) => this.start(difficulty, mode, skills, hero), resume: () => void this.resume(), title: () => this.toTitle(), next: () => void this.nextLevel(),
       callWave: () => this.callWave(), build: (pad, kind) => this.build(pad, kind), upgrade: (t, b) => this.upgrade(t, b), sell: (t) => this.sell(t), target: (t, m) => this.setTargeting(t, m), skill: (id) => this.skill(id), rally: (t) => this.rally(t), order: () => this.order(), ult: () => this.ult(), loot: (id) => this.loot(id),
-      preview: (k) => { this.wantKind = k; }, previewUpgrade: (s) => { this.upgradeRange = s?.range ?? null; }, close: () => this.select(-1), pause: () => this.togglePause(),
+      preview: (k) => { this.wantKind = k; }, previewUpgrade: (range) => { this.upgradeRange = range; }, placeWall: () => this.placeWall(), upgradeWall: (w, b) => { if (!this.paused && this.game.upgradeWall(w, b)) { this.upgradeRange = null; this.flush(); } }, repairWall: (w) => this.repairWall(w), sellWall: (w) => this.sellWall(w), close: () => this.select(-1), pause: () => this.togglePause(),
       speed: () => this.cycleSpeed(), mute: () => this.hud.setMuted(this.audio.toggleMute()), restart: () => this.restart(),
       quality: (q) => this.changeQuality(q), volume: (c, v) => this.audio.setVolume(c, v),
       told: (id) => { this.known.add(id); store.set('td.combos', [...this.known].join()); },
@@ -157,7 +165,7 @@ export class App {
     const last = Number(store.get('td.level')) as LevelId;
     const level = this.again ? unfinished.peek()!.level : LEVELS[last] ? last : 1;
     this.hud.choose(level);
-    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples(), ...this.feats.samples(), ...this.soldiers.samples(), ...this.heroes.samples()];
+    const more = () => [...this.fx.rehearse(), ...this.shots.samples(), ...this.towers.samples(), ...this.guards.samples(), ...this.feats.samples(), ...this.soldiers.samples(), ...this.heroes.samples(), ...this.walls.samples()];
     try { await this.bring(level, more); } catch (e) {
       if (level === 1) throw e;
       console.error(e); // one map that cannot be loaded must not keep the others shut
@@ -279,6 +287,7 @@ export class App {
     if (left?.mode === 'endless') this.record(Game.restore(left)); // it is given up now
     this.begin(new Game({ level: this.world.level.id, difficulty, mode, skills, hero, seed: Date.now() >>> 0 }));
     this.hud.toast('選一塊發光的石台', '在路邊築塔，準備好後按右下角開始第 1 波。');
+    this.hud.toast('點路面可以放路障', '便宜，能擋住敵人，也能升級。', ICON.wall);
     this.hud.toast(this.game.hero!.def.name, matchMedia('(pointer: coarse)').matches ? '點一下英雄，再點要守的路段。打倒敵人就會升級。' : '右鍵點路面，派英雄去那裡守著。打倒敵人就會升級。', this.hud.portrait(hero));
   }
 
@@ -318,6 +327,7 @@ export class App {
     if (!game) { unfinished.drop(saved); this.hud.lostSave(); return; }
     this.begin(game);
     for (const t of game.towers) this.towers.place(t, 'quiet');
+    for (const w of game.walls.all) this.walls.place(w, 'quiet', this.show);
     for (const e of game.enemies) { this.enemies.spawn(e, e.revived); this.seen.add(e.def.id); announce(this.show, e, game.level); }
     for (const z of game.zones) this.fx.addZone(z);
     for (const p of game.projectiles) { const v = this.towers.view(p.tower); if (v) this.shots.resume(v, p); }
@@ -366,6 +376,7 @@ export class App {
     this.feats.clear();
     this.soldiers.clear();
     this.heroes.clear();
+    this.walls.clear();
     this.fx.clear();
     this.hud.reset();
     this.seen.clear();
@@ -414,6 +425,13 @@ export class App {
   }
   upgrade(t: Tower, b: Branch): void { if (!this.paused && this.game.upgrade(t, b)) { this.upgradeRange = null; this.flush(); } }
   sell(t: Tower): void { if (!this.paused && this.game.sell(t)) { this.flush(); this.select(-1); } }
+  placeWall(): void {
+    if (this.paused || !this.site || !this.game.buildWall(this.site.x, this.site.z)) return;
+    this.flush();
+    this.select(-1);
+  }
+  repairWall(w: Barricade): void { if (!this.paused && this.game.repairWall(w)) this.flush(); }
+  sellWall(w: Barricade): void { if (!this.paused && this.game.sellWall(w)) { this.flush(); this.select(-1); } }
   setTargeting(t: Tower, m: Targeting): void { if (!this.paused && this.game.setTargeting(t, m)) this.audio.play('click'); }
   cycleSpeed(): void { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; }
   togglePause(): void {
@@ -426,12 +444,21 @@ export class App {
   private get over(): boolean { return this.game.phase === 'won' || this.game.phase === 'lost'; }
 
   select(pad: number): void {
-    this.selected = pad;
+    this.openPanel(pad < 0 ? null : { pad, tower: this.game.towerAt(pad) ?? null });
+  }
+  private selectWall(wall: Barricade): void { this.openPanel({ pad: -1, tower: null, wall }); }
+  private selectSite(site: { x: number; z: number }): void { this.openPanel({ pad: -1, tower: null, site }); }
+  private openPanel(what: Selection | null): void {
+    this.selected = what?.pad ?? -1;
+    this.wall = what?.wall ?? null;
+    this.site = what?.site ?? null;
     this.wantKind = null;
     this.upgradeRange = null;
-    this.hud.select(pad < 0 ? null : { pad, tower: this.game.towerAt(pad) ?? null });
-    if (pad >= 0) { this.aim(null); this.audio.play('click'); }
+    this.hud.select(what);
+    if (what) { this.aim(null); this.audio.play('click'); }
   }
+  /** Some panel is open. */
+  private get picked(): boolean { return this.selected >= 0 || !!this.wall || !!this.site; }
 
   /** Some skills work everywhere at once. For the others the player first says where; the same button again calls that off. */
   skill(id: SkillId): void {
@@ -500,11 +527,26 @@ export class App {
     }
     return -1;
   }
+  /** The barricade the pointer is on. */
+  private pickWall(): Barricade | null {
+    const r = this.ray();
+    if (!r || r.direction.y >= -0.01 || !this.game.walls.all.length) return null;
+    for (let y = 1.6; y >= 0; y -= 0.4) {
+      const t = (y - r.origin.y) / r.direction.y, w = this.game.walls.at(r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t);
+      if (w) return w;
+    }
+    return null;
+  }
   private clickBoard(): void {
     if (!this.started || this.paused || this.over || this.game.offer) return;
     if (this.aiming) { if (!this.touch) this.strike(); return; }
     if (this.onHero()) { this.order(); return; }
-    const p = this.pick();
+    const p = this.pick(), wall = p < 0 ? this.pickWall() : null;
+    if (wall) { if (wall === this.wall) this.select(-1); else this.selectWall(wall); return; }
+    if (p < 0 && (!this.picked || this.site)) { // on the road: here could be a barricade. With another panel open the click only closes that one.
+      const g = this.ground(), spot = g && this.game.walls.spot(g.x, g.z);
+      if (spot) { this.selectSite({ x: spot.post.x, z: spot.post.z }); return; }
+    }
     this.select(p === this.selected ? -1 : p);
   }
   private onKey(e: KeyboardEvent): void {
@@ -515,7 +557,7 @@ export class App {
     if (e.code === 'Space' && (e.repeat || !this.over || !this.hud.overlayOpen)) e.preventDefault();
     if (e.repeat) return;
     if (e.code === 'Space') { this.togglePause(); return; }
-    if (e.code === 'Escape') { if (this.aiming) this.aim(null); else if (this.selected >= 0 && !this.paused) this.select(-1); else this.togglePause(); return; }
+    if (e.code === 'Escape') { if (this.aiming) this.aim(null); else if (this.picked && !this.paused) this.select(-1); else this.togglePause(); return; }
     if (this.paused || this.over) return;
     if (e.code === 'KeyF') this.cycleSpeed();
     if (e.code === 'KeyN') this.callWave();
@@ -525,11 +567,14 @@ export class App {
     if (e.code === 'KeyC') this.order();
     if (e.code === 'KeyV') this.ult();
     const tower = this.selected >= 0 ? this.game.towerAt(this.selected) : undefined;
-    if (e.code === 'KeyX' && tower) this.sell(tower);
+    if (e.code === 'KeyX') { if (tower) this.sell(tower); else if (this.wall) this.sellWall(this.wall); }
+    if (e.code === 'KeyZ' && this.wall) this.repairWall(this.wall);
     if (e.code === 'KeyT') { if (tower?.rally) this.rally(tower); else if (this.aiming && typeof this.aiming !== 'string') this.aim(null); }
     const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
     if (this.game.offer) { const id = n && this.game.offer[Number(n[1]) - 1]; if (id && this.hud.lootReady) this.loot(id); return; }
     const last = e.code === 'Minus' || e.code === 'NumpadSubtract';
+    if (n && this.site) { if (n[1] === '1') this.placeWall(); return; }
+    if (n && this.wall) { const o = this.game.walls.upgradesOf(this.wall)[Number(n[1]) - 1]; if (o && this.game.upgradeWall(this.wall, o.branch)) this.flush(); return; }
     if (!(n || last) || this.selected < 0) return;
     const i = n ? (Number(n[1]) + 9) % 10 : 10; // 1..9, then 0 for the tenth and - for the eleventh
     if (!tower) { if (TOWER_KINDS[i]) this.build(this.selected, TOWER_KINDS[i]); } else { const o = this.game.upgradesOf(tower)[i]; if (o) this.upgrade(tower, o.branch); }
@@ -764,6 +809,27 @@ export class App {
       case 'stone': this.heroes.stone(e.x, e.z, e.t, show); break;
       case 'crash': this.heroes.crash(e.x, e.z, show); break;
       case 'zone': fx.addZone(e.zone); break;
+      case 'wall':
+        this.walls.place(e.wall, e.state, show);
+        audio.play(e.state === 'upgraded' ? 'upgrade' : 'build', e.wall.x);
+        break;
+      case 'wallSold':
+        this.walls.remove(e.wall, show);
+        audio.play('sell', e.wall.x);
+        if (e.refund) this.popup(`+${e.refund}`, e.wall.x, 2, e.wall.z, 'gold-up');
+        break;
+      case 'wallHit': this.walls.struck(e.wall, e.enemy, show); break;
+      case 'wallDown':
+        this.walls.fall(e.wall, e.enemy, show);
+        this.popup(e.enemy.def.boss ? '撞碎' : '路障被打破', e.wall.x, 2, e.wall.z, 'bad');
+        break;
+      case 'blast':
+        fx.explosion(e.x, e.z, e.r, true);
+        fx.shock(e.x, 0.8, e.z, e.r * 1.6, 0.45, 0.9);
+        fx.flash(e.x, 2, e.z, COLORS.flame, 200, 0.6, 18);
+        fx.shake = Math.max(fx.shake, 0.4);
+        audio.play('explosion', e.x);
+        break;
       case 'offer':
         this.select(-1);
         this.aim(null);
@@ -838,11 +904,12 @@ export class App {
     if (this.endDelay > 0) { this.endDelay -= dt; if (this.endDelay <= 0 && this.result) this.hud.showEnd(game, this.result, this.result.first); }
     if (running && (this.saveIn -= dt) <= 0) { this.saveIn = SAVE_EVERY; this.keep(); }
     if (this.aiming && !this.usable(this.aiming)) this.aim(null);
+    if (this.wall && !game.walls.all.includes(this.wall)) this.select(-1); // torn down meanwhile
 
     const active = running && !this.over && !held;
     const free = active && !this.aiming && !this.touch && !this.camera.dragging, him = free && this.onHero();
     this.hover = free && !him ? this.pick() : -1;
-    this.stage.renderer.domElement.style.cursor = this.aiming ? 'crosshair' : him || this.hover >= 0 ? 'pointer' : '';
+    this.stage.renderer.domElement.style.cursor = this.aiming ? 'crosshair' : him || this.hover >= 0 || (free && game.walls.all.length && this.pickWall()) ? 'pointer' : '';
     this.towers.highlight(this.started ? this.hover : -1, this.selected, (i) => !!game.towerAt(i));
     const tower = this.selected >= 0 ? game.towerAt(this.selected) : undefined;
     const kind = this.selected >= 0 && !tower ? this.wantKind : null;
@@ -858,7 +925,11 @@ export class App {
     else if (this.aiming) this.towers.showRange(aim, SKILLS.fire.radius, 0xff8a35);
     else if (tower) this.towers.showRange(tower, this.upgradeRange ?? tower.stats.range, this.upgradeRange ? 0x9dffb0 : 0xffd9a0);
     else if (kind) this.towers.showRange(pads[this.selected], game.baseOf(kind).range);
+    else if (this.wall && (this.upgradeRange || this.wall.stats.radius)) this.towers.showRange(this.wall, this.upgradeRange ?? this.wall.stats.radius!, 0xff8a35);
     else this.towers.showRange(null);
+
+    const site = this.site && game.walls.spot(this.site.x, this.site.z);
+    this.walls.preview(site && !site.trouble ? site.post : null);
 
     this.blood += (this.bloodTarget - this.blood) * (1 - Math.exp(-0.9 * dt));
     this.stage.setBlood(this.blood);
@@ -872,6 +943,7 @@ export class App {
     this.towers.update(fxDt, now, game.drumT > 0 && !this.over);
     this.guards.update(this.started ? sim : dt, game.guards, fx);
     this.feats.update(this.started ? sim : dt, now, game, fx);
+    this.walls.update(this.started ? sim : dt, now, this.wall, this.show);
     this.soldiers.update(this.started ? sim : dt, now, game, fx);
     const { hero } = game;
     if (hero?.id === 'artificer') this.heroes.serve(hero.act > 0 ? game.towers.filter((t) => Math.hypot(t.x - hero.x, t.z - hero.z) <= hero.def.ult.reach) : []);
@@ -886,7 +958,8 @@ export class App {
       const lords = game.enemies.filter((q) => q.def.kind === 'boss' && !q.dead);
       const boss = lords.find((q) => q.feat) ?? lords[0] ?? null; // of two at once, the one against whom there is something to be done
       this.hud.update(game, this.paused ? 0 : dt, this.speed, boss, squad ? 'rally' : (this.aiming as SkillId | 'hero' | null));
-      if (this.selected >= 0) { const { x, z } = pads[this.selected]; const p = this.project(x, 1.6, z); const ground = this.project(x, 0, z); if (p && ground) this.hud.placePanel(p.x, p.y, ground.y); }
+      const place = this.selected >= 0 ? pads[this.selected] : this.wall ?? this.site;
+      if (place) { const { x, z } = place; const p = this.project(x, 1.6, z); const ground = this.project(x, 0, z); if (p && ground) this.hud.placePanel(p.x, p.y, ground.y); }
     }
     this.stage.render();
   }

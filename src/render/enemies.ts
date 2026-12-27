@@ -241,7 +241,8 @@ export class EnemyViews {
         if (over) this.play(v, 'Idle_Combat', { fade: 0.3 });
         else if (game.feats.charging(e)) this.play(v, 'Running_B', { speed: FEATS.charge.speed / (this.factory.stride.get('Running_B')! * size), fade: 0.12 });
         else if (e.feat?.id === 'throne') this.play(v, 'Spellcasting', { speed: 0.8, fade: 0.25 });
-        else if ((game.squads.stops(e) || !!game.hero?.stops(e)) || game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at whoever bars the way
+        else if (game.walls.role(e) === 'waits') this.play(v, 'Idle_Combat', { fade: 0.25 });
+        else if ((game.squads.stops(e) || !!game.hero?.stops(e) || !!game.walls.role(e)) || game.guards.some((g) => e.dist >= (g.held.get(e) ?? Infinity) - 0.02)) this.play(v, '1H_Melee_Attack_Chop', { speed: 0.8 + (e.id % 5) * 0.06, fade: 0.2 }); // hews at whoever bars the way
         else this.play(v, clip, { speed: e.speed * (1 - (e.slowT > 0 ? e.slow * e.def.slowEffect : 0)) / natural, fade: 0.2 });
       }
       const halted = e.freezeT > 0 || e.stunT > 0;

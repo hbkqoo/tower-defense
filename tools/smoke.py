@@ -615,6 +615,91 @@ async def endless(r: Run) -> None:
     r.check("a game that is given up counts too", await r.ev("JSON.parse(localStorage['td.progress']).endless['1/normal'].waves") == 40)
 
 
+ROAD = "([d, y]) => { const p = __td.app.game.level.path.at(d), v = new __td.THREE.Vector3(p.x, y, p.z).project(__td.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; }"
+TITLE = "document.querySelector('.panel').hidden ? '' : document.querySelector('.panel header b').textContent"
+
+
+async def walls(r: Run) -> None:
+    """Barricades: put up, upgraded, struck, repaired, torn down, sold, and still there after a reload."""
+    p = r.page
+    await r.open()
+    await r.start()
+    await r.pause(2500)
+    g, n = "__td.app.game", "__td.app.game.walls.all.length"
+
+    async def road(d: float, y: float = 0.1) -> None:
+        await p.mouse.click(*await r.ev(ROAD, [d, y]))
+        await r.pause(150)
+    await road(24)
+    r.check("a click on the road offers a barricade", await r.ev(TITLE) == "路障" and await r.ev("__td.app.walls.ghost.visible"), await r.ev(TITLE))
+    await r.shot("place")
+    await p.keyboard.press("Escape")
+    r.check("Escape closes it", await r.ev("document.querySelector('.panel').hidden && !__td.app.paused") and await r.ev(n) == 0)
+    await road(24)
+    gold = await r.ev(g + ".gold")
+    await p.dblclick("[data-wall]")
+    await r.pause(150)
+    r.check("a double click builds one and pays once", await r.ev(n) == 1 and await r.ev(g + ".gold") == gold - 15, [await r.ev(n), await r.ev(g + ".gold")])
+    await road(27)
+    r.check("too close to the first one: it says why", "太近" in await r.ev("document.querySelector('.why').textContent") and await r.ev("document.querySelector('[data-wall]').getAttribute('aria-disabled')") == "true")
+    await p.click("[data-wall]", force=True)
+    await p.keyboard.press("1")
+    r.check("and nothing is built", await r.ev(n) == 1)
+    await p.keyboard.press("Escape")
+    for d in (32, 40):
+        await road(d)
+        await p.keyboard.press("1")
+        await r.pause(100)
+    await road(48)
+    r.check("three at most", await r.ev(n) == 3 and "3 個" in await r.ev("document.querySelector('.why').textContent"), await r.ev(n))
+    await p.keyboard.press("Escape")
+    await road(24, 0.6)
+    r.check("a click on a barricade opens its panel with three paths", await r.ev(TITLE) == "木柵欄" and await r.ev("document.querySelectorAll('.panel [data-up]').length") == 3)
+    await p.hover(".panel [data-up=c]")
+    await r.shot("panel")
+    await p.click(".panel [data-up=b]")
+    r.check("the upgrade makes it stronger", await r.until("__td.app.game.walls.all[0].stats.hp === 550 && document.querySelector('.panel .life').textContent === '550 / 550'"), await r.ev("document.querySelector('.panel .life').textContent"))
+    await r.pause(500)
+    await p.keyboard.press("1")
+    r.check("key 1 takes it to the third level", await r.until("__td.app.game.walls.all[0].level === 3 && !!document.querySelector('.panel .max')"))
+    await p.keyboard.press("Escape")
+    await road(32, 0.6)
+    gold = await r.ev(g + ".gold")
+    await p.keyboard.press("x")
+    r.check("X takes one away and gives gold back", await r.until(n + " === 2") and await r.ev(g + ".gold") == gold + 10, await r.ev(g + ".gold") - gold)
+    # the first wave has to stop before it
+    await r.ev("__td.app.speed = 3; __td.app.callWave()")
+    r.check("enemies are held and strike it", await r.until("(() => { const w = __td.app.game.walls.all.find((q) => q.dist < 30); return w && w.held.length && w.hp < w.stats.hp; })()", 40))
+    r.check("and those who strike are drawn striking", await r.until("(() => { const g = __td.app.game; return g.enemies.some((e) => g.walls.role(e) === 'strikes'); })()", 10))
+    await r.shot("struck")
+    await r.ev("__td.app.togglePause()")
+    left = await r.ev("JSON.stringify(__td.app.game.walls.all.map((w) => [w.id, w.level, w.branch, Math.round(w.hp * 100)]))")
+    await p.reload()
+    r.left()
+    r.check("game loads again", await r.until("window.__td?.ready()", 60))
+    await p.click('[data-a="continue"]')
+    r.check("after a reload they stand where they stood, as damaged as they were", await r.until("__td.app.started", 30) and await r.ev("JSON.stringify(__td.app.game.walls.all.map((w) => [w.id, w.level, w.branch, Math.round(w.hp * 100)]))") == left and await r.ev("__td.app.walls.views.size") == 2, left)
+    # from here on things are changed by hand, which a saved game would not know about
+    await r.ev("__td.app.togglePause(); __td.app.speed = 1; __td.app.game.enemies.length = 0")
+    at, last = None, []
+    while at != last:  # the camera is still flying in: a click would miss
+        last = at
+        await r.pause(300)
+        at = await r.ev(ROAD, [24, 0.6])
+    await road(24, 0.6)
+    await r.ev("(() => { const w = __td.app.game.walls.all[0]; w.hp = w.stats.hp / 2; })()")
+    r.check("a damaged one can be repaired for gold", await r.until("/修理 [1-9]/.test(document.querySelector('[data-fix]').textContent)"), await r.ev("document.querySelector('[data-fix]').textContent"))
+    gold = await r.ev(g + ".gold")
+    await p.keyboard.press("z")
+    r.check("Z repairs it", await r.until("(() => { const w = __td.app.game.walls.all[0]; return w.hp === w.stats.hp; })()") and await r.ev(g + ".gold") < gold)
+    await r.ev("__td.app.speed = 3")
+    await r.ev("__td.app.game.walls.all.forEach((w) => { w.hp = Math.min(w.hp, 1); })")
+    r.check("one that is torn down is gone, and its panel as well", await r.until("__td.app.game.walls.all.length < 2 && document.querySelector('.panel').hidden", 30))
+    await r.shot("down")
+    await r.ev("(() => { const a = __td.app, g = a.game; a.toTitle(); })()")
+    r.check("nothing of them is left on the title", await r.ev("__td.app.walls.views.size === 0 && !__td.app.walls.ghost.visible"))
+
+
 async def lose(r: Run) -> None:
     """No towers; the sounds arrive late and one is missing."""
     async def late(route):
@@ -1208,9 +1293,9 @@ async def heroes(r: Run) -> None:
     for i in await r.ev(ten):
         ok = await r.ev("""(id) => { const a = __td.app; if (a.started) a.toTitle(); a.start('normal', 'campaign', ['fire', 'ice'], id); const g = a.game, h = g.hero; g.gold = 5000; g.build(4, 'ballista'); g.wave = 3; g.callWave();
           for (let i = 0; i < 4000 && g.enemies.filter((e) => Math.hypot(e.x - h.x, e.z - h.z) < 6).length < 4; i++) { while (g.offer) g.take(g.offer[0]); g.advance(1 / 60); } h.hp = h.maxHp; h.wait = 0; a.flush(); a.ult(); return h.id === id && h.wait > 30; }""", i)
-        await r.pause(900)
-        if not ok or await r.ev("__hero().dealt") <= 0 or await r.ev("__td.app.heroes.look") not in (i, "bear" if i == "druid" else i):
-            wrong.append(i)
+        seen = "bear" if i == "druid" else i
+        if not ok or not await r.until(f"__hero().dealt > 0 && ['{i}', '{seen}'].includes(__td.app.heroes.look)", 5):  # the model may still be on its way
+            wrong.append([i, ok, await r.ev("__hero().dealt"), await r.ev("__td.app.heroes.look")])
     r.check("all ten fight and have a great blow", not wrong, wrong)
     # by touch, on a phone
     c = await p.context.browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
@@ -1429,7 +1514,7 @@ async def loot(r: Run) -> None:
     r.check("cards and row fit every size", not bad, bad)
 
 
-SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "heroes": heroes, "lords": lords, "endless": endless, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
+SCENARIOS = {"loot": loot, "boot": boot, "basics": basics, "details": details, "resume": resume, "trouble": trouble, "combos": combos, "panels": panels, "skills": skills, "barracks": barracks, "heroes": heroes, "lords": lords, "endless": endless, "walls": walls, "lose": lose, "webgl": webgl, "edges": edges, "touch": touch,
              **{f"map{i}": (lambda r, i=i: campaign(r, i)) for i in range(1, 6)}}
 
 

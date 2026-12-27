@@ -89,7 +89,7 @@ export class Feats {
       this.conjure(e, 'totem', f.dist, 0, FEATS.mire.hp, FEATS.mire.life);
     } else if (f.id === 'split') {
       // he himself may be any of the three
-      const wall = Math.min(...this.g.guards.filter((q) => q.t > 0 && q.dist > e.dist).map((q) => q.dist - 1.2)); // nobody appears behind a guard
+      const wall = Math.min(...[...this.g.guards.filter((q) => q.t > 0), ...this.g.walls.all].filter((q) => q.dist > e.dist).map((q) => q.dist - 1.2)); // nobody appears behind a guard or a barricade
       const at = [-1, 0, 1].map((i) => Math.max(Math.min(e.dist, e.dist + i * FEATS.split.gap), Math.min(wall, e.dist + i * FEATS.split.gap)));
       const own = Math.floor(this.g.random() * at.length);
       e.dist = at[own];

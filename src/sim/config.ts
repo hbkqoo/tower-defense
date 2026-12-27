@@ -371,6 +371,43 @@ export const SQUAD = { from: 5, before: 4, gap: 1.25, grasp: 1.6, speed: 3.6, ev
 /** Later waves hit harder, but not by as much as they are harder to kill. */
 export const strikeScale = (wave: number): number => Math.sqrt(hpScale(wave, 'minion'));
 
+// ---- barricades -------------------------------------------------------------
+export interface WallStats {
+  name: string; desc: string; cost: number; hp: number;
+  /** share of its life that comes back every second as long as nobody strikes it */
+  mend?: number;
+  /** what everybody who strikes it gets back */
+  thorns?: number; slow?: number; slowTime?: number;
+  /** when it is torn down it blows up: damage and how far; burning ground stays for zoneTime */
+  blast?: number; radius?: number; burnDps?: number; burnTime?: number; zoneTime?: number;
+}
+/**
+ * How barricades work. max, gap: how many at once, and how far apart; rest: seconds until one that was torn down can be replaced; repair: share of the
+ * price for a whole life; calm: seconds without a blow until it can be repaired; room, row, depth: where those wait who are stopped; body: whoever is
+ * this close to the middle is past it; reach: how far back they still belong to it; strikers: so many strike at once; smash, stagger: lords;
+ * pierce: thorns find their way through half of the armour.
+ */
+export const WALL = { max: 3, gap: 5, rest: 14, repair: 0.6, calm: 2.5, room: 0.75, row: 3, depth: 0.95, body: 0.4, reach: 7, strikers: 6, smash: 1.7, stagger: 1, pierce: 0.5 };
+export const WALL_PATHS: Record<Branch, string> = { a: '鐵壁', b: '尖刺', c: '火油' };
+/** The higher the level the more it can take, on every path. */
+export const WALLS: { base: WallStats; paths: Record<Branch, [WallStats, WallStats]> } = {
+  base: { name: '木柵欄', desc: '擋住路面，敵人要先打破它。幽靈會穿過；魔王會撞碎它，但會停頓一下。', cost: 15, hp: 300 },
+  paths: {
+    a: [
+      { name: '鐵皮拒馬', desc: '生命最高，最耐打。', cost: 15, hp: 850 },
+      { name: '石砌堡壘', desc: '厚重的石牆，沒被攻擊時會慢慢修復。', cost: 30, hp: 1900, mend: 0.03 },
+    ],
+    b: [
+      { name: '尖刺拒馬', desc: '攻擊它的敵人會被刺傷。', cost: 15, hp: 550, thorns: 14 },
+      { name: '荊棘鐵刺', desc: '刺得更深，被刺傷的敵人會變慢。', cost: 30, hp: 1100, thorns: 34, slow: 0.35, slowTime: 2 },
+    ],
+    c: [
+      { name: '火油桶', desc: '被打破時爆炸，點燃周圍的敵人。', cost: 15, hp: 480, blast: 90, radius: 3, burnDps: 12, burnTime: 4 },
+      { name: '煉獄油車', desc: '爆炸更猛烈，地面會繼續燃燒。', cost: 30, hp: 850, blast: 220, radius: 3.8, burnDps: 24, burnTime: 4, zoneTime: 5 },
+    ],
+  },
+};
+
 export type FeatId = 'slash' | 'mire' | 'split' | 'charge' | 'throne';
 /**
  * The great blow of each lord. first, every: seconds after he has appeared, and between two of them; wind: how long everybody can see it coming;

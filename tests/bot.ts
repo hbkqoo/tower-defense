@@ -1,4 +1,4 @@
-import { BRANCHES, SKILLS, SQUAD, TOWERS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
+import { BRANCHES, SKILLS, SQUAD, TOWERS, WALL, WALLS, TOWER_KINDS, type Branch, type Difficulty, type Mode, type SkillPair, type TowerKind } from '../src/sim/config';
 import { Game } from '../src/sim/game';
 import type { HeroId } from '../src/sim/heroes';
 import { lootDef, type LootId } from '../src/sim/loot';
@@ -7,7 +7,7 @@ import { LEVELS, type Level, type LevelId } from '../src/sim/levels';
 /** Carried out in order as soon as each step is affordable. */
 export type Step = { pad: number; build: TowerKind; rally?: { x: number; z: number } } | { pad: number; branch: Branch };
 export interface Plan { name: string; steps: Step[] }
-export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; hero?: HeroId; loot?: (g: Game) => LootId; maxWaves?: number }
+export interface Play { level?: LevelId; difficulty?: Difficulty; mode?: Mode; seed?: number; early?: boolean; skill?: boolean; skills?: SkillPair; hero?: HeroId; loot?: (g: Game) => LootId; maxWaves?: number; /** puts up barricades and takes them along this path */ walls?: Branch; /** how much of what is spent may go into them */ share?: number }
 export interface Report {
   won: boolean; lives: number; wave: number; livesByWave: number[]; time: number; goldLeft: number; stepsDone: number;
   /** damage dealt per tower type and per gold spent on it */
@@ -35,6 +35,7 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
       act();
       if (o.early && g.canCallWave && g.countdown !== null) g.callWave();
       if (o.skill) castWell(g);
+      if (o.walls && (o.share === Infinity || spentOn(g) < (o.share ?? 0.08) * g.towers.reduce((n, t) => n + t.spent, 0))) fence(g, o.walls, i >= plan.steps.length ? 3 : i >= 9 ? 2 : i >= 3 ? 1 : 0);
       if (g.hero) lead(g);
     }
     mostEnemies = Math.max(mostEnemies, g.enemies.length);
@@ -44,6 +45,33 @@ export function playPlan(plan: Plan, o: Play = {}): Report {
   const spent: Record<string, number> = {};
   for (const t of g.towers) { const k = t.kind + (t.branch ? `/${t.branch}` : ''); dealt[k] = (dealt[k] ?? 0) + t.dealt; spent[k] = (spent[k] ?? 0) + t.spent; }
   return { won: g.phase === 'won', lives: g.lives, wave: g.wave, livesByWave, time: g.time, goldLeft: g.gold, stepsDone: i, dealt, spent, mostEnemies, game: g };
+}
+
+/** What has gone into barricades so far, also into those that are broken by now. */
+function spentOn(g: Game): number { return walled.get(g) ?? 0; }
+const walled = new WeakMap<Game, number>();
+
+/** Barricades where most towers can shoot at those who wait before them. want: how many of them; the better the towers, the more of them, and the better they are. */
+function fence(g: Game, branch: Branch, want: number): void {
+  const before = g.gold;
+  put(g, branch, want);
+  walled.set(g, spentOn(g) + before - g.gold);
+}
+function put(g: Game, branch: Branch, want: number): void {
+  const { path } = g.level, { walls } = g;
+  for (const w of [...walls.all]) {
+    if (walls.canRepair(w) && w.hp < w.stats.hp * 0.6) g.repairWall(w);
+    if (w.level < want + 1) g.upgradeWall(w, branch);
+  }
+  if (walls.all.length >= Math.min(want, WALL.max) || walls.left <= 0 || g.gold < WALLS.base.cost) return;
+  let best = -1, at: { x: number; z: number } | null = null;
+  for (let d = 8; d < path.length * 0.85; d += 1) {
+    if (walls.all.some((w) => Math.abs(w.dist - d) < WALL.gap + 1)) continue;
+    const p = path.at(d - 1.5);
+    const n = g.towers.reduce((sum, t) => sum + (Math.hypot(t.x - p.x, t.z - p.z) < t.stats.range ? t.level : 0), 0);
+    if (n > best) { best = n; at = path.at(d); }
+  }
+  if (at) g.buildWall(at.x, at.z);
 }
 
 /** Where a player would put the hero: on the road between the towers, not too close to the altar. And the great blow goes where many are. */

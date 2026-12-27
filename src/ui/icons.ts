@@ -24,6 +24,8 @@ export const ICON = {
   pause: svg('<path d="M9 6h5v20H9zM18 6h5v20h-5z" fill="currentColor"/>'),
   sound: svg('<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path d="M21 11c3 3 3 7 0 10M24 8c5 5 5 11 0 16" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>'),
   mute: svg('<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/><path d="M21 12l7 8M28 12l-7 8" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/>'),
+  wall: svg('<path d="M3 13h26M3 22h26" stroke="currentColor" stroke-width="3"/><path d="M4 28V9l3-5 3 5v19zM13 28V9l3-5 3 5v19zM22 28V9l3-5 3 5v19z" fill="currentColor"/>'),
+  mend: svg('<path d="M12 13L26 27" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M3 12L12 3l7 4-3 3 1 2-5 5-2-1-3 3z" fill="currentColor"/>'),
   menu: svg('<path d="M5 8h22M5 16h22M5 24h22" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>'),
   link: svg('<g fill="none" stroke="currentColor" stroke-width="3.200"><circle cx="11.500" cy="16" r="7.500"/><circle cx="20.500" cy="16" r="7.500"/></g>'),
   ult: svg('<path d="M16 1.500l3.600 9.200L29 7l-3.700 9.400L31 20l-8.200 1.600L23 31l-7-6.400L9 31l.2-9.400L1 20l5.700-3.600L3 7l9.400 3.700z" fill="currentColor"/>'),
