@@ -101,8 +101,9 @@ function thorns(): WallModel {
   const some = (k: number[]) => row(7, (x, i) => (k.includes(i) ? thorn(x, i, 1 + jitter(i + 5) * 0.25) : []), 1.5);
   const way = (y: number, s: number) => new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => new THREE.Vector3(-1.85 + i * 0.46, y + Math.sin(i * 1.7 + s) * 0.2, Math.cos(i * 1.9 + s) * 0.3)));
   const vine = (y: number, s: number): Shape => ({ geometry: new THREE.TubeGeometry(way(y, s), 40, 0.085, 6), color: 0x4a4152, ...IRON });
+  /** of the vine with the same numbers */
   const barbs = (y: number, s: number): Shape[] => row(10, (_, i) => { const p = way(y, s).getPointAt(0.06 + i * 0.098); return [rod([p.x, p.y, p.z], [p.x + jitter(i + s + 3) * 0.3, p.y + 0.12, p.z + 0.56], 0.065, 0.005, 0x9a8ca8, IRON, 5)]; });
-  return { stay: [...some([1, 3, 5]), vine(0.38, 0), ...barbs(0.38, 0)], first: some([0, 4]), second: [...some([2, 6]), vine(0.82, 2), ...barbs(0.85, 4)] };
+  return { stay: [...some([1, 3, 5]), vine(0.38, 0), ...barbs(0.38, 0)], first: some([0, 4]), second: [...some([2, 6]), vine(0.82, 2), ...barbs(0.82, 2)] };
 }
 
 const keg = (at: V3, size: number, turn: V3 = [0, 0, 0]): Shape[] => moved([
